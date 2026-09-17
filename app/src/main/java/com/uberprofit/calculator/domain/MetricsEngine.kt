@@ -15,14 +15,24 @@ class MetricsEngine {
 
         val isNight = currentHour >= 20 || currentHour < 6
 
-        // Long pickup deadhead evaluation:
-        // Day rule (06:00 - 20:00): strict (max 1.8 km for cheap trips < $4.50, or > 35% pickup ratio on trips >= 3.5 km)
-        // Night rule (20:00 - 06:00): relaxed (max 2.8 km for cheap trips < $4.50, or > 45% pickup ratio on trips >= 4.0 km)
-        val isLongPickup = if (pickupDist > 0.0) {
+        // Long pickup deadhead evaluation (distance and time thresholds):
+        // Day rule (06:00 - 20:00):
+        // - Cheap trip (< $4.50) with pickup >= 1.8 km or >= 7 min
+        // - General trip with pickup >= 10 min (high passenger cancellation risk in Quito)
+        // - Deadhead ratio >= 35% on trips >= 3.5 km
+        // Night rule (20:00 - 06:00):
+        // - Cheap trip (< $4.50) with pickup >= 2.8 km or >= 10 min
+        // - General trip with pickup >= 14 min
+        // - Deadhead ratio >= 45% on trips >= 4.0 km
+        val isLongPickup = if (pickupDist > 0.0 || pickupMin > 0) {
             if (isNight) {
-                (offer.pay < 4.50 && pickupDist >= 2.8) || (totalDistance >= 4.0 && pickupRatio >= 0.45)
+                (offer.pay < 4.50 && (pickupDist >= 2.8 || pickupMin >= 10)) ||
+                pickupMin >= 14 ||
+                (totalDistance >= 4.0 && pickupRatio >= 0.45)
             } else {
-                (offer.pay < 4.50 && pickupDist >= 1.8) || (totalDistance >= 3.5 && pickupRatio >= 0.35)
+                (offer.pay < 4.50 && (pickupDist >= 1.8 || pickupMin >= 7)) ||
+                pickupMin >= 10 ||
+                (totalDistance >= 3.5 && pickupRatio >= 0.35)
             }
         } else {
             false
@@ -31,7 +41,10 @@ class MetricsEngine {
         val pickupWarning = if (isLongPickup) {
             val pct = kotlin.math.round((pickupRatio * 100)).toInt()
             val kmStr = String.format(java.util.Locale.US, "%.1f", pickupDist)
-            if (isNight) "🌙 RECOGIDA NOCTURNA ($kmStr km · $pct%)" else "⚠️ RECOGIDA LARGA ($kmStr km · $pct%)"
+            val minText = if (pickupMin > 0) "${pickupMin}m" else ""
+            val distText = if (pickupDist > 0.0) "${kmStr}k" else ""
+            val details = listOf(minText, distText, if (pct > 0) "$pct%" else "").filter { it.isNotBlank() }.joinToString(" · ")
+            if (isNight) "🌙 RECOGIDA NOCTURNA ($details)" else "⚠️ RECOGIDA LARGA ($details)"
         } else {
             null
         }

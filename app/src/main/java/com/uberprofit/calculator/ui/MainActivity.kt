@@ -621,7 +621,9 @@ class MainActivity : AppCompatActivity() {
         etMaintenanceCost.setText(prefs.getFloat(KEY_MAINTENANCE, DEFAULT_MAINTENANCE).toString())
         etDepreciationCost.setText(prefs.getFloat(KEY_DEPRECIATION, DEFAULT_DEPRECIATION).toString())
         etMinAcceptableRate.setText(prefs.getFloat(KEY_MIN_ACCEPTABLE_RATE, DEFAULT_MIN_ACCEPTABLE_RATE).toString())
-        etTargetHourly.setText(prefs.getFloat(KEY_TARGET_HOURLY, DEFAULT_TARGET_HOURLY).toString())
+        val savedTargetHourly = prefs.getFloat(KEY_TARGET_HOURLY, DEFAULT_TARGET_HOURLY)
+        val migratedTargetHourly = if (savedTargetHourly == 8.0f) DEFAULT_TARGET_HOURLY else savedTargetHourly
+        etTargetHourly.setText(migratedTargetHourly.toString())
         etGreenThreshold.setText(prefs.getFloat(KEY_GREEN, DEFAULT_GREEN).toString())
         updateFuelCalculationsLive()
 
@@ -796,7 +798,7 @@ class MainActivity : AppCompatActivity() {
         const val DEFAULT_MAINTENANCE = 0.035f       // Mantenimiento preventivo ($0.035/km)
         const val DEFAULT_DEPRECIATION = 0.025f      // Amortización / neumáticos ($0.025/km)
         const val DEFAULT_MIN_ACCEPTABLE_RATE = 0.30f // Piso mínimo neto ($0.30/km)
-        const val DEFAULT_TARGET_HOURLY = 8.0f       // Meta horaria ($8.00/h)
+        const val DEFAULT_TARGET_HOURLY = 6.0f       // Meta horaria ($6.00/h)
         const val DEFAULT_GREEN = 0.60f              // Tarifa excelente ($0.60/km)
 
         fun getCostConfig(context: Context): CostConfiguration {
@@ -805,6 +807,8 @@ class MainActivity : AppCompatActivity() {
             val litersPer100 = prefs.getFloat(KEY_LITERS_PER_100KM, DEFAULT_LITERS_PER_100KM).toDouble()
             val pricePerLiter = if (gallonPrice > 0.0) gallonPrice / CostConfiguration.LITERS_PER_GALLON else prefs.getFloat(KEY_FUEL_PRICE, DEFAULT_FUEL_PRICE).toDouble()
             val kmPerL = if (litersPer100 > 0.0) 100.0 / litersPer100 else prefs.getFloat(KEY_KM_PER_LITER, DEFAULT_KM_PER_LITER).toDouble()
+            val savedHourly = prefs.getFloat(KEY_TARGET_HOURLY, DEFAULT_TARGET_HOURLY)
+            val effectiveHourly = if (savedHourly == 8.0f) DEFAULT_TARGET_HOURLY.toDouble() else savedHourly.toDouble()
 
             return CostConfiguration(
                 fuelPricePerLiter = pricePerLiter,
@@ -814,7 +818,7 @@ class MainActivity : AppCompatActivity() {
                 maintenanceCostPerKm = prefs.getFloat(KEY_MAINTENANCE, DEFAULT_MAINTENANCE).toDouble(),
                 depreciationCostPerKm = prefs.getFloat(KEY_DEPRECIATION, DEFAULT_DEPRECIATION).toDouble(),
                 minAcceptableRatePerKm = prefs.getFloat(KEY_MIN_ACCEPTABLE_RATE, DEFAULT_MIN_ACCEPTABLE_RATE).toDouble(),
-                targetHourlyRate = prefs.getFloat(KEY_TARGET_HOURLY, DEFAULT_TARGET_HOURLY).toDouble(),
+                targetHourlyRate = effectiveHourly,
                 greenRatePerKm = prefs.getFloat(KEY_GREEN, DEFAULT_GREEN).toDouble()
             )
         }

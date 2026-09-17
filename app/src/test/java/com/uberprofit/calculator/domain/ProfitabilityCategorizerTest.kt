@@ -13,7 +13,16 @@ class ProfitabilityCategorizerTest {
         targetHourlyRate = 15.0
     )
 
-    private fun createMetrics(netProfit: Double, netRatePerKm: Double, hourlyRate: Double, distance: Double = 10.0, duration: Int = 20): CalculationMetrics {
+    private fun createMetrics(
+        netProfit: Double,
+        netRatePerKm: Double,
+        hourlyRate: Double,
+        distance: Double = 10.0,
+        duration: Int = 20,
+        isLongPickup: Boolean = false,
+        pickupRatio: Double = 0.0,
+        pickupDurationMinutes: Int = 0
+    ): CalculationMetrics {
         return CalculationMetrics(
             pay = netProfit + 2.0,
             totalDistanceKm = distance,
@@ -23,7 +32,10 @@ class ProfitabilityCategorizerTest {
             profitMarginPercentage = 80.0,
             grossRatePerKm = (netProfit + 2.0) / distance,
             netRatePerKm = netRatePerKm,
-            effectiveHourlyRate = hourlyRate
+            effectiveHourlyRate = hourlyRate,
+            isLongPickup = isLongPickup,
+            pickupRatio = pickupRatio,
+            pickupDurationMinutes = pickupDurationMinutes
         )
     }
 
@@ -80,5 +92,80 @@ class ProfitabilityCategorizerTest {
         val metrics = createMetrics(netProfit = 0.0, netRatePerKm = 0.0, hourlyRate = 0.0, distance = 0.0, duration = 0)
         val category = categorizer.categorize(metrics, config)
         assertEquals(Category.UNKNOWN, category)
+    }
+
+    @Test
+    fun testCategorizeGreatDowngradedToGoodOnModerateDeadhead() {
+        // Base is GREAT (netPerKm=1.00, hourly=20.0), moderate deadhead (ratio=35%, 8 min)
+        val metrics = createMetrics(
+            netProfit = 10.0,
+            netRatePerKm = 1.00,
+            hourlyRate = 20.0,
+            isLongPickup = true,
+            pickupRatio = 0.35,
+            pickupDurationMinutes = 8
+        )
+        val category = categorizer.categorize(metrics, config)
+        assertEquals(Category.GOOD, category)
+    }
+
+    @Test
+    fun testCategorizeGreatDowngradedToAcceptableOnSevereDeadhead() {
+        // Base is GREAT, but severe deadhead (ratio=45% >= 40% or duration=13m >= 12m)
+        val metrics = createMetrics(
+            netProfit = 10.0,
+            netRatePerKm = 1.00,
+            hourlyRate = 20.0,
+            isLongPickup = true,
+            pickupRatio = 0.45,
+            pickupDurationMinutes = 13
+        )
+        val category = categorizer.categorize(metrics, config)
+        assertEquals(Category.ACCEPTABLE, category)
+    }
+
+    @Test
+    fun testCategorizeGoodDowngradedToAcceptableOnModerateDeadhead() {
+        // Base is GOOD (netPerKm=0.60, hourly=13.0), moderate deadhead
+        val metrics = createMetrics(
+            netProfit = 6.0,
+            netRatePerKm = 0.60,
+            hourlyRate = 13.0,
+            isLongPickup = true,
+            pickupRatio = 0.32,
+            pickupDurationMinutes = 7
+        )
+        val category = categorizer.categorize(metrics, config)
+        assertEquals(Category.ACCEPTABLE, category)
+    }
+
+    @Test
+    fun testCategorizeGoodDowngradedToPoorOnSevereDeadhead() {
+        // Base is GOOD, but severe deadhead (ratio=42%)
+        val metrics = createMetrics(
+            netProfit = 6.0,
+            netRatePerKm = 0.60,
+            hourlyRate = 13.0,
+            isLongPickup = true,
+            pickupRatio = 0.42,
+            pickupDurationMinutes = 10
+        )
+        val category = categorizer.categorize(metrics, config)
+        assertEquals(Category.POOR, category)
+    }
+
+    @Test
+    fun testCategorizeAcceptableDowngradedToPoorOnSevereDeadhead() {
+        // Base is ACCEPTABLE (netPerKm=0.45, hourly=10.0), severe deadhead (pickup duration 14m >= 12m)
+        val metrics = createMetrics(
+            netProfit = 4.5,
+            netRatePerKm = 0.45,
+            hourlyRate = 10.0,
+            isLongPickup = true,
+            pickupRatio = 0.30,
+            pickupDurationMinutes = 14
+        )
+        val category = categorizer.categorize(metrics, config)
+        assertEquals(Category.POOR, category)
     }
 }

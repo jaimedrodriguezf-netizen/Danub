@@ -97,7 +97,43 @@ class MetricsEngineTest {
         assertEquals(false, metrics.isNightTrip)
         org.junit.Assert.assertNotNull(metrics.pickupWarning)
         assertTrue(metrics.pickupWarning?.contains("⚠️ RECOGIDA LARGA") == true)
-        assertTrue(metrics.pickupWarning?.contains("2.0 km") == true)
+        assertTrue(metrics.pickupWarning?.contains("2.0k") == true)
+        assertTrue(metrics.pickupWarning?.contains("6m") == true)
+    }
+
+    @Test
+    fun testComputeMetricsDaytimeLongPickupTriggeredByDuration() {
+        // High traffic Quito scenario: distance is only 1.2 km, but pickup is 10 minutes on a $6.00 trip
+        val offer = OfferData(
+            pay = 6.0,
+            pickupDistanceKm = 1.2,
+            pickupDurationMinutes = 10,
+            tripDistanceKm = 5.0,
+            tripDurationMinutes = 15
+        )
+        val metrics = engine.computeMetrics(offer, costConfig, currentHour = 11)
+
+        assertTrue(metrics.isLongPickup)
+        assertEquals(false, metrics.isNightTrip)
+        org.junit.Assert.assertNotNull(metrics.pickupWarning)
+        assertTrue(metrics.pickupWarning?.contains("10m") == true)
+    }
+
+    @Test
+    fun testComputeMetricsCheapTripTriggeredByDuration() {
+        // Cheap trip ($3.20) with 1.4 km pickup (< 1.8 km limit) but 7 min duration (>= 7 min limit)
+        val offer = OfferData(
+            pay = 3.2,
+            pickupDistanceKm = 1.4,
+            pickupDurationMinutes = 7,
+            tripDistanceKm = 3.0,
+            tripDurationMinutes = 8
+        )
+        val metrics = engine.computeMetrics(offer, costConfig, currentHour = 15)
+
+        assertTrue(metrics.isLongPickup)
+        org.junit.Assert.assertNotNull(metrics.pickupWarning)
+        assertTrue(metrics.pickupWarning?.contains("7m") == true)
     }
 
     @Test

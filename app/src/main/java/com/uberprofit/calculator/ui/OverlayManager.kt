@@ -688,10 +688,21 @@ class OverlayManager(context: Context) {
             tvSafetyFullDetails?.text = "$ratingStr$tripsStr"
             tvSafetyFullDetails?.visibility = if (ratingStr.isNotEmpty() || tripsStr.isNotEmpty()) View.VISIBLE else View.GONE
 
-            // 3. Context alerts (Mountain / Long pickup)
+            // 3. Context alerts (Mountain / Long pickup / Pickup deadhead)
             val contextAlerts = mutableListOf<String>()
             if (!evaluation.metrics.pickupWarning.isNullOrEmpty()) {
                 contextAlerts.add(evaluation.metrics.pickupWarning)
+            } else if (evaluation.offer.pickupDistanceKm > 0.0 || evaluation.offer.pickupDurationMinutes > 0) {
+                val pMin = evaluation.offer.pickupDurationMinutes
+                val pDist = String.format(Locale.US, "%.1f", evaluation.offer.pickupDistanceKm)
+                val str = if (pMin > 0 && evaluation.offer.pickupDistanceKm > 0.0) {
+                    "📍 A ${pMin}m (${pDist}k)"
+                } else if (pMin > 0) {
+                    "📍 A ${pMin}m"
+                } else {
+                    "📍 A ${pDist}k"
+                }
+                contextAlerts.add(str)
             }
             if (safety?.matchedMountainZone != null) {
                 contextAlerts.add("⛰️ ${safety.matchedMountainZone.take(4).uppercase(Locale.US)}")
@@ -699,7 +710,8 @@ class OverlayManager(context: Context) {
 
             if (contextAlerts.isNotEmpty()) {
                 tvContextBadge?.text = contextAlerts.joinToString("\n")
-                tvContextBadge?.background?.mutate()?.setTint(Color.parseColor("#334155"))
+                val tintColor = if (evaluation.metrics.isLongPickup) Color.parseColor("#DC2626") else Color.parseColor("#334155")
+                tvContextBadge?.background?.mutate()?.setTint(tintColor)
                 tvContextBadge?.visibility = View.VISIBLE
             } else {
                 tvContextBadge?.visibility = View.GONE
