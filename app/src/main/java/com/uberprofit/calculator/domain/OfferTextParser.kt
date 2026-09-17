@@ -141,6 +141,14 @@ class OfferTextParser {
         cleanedText = cleanedText.replace(Regex("""\b[aA]\s*[l|I!i]\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE), "A 1 ")
         cleanedText = cleanedText.replace(Regex("""\b[aA]([0-9]+)\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE), "A $1 ")
 
+        // 4. Trailing OCR characters on numbers before distance/duration units:
+        // e.g. "21,1l km" -> "21.1 km", "5,6l km" -> "5.6 km"
+        cleanedText = cleanedText.replace(Regex("""\b([0-9]+[.,][0-9]+)[l|I!i](?=\s*(?:km|kms|kil|mi|mis|min|mins|h|hr))""", RegexOption.IGNORE_CASE), "$1")
+        // e.g. "21,l km" -> "21.1 km", "5,l km" -> "5.1 km"
+        cleanedText = cleanedText.replace(Regex("""\b([0-9]+)[.,][l|I!i](?=\s*(?:km|kms|kil|mi|mis|min|mins|h|hr))""", RegexOption.IGNORE_CASE), "$1.1")
+        // e.g. "l.5 km" -> "1.5 km"
+        cleanedText = cleanedText.replace(Regex("""\b[l|I!i][.,]([0-9]+)(?=\s*(?:km|kms|kil|mi|mis|min|mins|h|hr))""", RegexOption.IGNORE_CASE), "1.$1")
+
         // Extract estimated unit rate ($0.39/km) before stripping, useful for fallback pay recovery
         val unitRateMatch = unitRateExtractionRegex.find(cleanedText)
         val estimatedRatePerKm = unitRateMatch?.let { match ->
@@ -277,6 +285,14 @@ class OfferTextParser {
             totalDur = ((totalDist / 25.0) * 60.0).roundToInt().coerceAtLeast(3)
         } else if (totalDur > 0 && totalDist <= 0.0) {
             totalDist = ((totalDur / 60.0) * 25.0).coerceAtLeast(0.5)
+        } else if (distinctDurations.size > sanitizedDistances.size && estimatedRatePerKm != null && estimatedRatePerKm > 0.0 && pay > 0.0) {
+            val impliedTotalDist = Math.round((pay / estimatedRatePerKm) * 10.0) / 10.0
+            if (impliedTotalDist > totalDist) {
+                totalDist = impliedTotalDist
+                if (pickupDistance > 0.0) {
+                    tripDistance = (totalDist - pickupDistance).coerceAtLeast(0.0)
+                }
+            }
         }
 
         // 6. Fallback Pay Extraction: If pay is still 0.0, look for plausible number candidates
@@ -321,8 +337,9 @@ class OfferTextParser {
         // Uber explicitly prints the estimated rate (e.g. $0.35/km) on the card.
         // If parsed pay is wildly inflated (e.g. $77.0 or $89.0 when distance is 5km and expected fare is ~$1.75):
         if (estimatedRatePerKm != null && estimatedRatePerKm > 0.0 && totalDist > 0.0) {
+            val isMissingDistanceLeg = distinctDurations.size > sanitizedDistances.size
             val expectedPay = totalDist * estimatedRatePerKm
-            if (pay > expectedPay * 3.5 || pay < expectedPay * 0.25) {
+            if (!isMissingDistanceLeg && (pay > expectedPay * 3.5 || pay < expectedPay * 0.25)) {
                 pay = Math.round(expectedPay * 100.0) / 100.0
             }
         }

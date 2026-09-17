@@ -101,4 +101,59 @@ class RealWorldOfferSimulationTest {
         assertEquals("san martin", evaluation.safety?.matchedDangerZone)
         assertTrue(evaluation.safety?.warningMessage?.contains("SAN MARTIN") == true)
     }
+
+    @Test
+    fun testRealWorldQuitoReport21_1lDistanceTypoAndFareIntegrity() {
+        val ocrRaw = """
+            11:12adel
+            Votoiacional
+            Dill
+            28A
+            Google
+            Vto
+            GUAJALO
+            htro Comercia
+            El Recreo
+            UberX
+            ${'$'}5.76
+            ${'$'}0.22/km (estimado)
+            * 4.76 (1078)
+            LA FLORESTA
+            Parque de
+            Conocoto
+            La Libertad
+            A 20 min (5.6 km)
+            OVPN Il 9
+            Chillos
+            LA ARMENIA
+            ldentidad digital verificada o Tarjeta
+            Viaje: 32 min (21,1l km)
+            CUMBAYÁ
+            Me interesa
+            Lumbisi
+            !Supermax
+            X
+            Av. de la Luz 8, Alangasi, Valle de los
+            Ruta
+            hill
+            e
+            ch
+            AR
+            AN
+        """.trimIndent()
+
+        val evaluation = calculator.evaluateOfferText(ocrRaw, driverConfig)
+
+        // Fare must be preserved as $5.76, NOT corrupted to $1.23
+        assertEquals(5.76, evaluation.offer.pay, 0.001)
+
+        // Distance: 5.6 km + 21.1 km = 26.7 km (21,1l normalized to 21.1)
+        assertEquals(26.7, evaluation.metrics.totalDistanceKm, 0.05)
+
+        // Duration: 20 min + 32 min = 52 min
+        assertEquals(52, evaluation.metrics.totalDurationMinutes)
+
+        // Effective rate per km is ~0.22/km ($5.76 / 26.7km)
+        assertEquals(0.22, evaluation.offer.pay / evaluation.metrics.totalDistanceKm, 0.01)
+    }
 }
