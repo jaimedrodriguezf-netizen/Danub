@@ -110,11 +110,9 @@ class OverlayManager(context: Context) {
             return
         }
 
-        // Si ya está adjunta a la ventana, aseguramos visibilidad solo si corresponde
+        // Si ya está adjunta a la ventana, aseguramos visibilidad permanente
         if (hudView != null && (isHudAttached || hudView?.isAttachedToWindow == true)) {
-            if (!isKeyboardVisible && (isUberForeground || isOfferActive || isAlertActive)) {
-                hudView?.visibility = View.VISIBLE
-            }
+            hudView?.visibility = View.VISIBLE
             isHudAttached = true
             return
         }
@@ -275,7 +273,7 @@ class OverlayManager(context: Context) {
 
         try {
             windowManager.addView(hudView, params)
-            hudView?.visibility = if (!isKeyboardVisible && (isUberForeground || isOfferActive || isAlertActive)) View.VISIBLE else View.GONE
+            hudView?.visibility = View.VISIBLE
             hudView?.alpha = 1.0f
             isHudAttached = true
             com.uberprofit.calculator.util.AppLogger.i("HUD", "Ventana flotante añadida exitosamente a la pantalla (x=${params.x}, y=${params.y}) ✅")
@@ -453,18 +451,7 @@ class OverlayManager(context: Context) {
         private set
 
     fun setKeyboardVisible(visible: Boolean) {
-        if (isKeyboardVisible == visible) return
         isKeyboardVisible = visible
-        mainHandler.post {
-            if (visible) {
-                // If keyboard is open, hide HUD so it doesn't obstruct typing or keys
-                hudView?.visibility = View.GONE
-            } else {
-                // Keyboard closed: restore HUD visibility
-                ensureHudAttached()
-                hudView?.visibility = View.VISIBLE
-            }
-        }
     }
 
     fun setUberForeground(inForeground: Boolean) {
@@ -475,10 +462,8 @@ class OverlayManager(context: Context) {
                 mainHandler.removeCallbacks(it)
                 hideHudRunnable = null
             }
-            if (!isKeyboardVisible) {
-                ensureHudAttached()
-                hudView?.visibility = View.VISIBLE
-            }
+            ensureHudAttached()
+            hudView?.visibility = View.VISIBLE
         }
     }
 
@@ -522,11 +507,6 @@ class OverlayManager(context: Context) {
         lastCompactStatus = compactStatus
 
         mainHandler.post {
-            if (isKeyboardVisible) {
-                hideHudRunnable?.let { mainHandler.removeCallbacks(it); hideHudRunnable = null }
-                hudView?.visibility = View.GONE
-                return@post
-            }
             hideHudRunnable?.let {
                 mainHandler.removeCallbacks(it)
                 hideHudRunnable = null
@@ -855,11 +835,6 @@ class OverlayManager(context: Context) {
         tripCompletedDismissRunnable = null
         mainHandler.post {
             layoutTripCompleted?.visibility = View.GONE
-            if (isKeyboardVisible) {
-                hideHudRunnable?.let { mainHandler.removeCallbacks(it); hideHudRunnable = null }
-                hudView?.visibility = View.GONE
-                return@post
-            }
             ensureHudAttached()
             hudView?.visibility = View.VISIBLE
             if (!isCollapsed) {
@@ -881,11 +856,6 @@ class OverlayManager(context: Context) {
         offerDismissRunnable?.let { mainHandler.removeCallbacks(it) }
 
         mainHandler.post {
-            if (isKeyboardVisible) {
-                hideHudRunnable?.let { mainHandler.removeCallbacks(it); hideHudRunnable = null }
-                hudView?.visibility = View.GONE
-                return@post
-            }
             ensureHudAttached()
             hudView?.visibility = View.VISIBLE
 

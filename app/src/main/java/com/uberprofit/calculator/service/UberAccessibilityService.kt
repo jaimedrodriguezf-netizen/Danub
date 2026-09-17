@@ -56,12 +56,6 @@ class UberAccessibilityService : AccessibilityService() {
             ScreenOcrService.requestImmediateScan()
         }
 
-        // Fast check: If the soft keyboard (IME) is visible, hide HUD to prevent key/touch interference
-        val keyboardOpen = isKeyboardVisible()
-        overlayManager.setKeyboardVisible(keyboardOpen)
-        if (keyboardOpen) {
-            return
-        }
 
         // 2. Strict Throttling: Ignore rapid events (e.g. map animations, pulsars)
         val now = SystemClock.uptimeMillis()
