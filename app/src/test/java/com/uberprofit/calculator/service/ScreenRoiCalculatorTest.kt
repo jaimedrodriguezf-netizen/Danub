@@ -52,12 +52,12 @@ class ScreenRoiCalculatorTest {
     }
 
     @Test
-    fun testDefaultConstructorScansFullScreenWithoutCropping() {
+    fun testDefaultConstructorExcludesTopStatusBar() {
         val defaultCalc = ScreenRoiCalculator()
         val roi = defaultCalc.calculateOfferCardRoi(width = 1080, height = 2400)
         assertEquals(0, roi.left)
-        assertEquals(0, roi.top)
+        assertEquals(192, roi.top)
         assertEquals(1080, roi.width)
-        assertEquals(2400, roi.height)
+        assertEquals(2208, roi.height)
     }
 }

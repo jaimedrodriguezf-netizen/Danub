@@ -9,11 +9,11 @@ data class ScreenRoi(
 
 /**
  * Pure domain component calculating the Region of Interest (ROI) for OCR analysis.
- * Defaults to full screen (topCropRatio = 0.0f) so that heads-up notifications,
- * top alert banners, and bottom sheet offer cards are all captured reliably.
+ * Defaults to cropping the top 8% of the screen (topCropRatio = 0.08f) so that Android
+ * system status bar artifacts (battery %, clock, icons) are completely excluded from OCR.
  */
 class ScreenRoiCalculator(
-    val topCropRatio: Float = 0.0f
+    val topCropRatio: Float = 0.08f
 ) {
     fun calculateOfferCardRoi(width: Int, height: Int): ScreenRoi {
         if (width <= 0 || height <= 0) {

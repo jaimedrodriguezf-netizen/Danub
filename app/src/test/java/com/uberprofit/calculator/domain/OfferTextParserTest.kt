@@ -747,4 +747,57 @@ class OfferTextParserTest {
         assertEquals(9, result.tripDurationMinutes)
         assertEquals(3.1, result.tripDistanceKm, 0.01)
     }
+
+    @Test
+    fun testParseOfferWithStatusBarBatteryAndDisconnectedCurrency() {
+        // Simulates report 4df0fccf where battery 89% was on status bar and fare is $2.11
+        val input = """
+            3:45 VPN LTE 89%
+            UberX
+            $ 2.11
+            * 4.88 (45)
+            9 min (2.6 km)
+            Viaje: 14 min (5.2 km)
+            Avenida Pichincha
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals(2.11, result.pay, 0.001)
+        assertEquals(7.8, result.totalDistanceKm, 0.01)
+        assertEquals(23, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseStackedOfferWithBatteryNumber() {
+        // Exact ocr_raw_text from Supabase report ca7c90a9-543d-47d5-8db1-3128fb510683
+        val input = """
+            2:44 .
+            Google
+            EL CONDADO
+            COTOCOLLAO
+            4.87
+            ${'$'}5.07
+            & UberX (2) Exclusivo
+            * 4.92
+            MITE
+            DEPDUEBLO
+            ROLINA
+            LA FLORESTA
+            A5 min (1.6 km)
+            Saquisili, La Ferroviaria
+            Viaje: 50 min (19.5 km)
+            l destino, 1 Inicio de viaje (2 min)
+            SU Conjunto de viajes
+            CUMBAYÁ
+            Lumbisi
+            Aceptar 2 viajes
+            Av. Juan Molineros El159, San Isidro
+            del Inca
+            X
+            Pasochoa
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals(5.07, result.pay, 0.001)
+        assertEquals(21.1, result.totalDistanceKm, 0.01)
+        assertEquals(57, result.totalDurationMinutes)
+    }
 }

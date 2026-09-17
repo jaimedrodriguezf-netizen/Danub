@@ -5,11 +5,12 @@ package com.uberprofit.calculator.service
  * Decoupled from Android Framework APIs to guarantee unit testability under TDD.
  */
 class OcrThrottlePolicy(
-    var scanIntervalMs: Long = 1800L,
+    var scanIntervalMs: Long = 2400L,
     var activeOfferScanIntervalMs: Long = 1200L,
     var inTripScanIntervalMs: Long = 4500L,
     var backgroundScanIntervalMs: Long = 2400L,
     var burstScanIntervalMs: Long = 300L,
+    var enableIdleScanning: Boolean = false,
     var isDriverOffline: Boolean = false
 ) {
     @Volatile
@@ -56,8 +57,9 @@ class OcrThrottlePolicy(
         if (isInTrip) {
             return (currentTimeMs - lastScanTimeMs) >= inTripScanIntervalMs
         }
-        // When driver is explicitly offline (DESCONECTADO), OCR is 100% dormant
-        if (isDriverOffline) {
+        // When driver is explicitly offline (DESCONECTADO) or idle scanning is disabled,
+        // OCR remains 100% dormant (0% CPU usage, 0 heat)
+        if (isDriverOffline || !enableIdleScanning) {
             return false
         }
         val effectiveInterval = when {

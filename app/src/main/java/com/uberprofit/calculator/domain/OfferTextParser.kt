@@ -16,16 +16,16 @@ class OfferTextParser {
         RegexOption.IGNORE_CASE
     )
 
-    // Regex for pay with explicit currency indicators
+    // Regex for pay with explicit currency indicators (restricted to horizontal whitespace to avoid newline bridging)
     private val explicitPayRegex = Regex(
-        """(?:$currencyPrefixPattern\s*([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?))|""" +
-        """([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\s*(?:$currencyPrefixPattern)""",
+        """(?:$currencyPrefixPattern[ \t]*([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?))|""" +
+        """([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)[ \t]*(?:$currencyPrefixPattern)""",
         RegexOption.IGNORE_CASE
     )
 
     // Regex for contextual pay (e.g., "Tarifa estimada 15.50", "Gana 12.00", "Total: 18.00")
     private val contextualPayRegex = Regex(
-        """(?:tarifa(?:\s+estimada|\s+total)?|fare|gana(?:ncia)?(?:\s+estimada)?|ganarás|precio|pago(?:\s+estimado)?|total|estimad[oa]|est\.?|monto|cobro|ingreso|valor)\s*:?\s*(?:$currencyPrefixPattern\s*)?([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)""",
+        """(?:tarifa(?:\s+estimada|\s+total)?|fare|gana(?:ncia)?(?:\s+estimada)?|ganarás|precio|pago(?:\s+estimado)?|total|estimad[oa]|est\.?|monto|cobro|ingreso|valor)\s*:?[ \t]*(?:$currencyPrefixPattern[ \t]*)?([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)""",
         RegexOption.IGNORE_CASE
     )
 
@@ -72,8 +72,9 @@ class OfferTextParser {
     // Regex for system status bar (clock times, VPN, battery % and charging indicators)
     private val statusBarRegex = Regex(
         """\b[0-9]{1,2}:[0-9]{2}(?:\s*(?:am|pm))?\b|""" +
-        """\b(?:VPN|LTE|5G|4G|3G|VoLTE|WiFi|HSPA\+?)\s*(?:$currencyPrefixPattern\s*)?[0-9]{1,3}\b|""" +
-        """\b(?:$currencyPrefixPattern\s*)?[0-9]{1,3}\s*%\b""",
+        """\b(?:VPN|LTE|5G|4G|3G|VoLTE|WiFi|HSPA\+?)[ \t]*(?:$currencyPrefixPattern[ \t]*)?[0-9]{1,3}\b|""" +
+        """\b(?:$currencyPrefixPattern[ \t]*)?[0-9]{1,3}[ \t]*%\b|""" +
+        """\b(?:bater[íi]a|battery)[ \t]*:?[ \t]*[0-9]{1,3}[ \t]*%?\b""",
         RegexOption.IGNORE_CASE
     )
 
