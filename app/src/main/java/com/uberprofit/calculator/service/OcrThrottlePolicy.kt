@@ -5,12 +5,10 @@ package com.uberprofit.calculator.service
  * Decoupled from Android Framework APIs to guarantee unit testability under TDD.
  */
 class OcrThrottlePolicy(
-    var scanIntervalMs: Long = 2400L,
+    var scanIntervalMs: Long = 3500L,
     var activeOfferScanIntervalMs: Long = 1200L,
     var inTripScanIntervalMs: Long = 4500L,
-    var backgroundScanIntervalMs: Long = 2400L,
     var burstScanIntervalMs: Long = 300L,
-    var enableIdleScanning: Boolean = false,
     var isDriverOffline: Boolean = false
 ) {
     @Volatile
@@ -54,19 +52,13 @@ class OcrThrottlePolicy(
         if (isOfferActive) {
             return (currentTimeMs - lastScanTimeMs) >= activeOfferScanIntervalMs
         }
-        if (isInTrip) {
-            return (currentTimeMs - lastScanTimeMs) >= inTripScanIntervalMs
-        }
-        // When driver is explicitly offline (DESCONECTADO) or idle scanning is disabled,
-        // OCR remains 100% dormant (0% CPU usage, 0 heat)
-        if (isDriverOffline || !enableIdleScanning) {
+        // When driver is offline (DESCONECTADO), in trip (EN VIAJE), or Uber is in the background,
+        // OCR remains 100% dormant (0% CPU usage, 0 heat, maximum battery preservation)
+        if (isDriverOffline || isInTrip || !isUberForeground) {
             return false
         }
-        val effectiveInterval = when {
-            !isUberForeground -> backgroundScanIntervalMs
-            else -> scanIntervalMs
-        }
-        return (currentTimeMs - lastScanTimeMs) >= effectiveInterval
+        // In Uber foreground idle: scan at relaxed cadence (default 3.5s) to catch offers without heating
+        return (currentTimeMs - lastScanTimeMs) >= scanIntervalMs
     }
 
     fun requestImmediate() {

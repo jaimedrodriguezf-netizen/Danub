@@ -79,8 +79,7 @@ class ScreenOcrService : Service() {
     private val throttlePolicy = OcrThrottlePolicy(
         scanIntervalMs = SCAN_INTERVAL_IDLE_MS,
         activeOfferScanIntervalMs = SCAN_INTERVAL_ACTIVE_OFFER_MS,
-        inTripScanIntervalMs = SCAN_INTERVAL_IN_TRIP_MS,
-        backgroundScanIntervalMs = SCAN_INTERVAL_BACKGROUND_MS
+        inTripScanIntervalMs = SCAN_INTERVAL_IN_TRIP_MS
     )
     private var lastProcessedText = ""
     private var clearOfferJob: Job? = null
@@ -644,10 +643,9 @@ class ScreenOcrService : Service() {
         @Volatile
         var pendingResultData: Intent? = null
 
-        private const val SCAN_INTERVAL_IDLE_MS = 2400L
+        private const val SCAN_INTERVAL_IDLE_MS = 3500L
         private const val SCAN_INTERVAL_ACTIVE_OFFER_MS = 1200L
         private const val SCAN_INTERVAL_IN_TRIP_MS = 4500L
-        private const val SCAN_INTERVAL_BACKGROUND_MS = 2400L
         private const val DEDUPLICATION_WINDOW_MS = 30_000L
         private const val DISMISS_GRACE_PERIOD_MS = 6000L
 
