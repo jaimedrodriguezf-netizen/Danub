@@ -51,9 +51,12 @@ class UberAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Fast-path: When Uber window changes state (offer dialog pops up or window transitions)
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isUberPackage(event.packageName?.toString().orEmpty())) {
-            ScreenOcrService.requestImmediateScan()
+        // Fast-path: When Uber window changes state or content (offer dialog pops up or bottom sheet animates)
+        if (isUberPackage(event.packageName?.toString().orEmpty())) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+                ScreenOcrService.triggerBurstMode(durationMs = 2500L)
+            }
         }
 
 
@@ -695,13 +698,8 @@ class UberAccessibilityService : AccessibilityService() {
                         notificationText = fullText,
                         pendingIntent = notification?.contentIntent
                     )
-                    ScreenOcrService.requestImmediateScan()
-                    serviceScope.launch {
-                        delay(350)
-                        ScreenOcrService.requestImmediateScan()
-                        delay(400)
-                        ScreenOcrService.requestImmediateScan()
-                    }
+                    // Burst OCR mode: scans every 300ms for 4 seconds so calculations appear immediately as soon as offer lands
+                    ScreenOcrService.triggerBurstMode(durationMs = 4000L)
                 } else if (isOfflineNotif) {
                     overlayManager.updateStatus(
                         status = "🔴 DESCONECTADO",
@@ -762,7 +760,7 @@ class UberAccessibilityService : AccessibilityService() {
     companion object {
         const val TAG = "UberAccessibility"
         const val UBER_DRIVER_PACKAGE = "com.ubercab.driver"
-        private const val MIN_EVENT_INTERVAL_MS = 250L // Maximum ~4 inspections per second
+        private const val MIN_EVENT_INTERVAL_MS = 120L // Maximum ~8 inspections per second for high-speed offer detection
         private const val MAX_HIERARCHY_DEPTH = 35     // Deep inspection for Compose & BottomSheet views
         private const val MAX_NODES_TO_VISIT = 450     // Expanded node cap to ensure full offer card is read
         private const val DEDUPLICATION_WINDOW_MS = 30_000L

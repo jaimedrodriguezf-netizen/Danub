@@ -600,6 +600,7 @@ class MainActivity : AppCompatActivity() {
             putInt(KEY_CONFIG_VERSION, CURRENT_CONFIG_VERSION)
             apply()
         }
+        invalidateConfigCache()
     }
 
     private fun loadSavedConfig() {
@@ -718,6 +719,7 @@ class MainActivity : AppCompatActivity() {
             putInt(KEY_CONFIG_VERSION, CURRENT_CONFIG_VERSION)
             apply()
         }
+        invalidateConfigCache()
 
         if (supabaseUrl.isNotBlank() && supabaseKey.isNotBlank()) {
             TripRepository(this).scheduleCloudSync()
@@ -828,7 +830,19 @@ class MainActivity : AppCompatActivity() {
         const val DEFAULT_MAX_PICKUP_MINUTES_NIGHT = 14
         const val DEFAULT_MAX_PICKUP_KM = 2.5f
 
+        @Volatile
+        private var cachedCostConfig: CostConfiguration? = null
+
+        @Volatile
+        private var cachedSafetyGuard: SafetySecurityGuard? = null
+
+        fun invalidateConfigCache() {
+            cachedCostConfig = null
+            cachedSafetyGuard = null
+        }
+
         fun getCostConfig(context: Context): CostConfiguration {
+            cachedCostConfig?.let { return it }
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val gallonPrice = prefs.getFloat(KEY_FUEL_PRICE_GALLON, DEFAULT_FUEL_PRICE_GALLON).toDouble()
             val litersPer100 = prefs.getFloat(KEY_LITERS_PER_100KM, DEFAULT_LITERS_PER_100KM).toDouble()
@@ -840,7 +854,7 @@ class MainActivity : AppCompatActivity() {
             val maxPickupNight = prefs.getInt(KEY_MAX_PICKUP_MINUTES_NIGHT, DEFAULT_MAX_PICKUP_MINUTES_NIGHT)
             val maxPickupKm = prefs.getFloat(KEY_MAX_PICKUP_KM, DEFAULT_MAX_PICKUP_KM).toDouble()
 
-            return CostConfiguration(
+            val config = CostConfiguration(
                 fuelPricePerLiter = pricePerLiter,
                 kmPerLiter = kmPerL,
                 fuelPricePerGallon = gallonPrice,
@@ -854,9 +868,12 @@ class MainActivity : AppCompatActivity() {
                 maxPickupMinutesNight = maxPickupNight,
                 maxPickupDistanceKm = maxPickupKm
             )
+            cachedCostConfig = config
+            return config
         }
 
         fun getSafetyGuard(context: Context): SafetySecurityGuard {
+            cachedSafetyGuard?.let { return it }
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val minRating = prefs.getFloat(KEY_MIN_RATING, SafetySecurityGuard.DEFAULT_MIN_RATING.toFloat()).toDouble()
             val minTrips = prefs.getInt(KEY_MIN_TRIPS, SafetySecurityGuard.DEFAULT_MIN_TRIPS)
@@ -874,7 +891,7 @@ class MainActivity : AppCompatActivity() {
                 .filter { !it.equals("la tola", ignoreCase = true) && !it.equals("itchimbia", ignoreCase = true) }
                 .toSet()
 
-            return SafetySecurityGuard(
+            val guard = SafetySecurityGuard(
                 minPassengerRating = minRating,
                 minPassengerTrips = minTrips,
                 rejectCash = rejectCash,
@@ -883,6 +900,8 @@ class MainActivity : AppCompatActivity() {
                 goodZones = parsedGoodZones,
                 mountainZones = parsedMountainZones
             )
+            cachedSafetyGuard = guard
+            return guard
         }
     }
 }

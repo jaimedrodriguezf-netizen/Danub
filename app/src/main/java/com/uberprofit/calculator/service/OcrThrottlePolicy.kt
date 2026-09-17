@@ -8,7 +8,8 @@ class OcrThrottlePolicy(
     var scanIntervalMs: Long = 2400L,
     var activeOfferScanIntervalMs: Long = 1200L,
     var inTripScanIntervalMs: Long = 4500L,
-    var backgroundScanIntervalMs: Long = 2400L
+    var backgroundScanIntervalMs: Long = 2400L,
+    var burstScanIntervalMs: Long = 300L
 ) {
     @Volatile
     var isImmediateRequested: Boolean = false
@@ -23,6 +24,16 @@ class OcrThrottlePolicy(
     @Volatile
     var isUberForeground: Boolean = true
 
+    @Volatile
+    var burstUntilMs: Long = 0L
+
+    fun triggerBurst(currentTimeMs: Long, durationMs: Long = 3500L) {
+        burstUntilMs = currentTimeMs + durationMs
+        isImmediateRequested = true
+    }
+
+    fun isBurstActive(currentTimeMs: Long): Boolean = currentTimeMs < burstUntilMs
+
     /**
      * Determines whether an incoming screen image frame should be dispatched to the OCR recognizer.
      * Consumes any pending immediate request upon authorization.
@@ -36,6 +47,7 @@ class OcrThrottlePolicy(
             return true
         }
         val effectiveInterval = when {
+            isBurstActive(currentTimeMs) -> burstScanIntervalMs
             isOfferActive -> activeOfferScanIntervalMs
             isInTrip -> inTripScanIntervalMs
             !isUberForeground -> backgroundScanIntervalMs

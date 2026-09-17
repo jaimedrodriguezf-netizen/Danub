@@ -290,7 +290,7 @@ class ScreenOcrService : Service() {
         lastScanTimestamp = now
 
         try {
-            val bitmap = imageToBitmap(image, isImmediate)
+            val bitmap = imageToBitmap(image)
             image.close()
 
             if (bitmap == null) {
@@ -344,6 +344,21 @@ class ScreenOcrService : Service() {
                             }
                             AppLogger.i(TAG, "📸 OCR Frame #$totalFramesScanned: ${fullText.length} caracteres leídos: '$preview'")
                         }
+
+                        // Capture lightweight JPEG snapshot for feedback bug reports only when an offer is detected
+                        if (anchorValidator.isOfferCardPresent(fullText) && (now - lastJpegCacheTimestamp > 4000L)) {
+                            lastJpegCacheTimestamp = now
+                            try {
+                                val out = java.io.ByteArrayOutputStream()
+                                val preview = Bitmap.createScaledBitmap(bitmap, captureWidth / 2, captureHeight / 2, true)
+                                preview.compress(Bitmap.CompressFormat.JPEG, 60, out)
+                                preview.recycle()
+                                latestScreenshotJpeg = out.toByteArray()
+                            } catch (_: Throwable) {
+                                // Ignore background capture failures
+                            }
+                        }
+
                         analyzeScreenText(fullText)
                     } else if (totalFramesScanned == 1L || isImmediate) {
                         AppLogger.i(TAG, "📸 OCR Frame #$totalFramesScanned: Pantalla limpia (sin texto detectable)")
@@ -370,7 +385,7 @@ class ScreenOcrService : Service() {
         }
     }
 
-    private fun imageToBitmap(image: Image, isImmediate: Boolean = false): Bitmap? {
+    private fun imageToBitmap(image: Image): Bitmap? {
         return try {
             val planes = image.planes
             if (planes.isEmpty()) return null
@@ -393,24 +408,6 @@ class ScreenOcrService : Service() {
                 val cropped = Bitmap.createBitmap(bitmap, 0, 0, captureWidth, captureHeight)
                 bitmap.recycle()
                 cropped
-            }
-
-            // Cache lightweight JPEG snapshot ONLY when offer is active or explicitly requested (eliminates battery drain and heating)
-            val isOffer = throttlePolicy.isOfferActive
-            val shouldCompressJpeg = isOffer || isImmediate
-
-            if (shouldCompressJpeg) {
-                try {
-                    val previewWidth = captureWidth / 2
-                    val previewHeight = captureHeight / 2
-                    val scaled = Bitmap.createScaledBitmap(fullBitmap, previewWidth, previewHeight, true)
-                    val out = java.io.ByteArrayOutputStream()
-                    scaled.compress(Bitmap.CompressFormat.JPEG, 60, out)
-                    scaled.recycle()
-                    latestScreenshotJpeg = out.toByteArray()
-                } catch (_: Throwable) {
-                    // Ignore background capture failures
-                }
             }
 
             val roi = roiCalculator.calculateOfferCardRoi(captureWidth, captureHeight)
@@ -674,6 +671,18 @@ class ScreenOcrService : Service() {
             onScanResultCallback = callback
             activeInstance?.let { service ->
                 service.throttlePolicy.requestImmediate()
+                service.backgroundHandler?.post {
+                    service.imageReader?.let { reader ->
+                        service.handleIncomingImage(reader)
+                    }
+                }
+            }
+        }
+
+        fun triggerBurstMode(durationMs: Long = 3500L) {
+            activeInstance?.let { service ->
+                val now = SystemClock.uptimeMillis()
+                service.throttlePolicy.triggerBurst(now, durationMs)
                 service.backgroundHandler?.post {
                     service.imageReader?.let { reader ->
                         service.handleIncomingImage(reader)
