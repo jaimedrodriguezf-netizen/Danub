@@ -58,15 +58,29 @@ class UberAccessibilityService : AccessibilityService() {
             return
         }
 
+        val eventPkg = event.packageName?.toString().orEmpty()
+        val isUber = isUberPackage(eventPkg)
+
         // Fast-path: Only trigger OCR burst on actual modal/window transitions (never on continuous map content ticks)
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isUberPackage(event.packageName?.toString().orEmpty())) {
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isUber) {
             ScreenOcrService.triggerBurstMode(durationMs = 2500L)
         }
 
+        // Fast-path 0ms: Immediate direct status classification from event payload!
+        if (isUber && tryDirectStatusUpdate(event)) {
+            ScreenOcrService.setUberAppActive(true)
+            overlayManager.setUberForeground(true)
+            lastEventTimestamp = SystemClock.uptimeMillis()
+            return
+        }
 
         // 2. Strict Throttling: Ignore rapid events (e.g. map animations, pulsars)
+        // Never throttle user clicks or window state changes!
+        val isPriorityEvent = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                              event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+                              event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
         val now = SystemClock.uptimeMillis()
-        if (now - lastEventTimestamp < MIN_EVENT_INTERVAL_MS) {
+        if (!isPriorityEvent && now - lastEventTimestamp < MIN_EVENT_INTERVAL_MS) {
             return
         }
         lastEventTimestamp = now
@@ -134,7 +148,18 @@ class UberAccessibilityService : AccessibilityService() {
                                                        lower.contains("estableciendo conexión") ||
                                                        lower.contains("cargando...")
 
-                                    val isOffline = !isConnecting && (
+                                    val isOnline = !isConnecting && (
+                                                   lower.contains("estás conectado") ||
+                                                   lower.contains("estás conectada") ||
+                                                   lower.contains("en línea") ||
+                                                   lower.contains("buscando solicitud") ||
+                                                   lower.contains("buscando viajes") ||
+                                                   lower.contains("encontrar viajes") ||
+                                                   lower.contains("buscando...") ||
+                                                   lower.contains("buscando oportunidades") ||
+                                                   lower.contains("online"))
+
+                                    val isOffline = !isConnecting && !isOnline && (
                                                     lower.contains("desconectado") ||
                                                     lower.contains("desconectada") ||
                                                     lower.contains("sin conexión") ||
@@ -148,18 +173,6 @@ class UberAccessibilityService : AccessibilityService() {
                                                     lower.contains("estás fuera de línea") ||
                                                     (lower.contains("conéctate") && !lower.contains("conectado")) ||
                                                     (lower.contains("iniciar") && !lower.contains("iniciar viaje") && !lower.contains("iniciar uber")))
-
-                                    val isOnline = !isConnecting && (
-                                                   lower.contains("estás conectado") ||
-                                                   lower.contains("estás conectada") ||
-                                                   lower.contains("en línea") ||
-                                                   lower.contains("buscando solicitud") ||
-                                                   lower.contains("buscando viajes") ||
-                                                   lower.contains("encontrar viajes") ||
-                                                   lower.contains("buscando...") ||
-                                                   lower.contains("buscando oportunidades") ||
-                                                   (lower.contains("conectado") && !isOffline) ||
-                                                   lower.contains("online"))
 
                                     val isPaused = lower.contains("en pausa") ||
                                                    lower.contains("solicitudes en pausa") ||
@@ -184,20 +197,20 @@ class UberAccessibilityService : AccessibilityService() {
                                                 message = "Solicitudes en pausa en Uber."
                                             )
                                         }
-                                        isOffline -> {
-                                            overlayManager.updateStatus(
-                                                status = "🔴 DESCONECTADO",
-                                                pillColor = Color.parseColor("#EF4444"),
-                                                source = "UBER",
-                                                message = "Estás fuera de línea en Uber. Conéctate para recibir viajes."
-                                            )
-                                        }
                                         isOnline -> {
                                             overlayManager.updateStatus(
                                                 status = "🟢 EN LÍNEA",
                                                 pillColor = Color.parseColor("#10B981"),
                                                 source = "UBER",
                                                 message = "Buscando viajes... Monitoreando ofertas."
+                                            )
+                                        }
+                                        isOffline -> {
+                                            overlayManager.updateStatus(
+                                                status = "🔴 DESCONECTADO",
+                                                pillColor = Color.parseColor("#EF4444"),
+                                                source = "UBER",
+                                                message = "Estás fuera de línea en Uber. Conéctate para recibir viajes."
                                             )
                                         }
                                         else -> {
@@ -437,7 +450,138 @@ class UberAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun tryDirectStatusUpdate(event: AccessibilityEvent): Boolean {
+        val directTexts = ArrayList<String>(8)
+        event.text.forEach { if (it.isNotBlank()) directTexts.add(it.toString()) }
+        event.contentDescription?.let { if (it.isNotBlank()) directTexts.add(it.toString()) }
+
+        try {
+            event.source?.let { source ->
+                source.text?.let { if (it.isNotBlank()) directTexts.add(it.toString()) }
+                source.contentDescription?.let { if (it.isNotBlank()) directTexts.add(it.toString()) }
+                val childLimit = source.childCount.coerceAtMost(6)
+                for (i in 0 until childLimit) {
+                    val child = source.getChild(i) ?: continue
+                    try {
+                        child.text?.let { if (it.isNotBlank()) directTexts.add(it.toString()) }
+                        child.contentDescription?.let { if (it.isNotBlank()) directTexts.add(it.toString()) }
+                    } finally {
+                        child.recycle()
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            // Safe ignore
+        }
+
+        if (directTexts.isEmpty()) return false
+        val combined = directTexts.joinToString(" ").lowercase()
+        if (combined.isBlank()) return false
+
+        val isActiveTrip = combined.contains("llegando al destino") ||
+                           combined.contains("en camino al") ||
+                           combined.contains("último destino") ||
+                           combined.contains("hacia el destino") ||
+                           combined.contains("recogiendo a") ||
+                           combined.contains("dejar a") ||
+                           combined.contains("completar uber") ||
+                           combined.contains("completar viaje")
+        if (isActiveTrip) {
+            overlayManager.updateStatus(
+                status = "🚗 EN VIAJE",
+                pillColor = Color.parseColor("#2563EB"),
+                source = "UBER",
+                message = "Viaje en curso con pasajero"
+            )
+            return true
+        }
+
+        if (combined.contains("conectando") || combined.contains("iniciando sesión") || combined.contains("cargando...")) {
+            overlayManager.updateStatus(
+                status = "🟡 CONECTANDO",
+                pillColor = Color.parseColor("#F59E0B"),
+                source = "UBER",
+                message = "Conectando a Uber..."
+            )
+            return true
+        }
+
+        if (combined.contains("en pausa") || combined.contains("solicitudes en pausa") || combined.contains("pausar solicitudes")) {
+            overlayManager.updateStatus(
+                status = "⏸️ EN PAUSA",
+                pillColor = Color.parseColor("#F59E0B"),
+                source = "UBER",
+                message = "Solicitudes en pausa en Uber."
+            )
+            return true
+        }
+
+        val isOnline = combined.contains("estás conectado") ||
+                       combined.contains("estás conectada") ||
+                       combined.contains("en línea") ||
+                       combined.contains("buscando solicitud") ||
+                       combined.contains("buscando viajes") ||
+                       combined.contains("encontrar viajes") ||
+                       combined.contains("online")
+
+        if (isOnline) {
+            overlayManager.updateStatus(
+                status = "🟢 EN LÍNEA",
+                pillColor = Color.parseColor("#10B981"),
+                source = "UBER",
+                message = "Buscando viajes... Monitoreando ofertas."
+            )
+            return true
+        }
+
+        val isOffline = !isOnline && (
+            combined.contains("desconectado") ||
+            combined.contains("desconectada") ||
+            combined.contains("sin conexión") ||
+            combined.contains("fuera de línea") ||
+            combined.contains("offline") ||
+            combined.contains("no es posible conectarse") ||
+            combined.contains("estás fuera de línea") ||
+            combined.contains("conéctate cuando") ||
+            combined.contains("tienes todo listo") ||
+            (combined.contains("conéctate") && !combined.contains("conectado")) ||
+            (combined.contains("iniciar") && !combined.contains("iniciar viaje") && !combined.contains("iniciar uber"))
+        )
+
+        if (isOffline) {
+            overlayManager.updateStatus(
+                status = "🔴 DESCONECTADO",
+                pillColor = Color.parseColor("#EF4444"),
+                source = "UBER",
+                message = "Estás fuera de línea en Uber. Conéctate para recibir viajes."
+            )
+            return true
+        }
+
+        return false
+    }
+
     private fun findBestUberTargetNode(event: AccessibilityEvent?): Pair<AccessibilityNodeInfo, String>? {
+        val eventPkg = event?.packageName?.toString().orEmpty()
+        val isUberForeground = isUberPackage(eventPkg) || isUberPackage(rootInActiveWindow?.packageName?.toString().orEmpty())
+
+        // Fast path for foreground Uber: avoid querying all system windows!
+        if (isUberForeground) {
+            rootInActiveWindow?.let { activeRoot ->
+                if (isUberPackage(activeRoot.packageName?.toString().orEmpty())) {
+                    val card = findOfferCard(activeRoot)
+                    if (card != null) return card to "PANTALLA"
+                }
+            }
+            event?.source?.let { source ->
+                if (isUberPackage(source.packageName?.toString().orEmpty())) {
+                    val card = findOfferCard(source)
+                    if (card != null) return card to "VENTANA UBER"
+                }
+            }
+            return null
+        }
+
         // 1. Priority: Floating Overlay Window (Uber widget floating over Google Maps / Waze)
         try {
             val screenWindows = windows
@@ -463,26 +607,6 @@ class UberAccessibilityService : AccessibilityService() {
             Log.d(TAG, "Error querying windows: ${e.message}")
         }
 
-        // 2. Priority: Active foreground window (Uber app in foreground)
-        rootInActiveWindow?.let { activeRoot ->
-            val pkg = activeRoot.packageName?.toString().orEmpty()
-            if (isUberPackage(pkg)) {
-                val card = findOfferCard(activeRoot)
-                if (card != null) {
-                    return card to "PANTALLA"
-                }
-            }
-        }
-
-        // 3. Priority: Direct event source (ascend to card or root)
-        event?.source?.let { source ->
-            val pkg = source.packageName?.toString().orEmpty()
-            if (isUberPackage(pkg)) {
-                val card = findOfferCard(source)
-                if (card != null) return card to "VENTANA UBER"
-            }
-        }
-
         return null
     }
 
@@ -490,8 +614,20 @@ class UberAccessibilityService : AccessibilityService() {
         return searchForOfferMarker(root, depth = 0)
     }
 
+    private fun isMapNode(node: AccessibilityNodeInfo): Boolean {
+        val className = node.className?.toString().orEmpty()
+        if (className.contains("MapView", ignoreCase = true) ||
+            className.contains("TextureView", ignoreCase = true) ||
+            className.contains("SurfaceView", ignoreCase = true)) {
+            return true
+        }
+        val viewId = node.viewIdResourceName.orEmpty()
+        return viewId.contains("map", ignoreCase = true) || viewId.contains("radar", ignoreCase = true)
+    }
+
     private fun searchForOfferMarker(node: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
         if (node == null || depth > 20) return null
+        if (isMapNode(node)) return null
 
         val text = node.text?.toString()?.lowercase().orEmpty()
         val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
@@ -517,7 +653,9 @@ class UberAccessibilityService : AccessibilityService() {
                 }
                 parent = parent.parent
             }
-            return card
+            if (card != null && nodeContainsTripMetrics(card)) {
+                return card
+            }
         }
 
         for (i in 0 until node.childCount) {
@@ -557,6 +695,7 @@ class UberAccessibilityService : AccessibilityService() {
         visitedCount: IntArray
     ) {
         if (node == null || depth > MAX_HIERARCHY_DEPTH || visitedCount[0] >= MAX_NODES_TO_VISIT) return
+        if (isMapNode(node)) return
         visitedCount[0]++
 
         val text = node.text?.toString()
