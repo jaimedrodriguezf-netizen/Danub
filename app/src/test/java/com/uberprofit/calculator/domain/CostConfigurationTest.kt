@@ -52,5 +52,22 @@ class CostConfigurationTest {
 
         // Total operating cost per km: 0.04438 + 0.035 + 0.025 = 0.10438 $/km (~10.4 centavos/km)
         assertEquals(0.10438, config.totalOperatingCostPerKm, 0.0005)
+
+        // Verify default pickup deadhead limits
+        assertEquals(10, config.maxPickupMinutesDay)
+        assertEquals(14, config.maxPickupMinutesNight)
+        assertEquals(2.5, config.maxPickupDistanceKm, 0.001)
+    }
+
+    @Test
+    fun testCustomPickupLimits() {
+        val config = CostConfiguration(
+            maxPickupMinutesDay = 8,
+            maxPickupMinutesNight = 12,
+            maxPickupDistanceKm = 2.0
+        )
+        assertEquals(8, config.maxPickupMinutesDay)
+        assertEquals(12, config.maxPickupMinutesNight)
+        assertEquals(2.0, config.maxPickupDistanceKm, 0.001)
     }
 }

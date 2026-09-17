@@ -15,25 +15,19 @@ class MetricsEngine {
 
         val isNight = currentHour >= 20 || currentHour < 6
 
-        // Long pickup deadhead evaluation (distance and time thresholds):
-        // Day rule (06:00 - 20:00):
-        // - Cheap trip (< $4.50) with pickup >= 1.8 km or >= 7 min
-        // - General trip with pickup >= 10 min (high passenger cancellation risk in Quito)
-        // - Deadhead ratio >= 35% on trips >= 3.5 km
-        // Night rule (20:00 - 06:00):
-        // - Cheap trip (< $4.50) with pickup >= 2.8 km or >= 10 min
-        // - General trip with pickup >= 14 min
-        // - Deadhead ratio >= 45% on trips >= 4.0 km
+        // Long pickup deadhead evaluation using driver configured thresholds (or Quito defaults):
+        val maxMinutes = if (isNight) costConfig.maxPickupMinutesNight else costConfig.maxPickupMinutesDay
+        val cheapMinutes = kotlin.math.round(maxMinutes * 0.7).toInt().coerceAtLeast(4)
+        val cheapDist = if (isNight) costConfig.maxPickupDistanceKm * 1.12 else costConfig.maxPickupDistanceKm * 0.72
+        val maxPickupDist = if (isNight) costConfig.maxPickupDistanceKm * 1.3 else costConfig.maxPickupDistanceKm
+        val maxRatio = if (isNight) 0.45 else 0.35
+        val minTripDistanceForRatio = if (isNight) 4.0 else 3.5
+
         val isLongPickup = if (pickupDist > 0.0 || pickupMin > 0) {
-            if (isNight) {
-                (offer.pay < 4.50 && (pickupDist >= 2.8 || pickupMin >= 10)) ||
-                pickupMin >= 14 ||
-                (totalDistance >= 4.0 && pickupRatio >= 0.45)
-            } else {
-                (offer.pay < 4.50 && (pickupDist >= 1.8 || pickupMin >= 7)) ||
-                pickupMin >= 10 ||
-                (totalDistance >= 3.5 && pickupRatio >= 0.35)
-            }
+            (offer.pay < 4.50 && (pickupDist >= cheapDist || pickupMin >= cheapMinutes)) ||
+            pickupMin >= maxMinutes ||
+            pickupDist >= maxPickupDist ||
+            (totalDistance >= minTripDistanceForRatio && pickupRatio >= maxRatio)
         } else {
             false
         }

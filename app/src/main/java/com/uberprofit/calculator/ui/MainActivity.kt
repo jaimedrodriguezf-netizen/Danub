@@ -58,6 +58,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnResetOperatingCosts: Button
     private lateinit var etTargetHourly: EditText
     private lateinit var etGreenThreshold: EditText
+    private lateinit var etMaxPickupMinutesDay: EditText
+    private lateinit var etMaxPickupMinutesNight: EditText
+    private lateinit var etMaxPickupDistanceKm: EditText
     private lateinit var etMinPassengerRating: EditText
     private lateinit var etMinPassengerTrips: EditText
     private lateinit var switchRejectCash: SwitchCompat
@@ -118,6 +121,9 @@ class MainActivity : AppCompatActivity() {
         btnResetOperatingCosts = findViewById(R.id.btnResetOperatingCosts)
         etTargetHourly = findViewById(R.id.etTargetHourly)
         etGreenThreshold = findViewById(R.id.etGreenThreshold)
+        etMaxPickupMinutesDay = findViewById(R.id.etMaxPickupMinutesDay)
+        etMaxPickupMinutesNight = findViewById(R.id.etMaxPickupMinutesNight)
+        etMaxPickupDistanceKm = findViewById(R.id.etMaxPickupDistanceKm)
         etMinPassengerRating = findViewById(R.id.etMinPassengerRating)
         etMinPassengerTrips = findViewById(R.id.etMinPassengerTrips)
         switchRejectCash = findViewById(R.id.switchRejectCash)
@@ -568,6 +574,9 @@ class MainActivity : AppCompatActivity() {
         etMinAcceptableRate.setText(DEFAULT_MIN_ACCEPTABLE_RATE.toString())
         etTargetHourly.setText(DEFAULT_TARGET_HOURLY.toString())
         etGreenThreshold.setText(DEFAULT_GREEN.toString())
+        etMaxPickupMinutesDay.setText(DEFAULT_MAX_PICKUP_MINUTES_DAY.toString())
+        etMaxPickupMinutesNight.setText(DEFAULT_MAX_PICKUP_MINUTES_NIGHT.toString())
+        etMaxPickupDistanceKm.setText(DEFAULT_MAX_PICKUP_KM.toString())
 
         updateFuelCalculationsLive()
 
@@ -585,6 +594,9 @@ class MainActivity : AppCompatActivity() {
             putFloat(KEY_MIN_ACCEPTABLE_RATE, DEFAULT_MIN_ACCEPTABLE_RATE)
             putFloat(KEY_TARGET_HOURLY, DEFAULT_TARGET_HOURLY)
             putFloat(KEY_GREEN, DEFAULT_GREEN)
+            putInt(KEY_MAX_PICKUP_MINUTES_DAY, DEFAULT_MAX_PICKUP_MINUTES_DAY)
+            putInt(KEY_MAX_PICKUP_MINUTES_NIGHT, DEFAULT_MAX_PICKUP_MINUTES_NIGHT)
+            putFloat(KEY_MAX_PICKUP_KM, DEFAULT_MAX_PICKUP_KM)
             putInt(KEY_CONFIG_VERSION, CURRENT_CONFIG_VERSION)
             apply()
         }
@@ -625,6 +637,9 @@ class MainActivity : AppCompatActivity() {
         val migratedTargetHourly = if (savedTargetHourly == 8.0f) DEFAULT_TARGET_HOURLY else savedTargetHourly
         etTargetHourly.setText(migratedTargetHourly.toString())
         etGreenThreshold.setText(prefs.getFloat(KEY_GREEN, DEFAULT_GREEN).toString())
+        etMaxPickupMinutesDay.setText(prefs.getInt(KEY_MAX_PICKUP_MINUTES_DAY, DEFAULT_MAX_PICKUP_MINUTES_DAY).toString())
+        etMaxPickupMinutesNight.setText(prefs.getInt(KEY_MAX_PICKUP_MINUTES_NIGHT, DEFAULT_MAX_PICKUP_MINUTES_NIGHT).toString())
+        etMaxPickupDistanceKm.setText(prefs.getFloat(KEY_MAX_PICKUP_KM, DEFAULT_MAX_PICKUP_KM).toString())
         updateFuelCalculationsLive()
 
         etMinPassengerRating.setText(prefs.getFloat(KEY_MIN_RATING, SafetySecurityGuard.DEFAULT_MIN_RATING.toFloat()).toString())
@@ -664,6 +679,9 @@ class MainActivity : AppCompatActivity() {
         val minRate = etMinAcceptableRate.text.toString().toFloatOrNull() ?: DEFAULT_MIN_ACCEPTABLE_RATE
         val targetHourly = etTargetHourly.text.toString().toFloatOrNull() ?: DEFAULT_TARGET_HOURLY
         val greenVal = etGreenThreshold.text.toString().toFloatOrNull() ?: DEFAULT_GREEN
+        val maxPickupDay = etMaxPickupMinutesDay.text.toString().toIntOrNull() ?: DEFAULT_MAX_PICKUP_MINUTES_DAY
+        val maxPickupNight = etMaxPickupMinutesNight.text.toString().toIntOrNull() ?: DEFAULT_MAX_PICKUP_MINUTES_NIGHT
+        val maxPickupKm = etMaxPickupDistanceKm.text.toString().toFloatOrNull() ?: DEFAULT_MAX_PICKUP_KM
         val minRating = etMinPassengerRating.text.toString().toFloatOrNull() ?: SafetySecurityGuard.DEFAULT_MIN_RATING.toFloat()
         val minTrips = etMinPassengerTrips.text.toString().toIntOrNull() ?: SafetySecurityGuard.DEFAULT_MIN_TRIPS
         val rejectCash = switchRejectCash.isChecked
@@ -685,6 +703,9 @@ class MainActivity : AppCompatActivity() {
             putFloat(KEY_MIN_ACCEPTABLE_RATE, minRate)
             putFloat(KEY_TARGET_HOURLY, targetHourly)
             putFloat(KEY_GREEN, greenVal)
+            putInt(KEY_MAX_PICKUP_MINUTES_DAY, maxPickupDay)
+            putInt(KEY_MAX_PICKUP_MINUTES_NIGHT, maxPickupNight)
+            putFloat(KEY_MAX_PICKUP_KM, maxPickupKm)
             putFloat(KEY_MIN_RATING, minRating)
             putInt(KEY_MIN_TRIPS, minTrips)
             putBoolean(KEY_REJECT_CASH, rejectCash)
@@ -800,6 +821,12 @@ class MainActivity : AppCompatActivity() {
         const val DEFAULT_MIN_ACCEPTABLE_RATE = 0.30f // Piso mínimo neto ($0.30/km)
         const val DEFAULT_TARGET_HOURLY = 6.0f       // Meta horaria ($6.00/h)
         const val DEFAULT_GREEN = 0.60f              // Tarifa excelente ($0.60/km)
+        const val KEY_MAX_PICKUP_MINUTES_DAY = "max_pickup_minutes_day"
+        const val KEY_MAX_PICKUP_MINUTES_NIGHT = "max_pickup_minutes_night"
+        const val KEY_MAX_PICKUP_KM = "max_pickup_km"
+        const val DEFAULT_MAX_PICKUP_MINUTES_DAY = 10
+        const val DEFAULT_MAX_PICKUP_MINUTES_NIGHT = 14
+        const val DEFAULT_MAX_PICKUP_KM = 2.5f
 
         fun getCostConfig(context: Context): CostConfiguration {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -809,6 +836,9 @@ class MainActivity : AppCompatActivity() {
             val kmPerL = if (litersPer100 > 0.0) 100.0 / litersPer100 else prefs.getFloat(KEY_KM_PER_LITER, DEFAULT_KM_PER_LITER).toDouble()
             val savedHourly = prefs.getFloat(KEY_TARGET_HOURLY, DEFAULT_TARGET_HOURLY)
             val effectiveHourly = if (savedHourly == 8.0f) DEFAULT_TARGET_HOURLY.toDouble() else savedHourly.toDouble()
+            val maxPickupDay = prefs.getInt(KEY_MAX_PICKUP_MINUTES_DAY, DEFAULT_MAX_PICKUP_MINUTES_DAY)
+            val maxPickupNight = prefs.getInt(KEY_MAX_PICKUP_MINUTES_NIGHT, DEFAULT_MAX_PICKUP_MINUTES_NIGHT)
+            val maxPickupKm = prefs.getFloat(KEY_MAX_PICKUP_KM, DEFAULT_MAX_PICKUP_KM).toDouble()
 
             return CostConfiguration(
                 fuelPricePerLiter = pricePerLiter,
@@ -819,7 +849,10 @@ class MainActivity : AppCompatActivity() {
                 depreciationCostPerKm = prefs.getFloat(KEY_DEPRECIATION, DEFAULT_DEPRECIATION).toDouble(),
                 minAcceptableRatePerKm = prefs.getFloat(KEY_MIN_ACCEPTABLE_RATE, DEFAULT_MIN_ACCEPTABLE_RATE).toDouble(),
                 targetHourlyRate = effectiveHourly,
-                greenRatePerKm = prefs.getFloat(KEY_GREEN, DEFAULT_GREEN).toDouble()
+                greenRatePerKm = prefs.getFloat(KEY_GREEN, DEFAULT_GREEN).toDouble(),
+                maxPickupMinutesDay = maxPickupDay,
+                maxPickupMinutesNight = maxPickupNight,
+                maxPickupDistanceKm = maxPickupKm
             )
         }
 

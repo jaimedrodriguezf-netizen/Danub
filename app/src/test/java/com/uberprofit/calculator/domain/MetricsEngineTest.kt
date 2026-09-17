@@ -171,4 +171,37 @@ class MetricsEngineTest {
         org.junit.Assert.assertNotNull(metrics.pickupWarning)
         assertTrue(metrics.pickupWarning?.contains("🌙 RECOGIDA NOCTURNA") == true)
     }
+
+    @Test
+    fun testComputeMetricsCustomPickupLimitsRespected() {
+        // Driver customized strict limits: max 6 min pickup and max 1.5 km
+        val strictConfig = costConfig.copy(
+            maxPickupMinutesDay = 6,
+            maxPickupDistanceKm = 1.5
+        )
+        val offer = OfferData(
+            pay = 6.0,
+            pickupDistanceKm = 1.6,
+            pickupDurationMinutes = 5,
+            tripDistanceKm = 5.0,
+            tripDurationMinutes = 12
+        )
+        val metrics = engine.computeMetrics(offer, strictConfig, currentHour = 14)
+        assertTrue("Should be long pickup due to custom 1.5 km limit", metrics.isLongPickup)
+
+        // Driver customized relaxed limits: max 15 min pickup
+        val relaxedConfig = costConfig.copy(
+            maxPickupMinutesDay = 15,
+            maxPickupDistanceKm = 4.0
+        )
+        val offer2 = OfferData(
+            pay = 7.0,
+            pickupDistanceKm = 2.0,
+            pickupDurationMinutes = 11,
+            tripDistanceKm = 8.0,
+            tripDurationMinutes = 15
+        )
+        val metrics2 = engine.computeMetrics(offer2, relaxedConfig, currentHour = 14)
+        org.junit.Assert.assertFalse("Should NOT be long pickup under relaxed 15 min limit", metrics2.isLongPickup)
+    }
 }

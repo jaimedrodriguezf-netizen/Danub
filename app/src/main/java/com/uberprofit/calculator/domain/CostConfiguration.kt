@@ -10,7 +10,10 @@ data class CostConfiguration(
     val greenRatePerKm: Double = DEFAULT_GREEN_RATE,                   // Excelente ($0.60/km neto)
     val orangeRatePerKm: Double = DEFAULT_ORANGE_RATE,                 // Bueno ($0.40/km neto)
     val fuelPricePerGallon: Double = fuelPricePerLiter * LITERS_PER_GALLON, // Precio en $/galón
-    val litersPer100Km: Double = if (kmPerLiter > 0.0) 100.0 / kmPerLiter else 0.0 // L/100km derivado
+    val litersPer100Km: Double = if (kmPerLiter > 0.0) 100.0 / kmPerLiter else 0.0, // L/100km derivado
+    val maxPickupMinutesDay: Int = DEFAULT_MAX_PICKUP_MINUTES_DAY,       // Tiempo máx. recogida de día (10 min)
+    val maxPickupMinutesNight: Int = DEFAULT_MAX_PICKUP_MINUTES_NIGHT,   // Tiempo máx. recogida de noche (14 min)
+    val maxPickupDistanceKm: Double = DEFAULT_MAX_PICKUP_KM              // Distancia máx. recogida base (2.5 km)
 ) {
     companion object {
         const val LITERS_PER_GALLON = 3.785411784
@@ -24,6 +27,9 @@ data class CostConfiguration(
         const val DEFAULT_MIN_ACCEPTABLE_RATE = 0.30
         const val DEFAULT_GREEN_RATE = 0.60
         const val DEFAULT_ORANGE_RATE = 0.40
+        const val DEFAULT_MAX_PICKUP_MINUTES_DAY = 10
+        const val DEFAULT_MAX_PICKUP_MINUTES_NIGHT = 14
+        const val DEFAULT_MAX_PICKUP_KM = 2.5
 
         fun fromGallonAndLitersPer100Km(
             fuelPricePerGallon: Double,
@@ -33,7 +39,10 @@ data class CostConfiguration(
             targetHourlyRate: Double = DEFAULT_TARGET_HOURLY_RATE,
             minAcceptableRatePerKm: Double = DEFAULT_MIN_ACCEPTABLE_RATE,
             greenRatePerKm: Double = DEFAULT_GREEN_RATE,
-            orangeRatePerKm: Double = DEFAULT_ORANGE_RATE
+            orangeRatePerKm: Double = DEFAULT_ORANGE_RATE,
+            maxPickupMinutesDay: Int = DEFAULT_MAX_PICKUP_MINUTES_DAY,
+            maxPickupMinutesNight: Int = DEFAULT_MAX_PICKUP_MINUTES_NIGHT,
+            maxPickupDistanceKm: Double = DEFAULT_MAX_PICKUP_KM
         ): CostConfiguration {
             val pricePerLiter = if (fuelPricePerGallon > 0.0) fuelPricePerGallon / LITERS_PER_GALLON else 0.0
             val kmPerL = if (litersPer100Km > 0.0) 100.0 / litersPer100Km else 0.0
@@ -47,7 +56,10 @@ data class CostConfiguration(
                 greenRatePerKm = greenRatePerKm,
                 orangeRatePerKm = orangeRatePerKm,
                 fuelPricePerGallon = fuelPricePerGallon,
-                litersPer100Km = litersPer100Km
+                litersPer100Km = litersPer100Km,
+                maxPickupMinutesDay = maxPickupMinutesDay,
+                maxPickupMinutesNight = maxPickupMinutesNight,
+                maxPickupDistanceKm = maxPickupDistanceKm
             )
         }
     }
