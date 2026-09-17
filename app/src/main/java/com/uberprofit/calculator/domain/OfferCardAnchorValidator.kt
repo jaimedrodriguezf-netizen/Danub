@@ -37,20 +37,35 @@ class OfferCardAnchorValidator {
         RegexOption.IGNORE_CASE
     )
 
+    // Regex to filter out map surge incentive bubbles (e.g. "+$1", "+$0.60", "+ $0.40")
+    private val mapSurgeRegex = Regex(
+        """\+\s*[${'$'}€£¥]\s*[0-9]+(?:[.,][0-9]{1,2})?"""
+    )
+
     fun isOfferCardPresent(text: String): Boolean {
         if (text.isBlank()) return false
 
-        val hasAction = actionButtonRegex.containsMatchIn(text)
-        val hasVehicle = vehicleCategoryRegex.containsMatchIn(text)
-        val hasDistance = distanceRegex.containsMatchIn(text)
-        val hasDuration = durationRegex.containsMatchIn(text)
-        val hasTripMetrics = hasDistance && hasDuration
-        val hasCurrency = currencyRegex.containsMatchIn(text)
-        val hasTripKeyword = tripKeywordsRegex.containsMatchIn(text)
-        val hasIncoming = incomingRequestRegex.containsMatchIn(text)
+        val lower = text.lowercase()
+        // If driver is explicitly offline/disconnected, map surge bubbles or buttons can NEVER be an offer
+        if (lower.contains("estás desconectado") || lower.contains("estas desconectado") ||
+            (lower.contains("desconectado") && !actionButtonRegex.containsMatchIn(text))) {
+            return false
+        }
 
-        val distanceCount = distanceRegex.findAll(text).count()
-        val durationCount = durationRegex.findAll(text).count()
+        // Clean out map surge bonuses so they don't trigger false currency anchors
+        val cleanText = text.replace(mapSurgeRegex, " ")
+
+        val hasAction = actionButtonRegex.containsMatchIn(cleanText)
+        val hasVehicle = vehicleCategoryRegex.containsMatchIn(cleanText)
+        val hasDistance = distanceRegex.containsMatchIn(cleanText)
+        val hasDuration = durationRegex.containsMatchIn(cleanText)
+        val hasTripMetrics = hasDistance && hasDuration
+        val hasCurrency = currencyRegex.containsMatchIn(cleanText)
+        val hasTripKeyword = tripKeywordsRegex.containsMatchIn(cleanText)
+        val hasIncoming = incomingRequestRegex.containsMatchIn(cleanText)
+
+        val distanceCount = distanceRegex.findAll(cleanText).count()
+        val durationCount = durationRegex.findAll(cleanText).count()
         val hasMultipleLegs = distanceCount >= 2 || durationCount >= 2
 
         // 1. Explicit action button ("Aceptar", "Me interesa") with at least one trip metric or vehicle category

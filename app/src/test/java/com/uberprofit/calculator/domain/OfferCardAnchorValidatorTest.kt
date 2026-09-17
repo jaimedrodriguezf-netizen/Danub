@@ -164,4 +164,47 @@ class OfferCardAnchorValidatorTest {
         """.trimIndent()
         assertFalse("Debe rechazar pantalla de búsqueda con burbuja de tarifa dinámica", validator.isOfferCardPresent(text))
     }
+
+    @Test
+    fun testRejectsDisconnectedMapWithDynamicSurgeBubblesReport309d9374() {
+        val text = """
+            1:28 9**
+            Quito
+            rANECILLO
+            VILLAFLORA
+            Google
+            El Recreo
+            Centro Comercia A 1-3 min
+            GUAJALO
+            Av. Simón Bolivar
+            CHIRIYACU
+            +$1
+            925
+            +$0.40
+            AUniy
+            Internaciolw
+            a 1-7min
+            Centro de Rehabilitación
+            Integral Especializada
+            Hospital Psiquiatrico (G
+            Julio Endara
+            cONOCOTO
+            IR
+            Colegio La Salle
+            Pa +$0.60
+            ConuuUw
+            1-6 min
+            +$0.50
+            panthus Plaza
+            Huerta & Grill (y
+            Estás desconectado
+            LA ARMEI
+            Centro Come
+            El Triáng
+            Ilaló
+            Av Gral,
+            undT
+        """.trimIndent()
+        assertFalse("El reporte 309d9374 en estado desconectado con tarifas dinámicas no debe considerarse oferta", validator.isOfferCardPresent(text))
+    }
 }

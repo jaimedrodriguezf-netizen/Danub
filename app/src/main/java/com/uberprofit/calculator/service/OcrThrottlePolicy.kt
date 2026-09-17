@@ -9,7 +9,8 @@ class OcrThrottlePolicy(
     var activeOfferScanIntervalMs: Long = 1200L,
     var inTripScanIntervalMs: Long = 4500L,
     var backgroundScanIntervalMs: Long = 2400L,
-    var burstScanIntervalMs: Long = 300L
+    var burstScanIntervalMs: Long = 300L,
+    var enableIdleScanning: Boolean = false
 ) {
     @Volatile
     var isImmediateRequested: Boolean = false
@@ -46,10 +47,19 @@ class OcrThrottlePolicy(
             isImmediateRequested = false
             return true
         }
+        if (isBurstActive(currentTimeMs)) {
+            return (currentTimeMs - lastScanTimeMs) >= burstScanIntervalMs
+        }
+        if (isOfferActive) {
+            return (currentTimeMs - lastScanTimeMs) >= activeOfferScanIntervalMs
+        }
+        if (isInTrip) {
+            return (currentTimeMs - lastScanTimeMs) >= inTripScanIntervalMs
+        }
+        if (!enableIdleScanning) {
+            return false
+        }
         val effectiveInterval = when {
-            isBurstActive(currentTimeMs) -> burstScanIntervalMs
-            isOfferActive -> activeOfferScanIntervalMs
-            isInTrip -> inTripScanIntervalMs
             !isUberForeground -> backgroundScanIntervalMs
             else -> scanIntervalMs
         }

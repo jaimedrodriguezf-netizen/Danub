@@ -12,7 +12,18 @@ class OcrThrottlePolicyTest {
 
     @Before
     fun setUp() {
-        policy = OcrThrottlePolicy(scanIntervalMs = 1400L)
+        policy = OcrThrottlePolicy(scanIntervalMs = 1400L, enableIdleScanning = true)
+    }
+
+    @Test
+    fun shouldRemainDormantWhenIdleScanningIsDisabled() {
+        policy.enableIdleScanning = false
+        val shouldProcess = policy.shouldProcess(
+            currentTimeMs = 10000L,
+            lastScanTimeMs = 1000L,
+            isProcessing = false
+        )
+        assertFalse("En reposo sin ofertas ni burst, el OCR debe permanecer 100% dormido", shouldProcess)
     }
 
     @Test
