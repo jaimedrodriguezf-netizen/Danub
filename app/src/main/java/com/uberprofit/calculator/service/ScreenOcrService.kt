@@ -705,5 +705,9 @@ class ScreenOcrService : Service() {
                 requestImmediateScan()
             }
         }
+
+        fun setDriverOffline(offline: Boolean) {
+            activeInstance?.throttlePolicy?.isDriverOffline = offline
+        }
     }
 }

@@ -12,18 +12,29 @@ class OcrThrottlePolicyTest {
 
     @Before
     fun setUp() {
-        policy = OcrThrottlePolicy(scanIntervalMs = 1400L, enableIdleScanning = true)
+        policy = OcrThrottlePolicy(scanIntervalMs = 1400L, isDriverOffline = false)
     }
 
     @Test
-    fun shouldRemainDormantWhenIdleScanningIsDisabled() {
-        policy.enableIdleScanning = false
+    fun shouldRemainDormantWhenDriverIsOffline() {
+        policy.isDriverOffline = true
         val shouldProcess = policy.shouldProcess(
             currentTimeMs = 10000L,
             lastScanTimeMs = 1000L,
             isProcessing = false
         )
-        assertFalse("En reposo sin ofertas ni burst, el OCR debe permanecer 100% dormido", shouldProcess)
+        assertFalse("Cuando el conductor está desconectado (isDriverOffline=true), el OCR debe permanecer 100% dormido", shouldProcess)
+    }
+
+    @Test
+    fun shouldProcessWhenDriverIsOnline() {
+        policy.isDriverOffline = false
+        val shouldProcess = policy.shouldProcess(
+            currentTimeMs = 3000L,
+            lastScanTimeMs = 1000L,
+            isProcessing = false
+        )
+        assertTrue("Cuando el conductor está en línea, el OCR debe procesar según el intervalo de escaneo", shouldProcess)
     }
 
     @Test

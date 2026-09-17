@@ -67,11 +67,10 @@ class UberAccessibilityService : AccessibilityService() {
         }
 
         // Fast-path 0ms: Immediate direct status classification from event payload!
-        if (isUber && tryDirectStatusUpdate(event)) {
+        if (isUber) {
+            tryDirectStatusUpdate(event)
             ScreenOcrService.setUberAppActive(true)
             overlayManager.setUberForeground(true)
-            lastEventTimestamp = SystemClock.uptimeMillis()
-            return
         }
 
         // 2. Strict Throttling: Ignore rapid events (e.g. map animations, pulsars)
@@ -198,6 +197,7 @@ class UberAccessibilityService : AccessibilityService() {
                                             )
                                         }
                                         isOnline -> {
+                                            ScreenOcrService.setDriverOffline(false)
                                             overlayManager.updateStatus(
                                                 status = "🟢 EN LÍNEA",
                                                 pillColor = Color.parseColor("#10B981"),
@@ -206,6 +206,7 @@ class UberAccessibilityService : AccessibilityService() {
                                             )
                                         }
                                         isOffline -> {
+                                            ScreenOcrService.setDriverOffline(true)
                                             overlayManager.updateStatus(
                                                 status = "🔴 DESCONECTADO",
                                                 pillColor = Color.parseColor("#EF4444"),
@@ -525,6 +526,7 @@ class UberAccessibilityService : AccessibilityService() {
                        combined.contains("online")
 
         if (isOnline) {
+            ScreenOcrService.setDriverOffline(false)
             overlayManager.updateStatus(
                 status = "🟢 EN LÍNEA",
                 pillColor = Color.parseColor("#10B981"),
@@ -549,6 +551,7 @@ class UberAccessibilityService : AccessibilityService() {
         )
 
         if (isOffline) {
+            ScreenOcrService.setDriverOffline(true)
             overlayManager.updateStatus(
                 status = "🔴 DESCONECTADO",
                 pillColor = Color.parseColor("#EF4444"),
