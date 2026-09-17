@@ -219,7 +219,6 @@ class SafetySecurityGuard(
             "la marin",
             "el tejar",
             "monjas",
-            "la tola",
             "san martin",
             "la ecuatoriana",
             "ecuatoriana",
@@ -240,20 +239,23 @@ class SafetySecurityGuard(
             "quicentro norte",
             "el bosque",
             "granda centeno",
-            "monteserrin"
+            "monteserrin",
+            "la tola",
+            "la floresta",
+            "floresta",
+            "itchimbia",
+            "ichimbia"
         )
 
         val DEFAULT_QUITO_MOUNTAIN_ZONES = setOf(
             "san juan",
             "el panecillo",
             "guapulo",
-            "la tola",
             "atucucho",
             "toctiuco",
             "nono",
             "lloa",
             "puengasi",
-            "itchimbia",
             "libertad",
             "san diego",
             "mena del hierro",

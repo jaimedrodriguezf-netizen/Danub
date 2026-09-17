@@ -261,4 +261,31 @@ class SafetySecurityGuardTest {
         assertEquals("la ecuatoriana", result.matchedDangerZone)
         assertTrue(result.warningMessage?.contains("ECUATORIANA") == true)
     }
+
+    @Test
+    fun testLaTolaLaFlorestaAndItchimbiaClassifiedAsGoodZonesNotDangerZones() {
+        val guard = SafetySecurityGuard()
+        
+        // Test La Tola
+        val tolaText = "UberX $3.50 · 10 min (3.0 km) ★ 4.90 (50) · Destino: La Tola"
+        val tolaResult = guard.evaluate(tolaText)
+        assertTrue("La Tola debe ser segura", tolaResult.isSafe)
+        assertFalse("La Tola no debe ser zona de riesgo", tolaResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals("la tola", tolaResult.matchedGoodZone)
+        assertTrue(tolaResult.isGoodDestination)
+
+        // Test La Floresta
+        val florestaText = "UberX $4.20 · 12 min (4.0 km) ★ 4.95 (120) · La Floresta"
+        val florestaResult = guard.evaluate(florestaText)
+        assertTrue("La Floresta debe ser segura", florestaResult.isSafe)
+        assertEquals("la floresta", florestaResult.matchedGoodZone)
+        assertTrue(florestaResult.isGoodDestination)
+
+        // Test Itchimbia
+        val itchimbiaText = "UberX $2.80 · 8 min (2.5 km) ★ 4.88 (45) · Parque Itchimbía"
+        val itchimbiaResult = guard.evaluate(itchimbiaText)
+        assertTrue("Itchimbía debe ser seguro", itchimbiaResult.isSafe)
+        assertEquals("itchimbia", itchimbiaResult.matchedGoodZone)
+        assertTrue(itchimbiaResult.isGoodDestination)
+    }
 }
