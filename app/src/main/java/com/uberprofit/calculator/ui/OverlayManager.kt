@@ -460,11 +460,9 @@ class OverlayManager(context: Context) {
                 // If keyboard is open, hide HUD so it doesn't obstruct typing or keys
                 hudView?.visibility = View.GONE
             } else {
-                // Keyboard closed: restore visibility if Uber is in foreground or offer is active
-                if (isUberForeground || isOfferActive || isAlertActive) {
-                    ensureHudAttached()
-                    hudView?.visibility = View.VISIBLE
-                }
+                // Keyboard closed: restore HUD visibility
+                ensureHudAttached()
+                hudView?.visibility = View.VISIBLE
             }
         }
     }
@@ -477,20 +475,9 @@ class OverlayManager(context: Context) {
                 mainHandler.removeCallbacks(it)
                 hideHudRunnable = null
             }
-            if (inForeground) {
-                if (!isKeyboardVisible) {
-                    ensureHudAttached()
-                    hudView?.visibility = View.VISIBLE
-                }
-            } else {
-                // Debounce hiding HUD by 750ms to prevent flickering during transient window switches, dialogs, or popups
-                val runnable = Runnable {
-                    if (!isUberForeground && !isOfferActive && !isAlertActive) {
-                        hudView?.visibility = View.GONE
-                    }
-                }
-                hideHudRunnable = runnable
-                mainHandler.postDelayed(runnable, 750L)
+            if (!isKeyboardVisible) {
+                ensureHudAttached()
+                hudView?.visibility = View.VISIBLE
             }
         }
     }
@@ -538,18 +525,6 @@ class OverlayManager(context: Context) {
             if (isKeyboardVisible) {
                 hideHudRunnable?.let { mainHandler.removeCallbacks(it); hideHudRunnable = null }
                 hudView?.visibility = View.GONE
-                return@post
-            }
-            if (!isUberForeground && !isOfferActive && !isAlertActive) {
-                if (hideHudRunnable == null) {
-                    val runnable = Runnable {
-                        if (!isUberForeground && !isOfferActive && !isAlertActive) {
-                            hudView?.visibility = View.GONE
-                        }
-                    }
-                    hideHudRunnable = runnable
-                    mainHandler.postDelayed(runnable, 750L)
-                }
                 return@post
             }
             hideHudRunnable?.let {
@@ -799,23 +774,12 @@ class OverlayManager(context: Context) {
                 if (isAlertActive) {
                     isAlertActive = false
                     btnOpenUberAction?.visibility = View.GONE
-                    if (!isUberForeground) {
-                        hideHudRunnable?.let { mainHandler.removeCallbacks(it) }
-                        val hideRun = Runnable {
-                            if (!isUberForeground && !isOfferActive && !isAlertActive) {
-                                hudView?.visibility = View.GONE
-                            }
-                        }
-                        hideHudRunnable = hideRun
-                        mainHandler.postDelayed(hideRun, 750L)
-                    } else {
-                        updateStatus(
-                            status = lastKnownDriverStatus,
-                            pillColor = lastKnownDriverColor,
-                            source = "ASISTENTE",
-                            message = "Monitoreando solicitudes de Uber..."
-                        )
-                    }
+                    updateStatus(
+                        status = lastKnownDriverStatus,
+                        pillColor = lastKnownDriverColor,
+                        source = if (isUberForeground) "ASISTENTE" else "ESPERA",
+                        message = "Monitoreando solicitudes de Uber..."
+                    )
                 }
             }
             alertDismissRunnable = runnable
@@ -896,17 +860,8 @@ class OverlayManager(context: Context) {
                 hudView?.visibility = View.GONE
                 return@post
             }
-            if (!isUberForeground) {
-                hideHudRunnable?.let { mainHandler.removeCallbacks(it) }
-                val runnable = Runnable {
-                    if (!isUberForeground && !isOfferActive && !isAlertActive) {
-                        hudView?.visibility = View.GONE
-                    }
-                }
-                hideHudRunnable = runnable
-                mainHandler.postDelayed(runnable, 750L)
-                return@post
-            }
+            ensureHudAttached()
+            hudView?.visibility = View.VISIBLE
             if (!isCollapsed) {
                 layoutOfferSection?.visibility = View.VISIBLE
                 resetIdleBadgesIfNecessary()
@@ -931,17 +886,8 @@ class OverlayManager(context: Context) {
                 hudView?.visibility = View.GONE
                 return@post
             }
-            if (!isUberForeground) {
-                hideHudRunnable?.let { mainHandler.removeCallbacks(it) }
-                val runnable = Runnable {
-                    if (!isUberForeground && !isOfferActive && !isAlertActive) {
-                        hudView?.visibility = View.GONE
-                    }
-                }
-                hideHudRunnable = runnable
-                mainHandler.postDelayed(runnable, 750L)
-                return@post
-            }
+            ensureHudAttached()
+            hudView?.visibility = View.VISIBLE
 
             if (isCollapsed) {
                 layoutOfferSection?.visibility = View.GONE
@@ -1224,13 +1170,6 @@ class OverlayManager(context: Context) {
 
     fun hideOverlay() {
         clearOfferEvaluation()
-        hideHudRunnable?.let {
-            mainHandler.removeCallbacks(it)
-            hideHudRunnable = null
-        }
-        mainHandler.post {
-            hudView?.visibility = View.GONE
-        }
     }
 
     fun showDebugBanner(source: String, text: String, status: String, isOffer: Boolean) {

@@ -139,7 +139,9 @@ class ScreenOcrService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent == null) return START_NOT_STICKY
+        if (intent == null) {
+            return if (isServiceRunning && mediaProjection != null) START_STICKY else START_NOT_STICKY
+        }
 
         val action = intent.action
         if (action == ACTION_STOP) {
@@ -181,13 +183,15 @@ class ScreenOcrService : Service() {
                 Log.e(TAG, "Error iniciando MediaProjection", t)
                 isServiceRunning = false
                 stopSelf()
+                return START_NOT_STICKY
             }
         } else if (mediaProjection == null) {
             AppLogger.e(TAG, "Faltan resultCode ($resultCode) o resultData ($resultData) válidos para iniciar MediaProjection")
             stopSelf()
+            return START_NOT_STICKY
         }
 
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun startInForeground() {

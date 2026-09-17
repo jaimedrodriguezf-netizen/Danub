@@ -82,6 +82,12 @@ class UberAccessibilityService : AccessibilityService() {
             UberAppState.BACKGROUND -> {
                 ScreenOcrService.setUberAppActive(false)
                 overlayManager.setUberForeground(false)
+                overlayManager.updateStatus(
+                    status = "⏸️ ESPERA",
+                    pillColor = Color.parseColor("#64748B"),
+                    source = "STANDBY",
+                    message = "Esperando ofertas o notificaciones de Uber..."
+                )
                 return
             }
             UberAppState.FOREGROUND_IDLE -> {
