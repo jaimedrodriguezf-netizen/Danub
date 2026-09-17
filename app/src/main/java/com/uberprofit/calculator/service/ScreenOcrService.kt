@@ -504,37 +504,40 @@ class ScreenOcrService : Service() {
                     AppLogger.w(TAG, "Posible oferta en pantalla leída por OCR sin números completos: '$snippet'")
                 } else if (isCompletedScreen) {
                     stateMachine.onTripCompletedDetected()
-                } else if (isActiveTrip) {
-                    stateMachine.onInTripDetected()
-                    overlayManager.updateStatus(
-                        status = "🚗 EN VIAJE",
-                        pillColor = Color.parseColor("#2563EB"),
-                        source = "OCR",
-                        message = "Viaje en curso con pasajero"
-                    )
-                } else if (isConnecting) {
-                    overlayManager.updateStatus(
-                        status = "🟡 CONECTANDO",
-                        pillColor = Color.parseColor("#F59E0B"),
-                        source = "OCR",
-                        message = "Conectando a Uber..."
-                    )
-                } else if (isOffline) {
-                    stateMachine.onOfflineDetected()
-                    overlayManager.updateStatus(
-                        status = "🔴 DESCONECTADO",
-                        pillColor = Color.parseColor("#EF4444"),
-                        source = "OCR",
-                        message = "Estás fuera de línea en Uber. Conéctate para recibir viajes."
-                    )
-                } else if (isOnline) {
-                    stateMachine.onSearchingDetected()
-                    overlayManager.updateStatus(
-                        status = "🟢 EN LÍNEA",
-                        pillColor = Color.parseColor("#10B981"),
-                        source = "OCR",
-                        message = "Buscando viajes... Monitoreando ofertas."
-                    )
+                } else if (!UberAccessibilityService.isAccessibilityRunning) {
+                    // Fallback to OCR status determination ONLY when Accessibility Service is disabled
+                    if (isActiveTrip) {
+                        stateMachine.onInTripDetected()
+                        overlayManager.updateStatus(
+                            status = "🚗 EN VIAJE",
+                            pillColor = Color.parseColor("#2563EB"),
+                            source = "OCR",
+                            message = "Viaje en curso con pasajero"
+                        )
+                    } else if (isConnecting) {
+                        overlayManager.updateStatus(
+                            status = "🟡 CONECTANDO",
+                            pillColor = Color.parseColor("#F59E0B"),
+                            source = "OCR",
+                            message = "Conectando a Uber..."
+                        )
+                    } else if (isOffline) {
+                        stateMachine.onOfflineDetected()
+                        overlayManager.updateStatus(
+                            status = "🔴 DESCONECTADO",
+                            pillColor = Color.parseColor("#EF4444"),
+                            source = "OCR",
+                            message = "Estás fuera de línea en Uber. Conéctate para recibir viajes."
+                        )
+                    } else if (isOnline) {
+                        stateMachine.onSearchingDetected()
+                        overlayManager.updateStatus(
+                            status = "🟢 EN LÍNEA",
+                            pillColor = Color.parseColor("#10B981"),
+                            source = "OCR",
+                            message = "Buscando viajes... Monitoreando ofertas."
+                        )
+                    }
                 }
 
                 if (throttlePolicy.isOfferActive && clearOfferJob?.isActive != true) {

@@ -38,9 +38,16 @@ class UberAccessibilityService : AccessibilityService() {
 
     override fun onCreate() {
         super.onCreate()
+        isAccessibilityRunning = true
         overlayManager = OverlayManager.getInstance(this)
         tripRepository = TripRepository(this)
     }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        isAccessibilityRunning = true
+    }
+
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
@@ -51,12 +58,9 @@ class UberAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Fast-path: When Uber window changes state or content (offer dialog pops up or bottom sheet animates)
-        if (isUberPackage(event.packageName?.toString().orEmpty())) {
-            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-                event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-                ScreenOcrService.triggerBurstMode(durationMs = 2500L)
-            }
+        // Fast-path: Only trigger OCR burst on actual modal/window transitions (never on continuous map content ticks)
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isUberPackage(event.packageName?.toString().orEmpty())) {
+            ScreenOcrService.triggerBurstMode(durationMs = 2500L)
         }
 
 
@@ -323,7 +327,7 @@ class UberAccessibilityService : AccessibilityService() {
                     val hasTripIndicators = hasActionButton || (hasVehicleCategory && hasDistanceAndTime)
 
                     if (hasTripIndicators) {
-                        ScreenOcrService.requestImmediateScan()
+                        ScreenOcrService.triggerBurstMode(durationMs = 3500L)
                         val snippet = if (extractedText.length > 90) extractedText.take(90) + "..." else extractedText
                         com.uberprofit.calculator.util.AppLogger.w(
                             "ACCESSIBILITY",
@@ -734,6 +738,7 @@ class UberAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        isAccessibilityRunning = false
         clearOfferJob?.cancel()
         overlayManager.setUberForeground(false)
         serviceScope.cancel()
@@ -760,6 +765,11 @@ class UberAccessibilityService : AccessibilityService() {
     companion object {
         const val TAG = "UberAccessibility"
         const val UBER_DRIVER_PACKAGE = "com.ubercab.driver"
+
+        @Volatile
+        var isAccessibilityRunning: Boolean = false
+            internal set
+
         private const val MIN_EVENT_INTERVAL_MS = 120L // Maximum ~8 inspections per second for high-speed offer detection
         private const val MAX_HIERARCHY_DEPTH = 35     // Deep inspection for Compose & BottomSheet views
         private const val MAX_NODES_TO_VISIT = 450     // Expanded node cap to ensure full offer card is read
