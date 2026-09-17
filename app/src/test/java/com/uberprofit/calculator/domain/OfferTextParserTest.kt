@@ -800,4 +800,38 @@ class OfferTextParserTest {
         assertEquals(21.1, result.totalDistanceKm, 0.01)
         assertEquals(57, result.totalDurationMinutes)
     }
+
+    @Test
+    fun testParseReportA9d5795aWithPickup11MinMisreadAs1l() {
+        // Exact ocr_raw_text from Supabase report a9d5795a-08c9-467a-96a9-56c36c4dee97
+        val input = """
+            Quito
+            GU
+            Google
+            LA TOLA
+            UberX Exclusivo
+            ${'$'}1.85
+            Anón Bolívar
+            ${'$'}0.24/km (estimado)
+            * 4.80 (672)
+            Av. Velasco lbar
+            A 1l min (4.4 km)
+            Identidad digital verificada o Tarjeta
+            Planada, Puengasi
+            Viaje: 9 min (3.4 km)
+            Upano 408, Chimbacalle
+            LULUNCOTO
+            Aceptar
+            X
+            Centro de Rehabi
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals(1.85, result.pay, 0.001)
+        assertEquals(7.8, result.totalDistanceKm, 0.01)
+        assertEquals(20, result.totalDurationMinutes)
+        assertEquals(11, result.pickupDurationMinutes)
+        assertEquals(4.4, result.pickupDistanceKm, 0.01)
+        assertEquals(9, result.tripDurationMinutes)
+        assertEquals(3.4, result.tripDistanceKm, 0.01)
+    }
 }

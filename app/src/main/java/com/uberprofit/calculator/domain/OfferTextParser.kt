@@ -142,6 +142,12 @@ class OfferTextParser {
         cleanedText = cleanedText.replace(Regex("""\b[aA]\s*[l|I!i]\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE), "A 1 ")
         cleanedText = cleanedText.replace(Regex("""\b[aA]([0-9]+)\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE), "A $1 ")
 
+        // Multi-digit numbers with misrecognized '1' before duration units:
+        // e.g. "1l min" -> "11 min", "2l min" -> "21 min", "ll min" -> "11 min", "l5 min" -> "15 min"
+        cleanedText = cleanedText.replace(Regex("""\b([0-9]+)[l|I!i]\b(?=\s*(?:min|mins|minutos|minutes))""", RegexOption.IGNORE_CASE), "$11")
+        cleanedText = cleanedText.replace(Regex("""\b[l|I!i]([0-9]+)\b(?=\s*(?:min|mins|minutos|minutes))""", RegexOption.IGNORE_CASE), "1$1")
+        cleanedText = cleanedText.replace(Regex("""\b[l|I!i]{2}\b(?=\s*(?:min|mins|minutos|minutes))""", RegexOption.IGNORE_CASE), "11")
+
         // 4. Trailing OCR characters on numbers before distance/duration units:
         // e.g. "21,1l km" -> "21.1 km", "5,6l km" -> "5.6 km"
         cleanedText = cleanedText.replace(Regex("""\b([0-9]+[.,][0-9]+)[l|I!i](?=\s*(?:km|kms|kil|mi|mis|min|mins|h|hr))""", RegexOption.IGNORE_CASE), "$1")
