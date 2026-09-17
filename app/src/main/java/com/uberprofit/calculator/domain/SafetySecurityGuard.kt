@@ -1,0 +1,291 @@
+package com.uberprofit.calculator.domain
+
+import java.text.Normalizer
+import java.util.Locale
+
+enum class SafetyFlag {
+    LOW_RATING,
+    LOW_TRIPS_COUNT,
+    CASH_PAYMENT,
+    MULTIPLE_STOPS,
+    DANGER_ZONE
+}
+
+data class SafetyEvaluation(
+    val isSafe: Boolean,
+    val flags: List<SafetyFlag>,
+    val warningMessage: String? = null,
+    val detectedRating: Double? = null,
+    val detectedTripsCount: Int? = null,
+    val isCash: Boolean = false,
+    val hasMultipleStops: Boolean = false,
+    val matchedDangerZone: String? = null,
+    val matchedGoodZone: String? = null,
+    val matchedMountainZone: String? = null,
+    val isGoodDestination: Boolean = matchedGoodZone != null,
+    val isMountainTerrain: Boolean = matchedMountainZone != null
+)
+
+/**
+ * Domain guard evaluating safety risks on Uber trip offers:
+ * 1. Passenger rating threshold (e.g. >= 4.80★)
+ * 2. Passenger trips count threshold (e.g. >= 25 trips, avoiding burner/fake accounts)
+ * 3. Cash payment detection (high theft risk in LatAm)
+ * 4. Multiple stops detection (hijack/delay risk)
+ * 5. Dangerous sectors/zones (Quito blacklist ⚠️)
+ * 6. Favorable destination zones (Quito whitelist ⭐)
+ * 7. Mountain/steep slope topography zones (Quito high grades ⛰️)
+ */
+class SafetySecurityGuard(
+    val minPassengerRating: Double = DEFAULT_MIN_RATING,
+    val minPassengerTrips: Int = DEFAULT_MIN_TRIPS,
+    val rejectCash: Boolean = true,
+    val rejectMultipleStops: Boolean = true,
+    val dangerZones: Set<String> = DEFAULT_QUITO_DANGER_ZONES,
+    val goodZones: Set<String> = DEFAULT_QUITO_GOOD_ZONES,
+    val mountainZones: Set<String> = DEFAULT_QUITO_MOUNTAIN_ZONES
+) {
+
+    private val ratingRegex = Regex("""(?:[★⭐*]\s*([4-5](?:[.,][0-9]{1,2})))\b|\b([4-5](?:[.,][0-9]{1,2}))\s*[★⭐*]""")
+
+    private val tripsCountRegex = Regex(
+        """(?:[★⭐*Xx][ \t]*([4-5](?:[.,][0-9]{1,2}))|([4-5](?:[.,][0-9]{1,2}))[ \t]*[★⭐*Xx]?)[ \t\r\n]*\(\s*([0-9]+)\+?\s*(?:viajes?)?\s*\)|\b([0-9]+)\s+viajes\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val cashRegex = Regex(
+        """\b(?:efectivo|cash|cobro\s+en\s+efectivo|cobrar\s+en\s+efectivo|pagar\s+en\s+efectivo)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val multiStopRegex = Regex(
+        """\b(?:m[úu]ltiples\s+paradas|paradas\s+m[úu]ltiples|\+?[0-9]+\s+paradas?|parada\s+adicional|multiple\s+stops?)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun evaluate(text: String): SafetyEvaluation {
+        val flags = mutableListOf<SafetyFlag>()
+        val warnings = mutableListOf<String>()
+
+        // 1. Check Passenger Rating & Trip Count
+        var detectedRating: Double? = null
+        var detectedTripsCount: Int? = null
+
+        val ratingMatch = ratingRegex.find(text)
+        if (ratingMatch != null) {
+            val rawNumber = (ratingMatch.groups[1]?.value ?: ratingMatch.groups[2]?.value)?.replace(',', '.')
+            val parsedRating = rawNumber?.toDoubleOrNull()
+            if (parsedRating != null && parsedRating in 3.0..5.0) {
+                detectedRating = parsedRating
+                if (parsedRating < minPassengerRating) {
+                    flags.add(SafetyFlag.LOW_RATING)
+                    warnings.add(String.format(Locale.US, "%.2f★ BAJA NOTA", parsedRating))
+                }
+            }
+        }
+
+        val tripsMatch = tripsCountRegex.find(text)
+        if (tripsMatch != null) {
+            val rawRatingFromTrips = (tripsMatch.groups[1]?.value ?: tripsMatch.groups[2]?.value)?.replace(',', '.')
+            if (detectedRating == null && rawRatingFromTrips != null) {
+                val r = rawRatingFromTrips.toDoubleOrNull()
+                if (r != null && r in 3.0..5.0) {
+                    detectedRating = r
+                    if (r < minPassengerRating) {
+                        flags.add(SafetyFlag.LOW_RATING)
+                        warnings.add(String.format(Locale.US, "%.2f★ BAJA NOTA", r))
+                    }
+                }
+            }
+
+            val rawTrips = tripsMatch.groups[3]?.value ?: tripsMatch.groups[4]?.value
+            val parsedTrips = rawTrips?.toIntOrNull()
+            if (parsedTrips != null && parsedTrips >= 0) {
+                detectedTripsCount = parsedTrips
+                if (minPassengerTrips > 0 && parsedTrips < minPassengerTrips) {
+                    flags.add(SafetyFlag.LOW_TRIPS_COUNT)
+                    warnings.add("POCOS VIAJES: ($parsedTrips)")
+                }
+            }
+        }
+
+        // 2. Check Cash Payment
+        val isCash = cashRegex.containsMatchIn(text)
+        if (isCash && rejectCash) {
+            flags.add(SafetyFlag.CASH_PAYMENT)
+            warnings.add("PAGO EN EFECTIVO 💵")
+        }
+
+        // 3. Check Multiple Stops
+        val hasMultipleStops = multiStopRegex.containsMatchIn(text)
+        if (hasMultipleStops && rejectMultipleStops) {
+            flags.add(SafetyFlag.MULTIPLE_STOPS)
+            warnings.add("MÚLTIPLES PARADAS 🛑")
+        }
+
+        // 4. Check Danger Zones (Quito)
+        val normalizedText = normalize(text)
+        var matchedZone: String? = null
+        for (zone in dangerZones) {
+            val normalizedZone = normalize(zone)
+            if (normalizedZone.isNotBlank()) {
+                val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
+                if (pattern.containsMatchIn(normalizedText)) {
+                    matchedZone = zone
+                    flags.add(SafetyFlag.DANGER_ZONE)
+                    warnings.add("ZONA DE RIESGO: ${zone.uppercase(Locale.US)} ⚠️")
+                    break
+                }
+            }
+        }
+
+        // 5. Check Favorable / High-Demand Return Destination Zones (⭐ Destinos Buenos)
+        var matchedGoodZone: String? = null
+        for (zone in goodZones) {
+            val normalizedZone = normalize(zone)
+            if (normalizedZone.isNotBlank()) {
+                val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
+                if (pattern.containsMatchIn(normalizedText)) {
+                    matchedGoodZone = zone
+                    break
+                }
+            }
+        }
+
+        // 6. Check Steep Mountain Incline Zones (⛰️ Pendientes de Quito para Groove 1.5L)
+        var matchedMountainZone: String? = null
+        for (zone in mountainZones) {
+            val normalizedZone = normalize(zone)
+            if (normalizedZone.isNotBlank()) {
+                val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
+                if (pattern.containsMatchIn(normalizedText)) {
+                    matchedMountainZone = zone
+                    break
+                }
+            }
+        }
+
+        val isSafe = flags.isEmpty()
+        val warningMsg = if (warnings.isNotEmpty()) warnings.joinToString(" · ") else null
+
+        return SafetyEvaluation(
+            isSafe = isSafe,
+            flags = flags,
+            warningMessage = warningMsg,
+            detectedRating = detectedRating,
+            detectedTripsCount = detectedTripsCount,
+            isCash = isCash,
+            hasMultipleStops = hasMultipleStops,
+            matchedDangerZone = matchedZone,
+            matchedGoodZone = matchedGoodZone,
+            matchedMountainZone = matchedMountainZone
+        )
+    }
+
+    fun withAdditionalZones(newZones: Collection<String>): SafetySecurityGuard {
+        return SafetySecurityGuard(
+            minPassengerRating = this.minPassengerRating,
+            minPassengerTrips = this.minPassengerTrips,
+            rejectCash = this.rejectCash,
+            rejectMultipleStops = this.rejectMultipleStops,
+            dangerZones = this.dangerZones + newZones.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotBlank() },
+            goodZones = this.goodZones,
+            mountainZones = this.mountainZones
+        )
+    }
+
+    private fun normalize(str: String): String {
+        return Normalizer.normalize(str, Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .replace(Regex("[ \\t\\r\\n]+"), " ")
+            .lowercase(Locale.ROOT)
+            .trim()
+    }
+
+    companion object {
+        const val DEFAULT_MIN_RATING = 4.80
+        const val DEFAULT_MIN_TRIPS = 25
+
+        val DEFAULT_QUITO_DANGER_ZONES = setOf(
+            "san roque",
+            "comite del pueblo",
+            "la bota",
+            "la argelia",
+            "pisuli",
+            "roldos",
+            "guamani",
+            "la ferroviaria",
+            "solanda",
+            "la marin",
+            "el tejar",
+            "monjas",
+            "la tola",
+            "san martin",
+            "la ecuatoriana",
+            "ecuatoriana",
+            "chillogallo"
+        )
+
+        val DEFAULT_QUITO_GOOD_ZONES = setOf(
+            "la carolina",
+            "inaquito",
+            "gonzalez suarez",
+            "cumbaya",
+            "el batan",
+            "bellavista",
+            "mariscal",
+            "plaza foch",
+            "aeropuerto",
+            "tababela",
+            "quicentro norte",
+            "el bosque",
+            "granda centeno",
+            "monteserrin"
+        )
+
+        val DEFAULT_QUITO_MOUNTAIN_ZONES = setOf(
+            "san juan",
+            "el panecillo",
+            "guapulo",
+            "la tola",
+            "atucucho",
+            "toctiuco",
+            "nono",
+            "lloa",
+            "puengasi",
+            "itchimbia",
+            "libertad",
+            "san diego",
+            "mena del hierro",
+            "pichincha",
+            "miraflores"
+        )
+
+        fun parseZones(input: String?): Set<String> {
+            if (input.isNullOrBlank()) return DEFAULT_QUITO_DANGER_ZONES
+            val parsed = input.split(',', '\n', ';')
+                .map { it.trim().lowercase(Locale.ROOT) }
+                .filter { it.isNotBlank() }
+                .toSet()
+            return if (parsed.isEmpty()) DEFAULT_QUITO_DANGER_ZONES else parsed
+        }
+
+        fun parseGoodZones(input: String?): Set<String> {
+            if (input.isNullOrBlank()) return DEFAULT_QUITO_GOOD_ZONES
+            val parsed = input.split(',', '\n', ';')
+                .map { it.trim().lowercase(Locale.ROOT) }
+                .filter { it.isNotBlank() }
+                .toSet()
+            return if (parsed.isEmpty()) DEFAULT_QUITO_GOOD_ZONES else parsed
+        }
+
+        fun parseMountainZones(input: String?): Set<String> {
+            if (input.isNullOrBlank()) return DEFAULT_QUITO_MOUNTAIN_ZONES
+            val parsed = input.split(',', '\n', ';')
+                .map { it.trim().lowercase(Locale.ROOT) }
+                .filter { it.isNotBlank() }
+                .toSet()
+            return if (parsed.isEmpty()) DEFAULT_QUITO_MOUNTAIN_ZONES else parsed
+        }
+    }
+}

@@ -1,0 +1,698 @@
+package com.uberprofit.calculator.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.uberprofit.calculator.BuildConfig
+import com.uberprofit.calculator.data.remote.SupabaseClient
+import com.uberprofit.calculator.data.remote.SupabaseConfig
+import com.uberprofit.calculator.data.remote.SupabaseCompletedTripPayload
+import com.uberprofit.calculator.data.repository.TripRepository
+import com.uberprofit.calculator.domain.CompletedTripRecord
+import com.uberprofit.calculator.domain.OfferCardAnchorValidator
+import com.uberprofit.calculator.domain.TripProfitabilityCalculator
+import com.uberprofit.calculator.domain.UberDriverState
+import com.uberprofit.calculator.domain.UberTripStateMachine
+import com.uberprofit.calculator.ui.MainActivity
+import com.uberprofit.calculator.ui.OverlayManager
+import com.uberprofit.calculator.util.AppLogger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+import com.google.mlkit.vision.text.TextRecognizer
+
+class ScreenOcrService : Service() {
+
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+
+    private var textRecognizer: TextRecognizer? = null
+    private val calculator = TripProfitabilityCalculator()
+    private val anchorValidator = OfferCardAnchorValidator()
+    private val roiCalculator = ScreenRoiCalculator(topCropRatio = 0.30f)
+    private lateinit var overlayManager: OverlayManager
+    private lateinit var tripRepository: TripRepository
+
+    private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private var backgroundThread: HandlerThread? = null
+    private var backgroundHandler: Handler? = null
+
+    @Volatile
+    private var isProcessingFrame = false
+    private var lastScanTimestamp = 0L
+    private val throttlePolicy = OcrThrottlePolicy(
+        scanIntervalMs = SCAN_INTERVAL_IDLE_MS,
+        activeOfferScanIntervalMs = SCAN_INTERVAL_ACTIVE_OFFER_MS,
+        inTripScanIntervalMs = SCAN_INTERVAL_IN_TRIP_MS,
+        backgroundScanIntervalMs = SCAN_INTERVAL_BACKGROUND_MS
+    )
+    private var lastProcessedText = ""
+    private var clearOfferJob: Job? = null
+    private var lastJpegCacheTimestamp = 0L
+
+    private val stateMachine = UberTripStateMachine(
+        onStateChanged = { _, newState ->
+            throttlePolicy.isInTrip = (newState == UberDriverState.IN_TRIP)
+        },
+        onTripCompleted = { record ->
+            throttlePolicy.isInTrip = false
+            overlayManager.showTripCompletedPrompt(record) { verdict, notes ->
+                record.driverVerdict = verdict
+                record.driverNotes = notes
+                syncCompletedTripToSupabase(record)
+            }
+        }
+    )
+
+    private var screenWidth = 1080
+    private var screenHeight = 2400
+    private var screenDensity = 400
+    private var captureWidth = 720
+    private var captureHeight = 1600
+    private var captureDensity = 266
+
+    override fun onCreate() {
+        super.onCreate()
+        activeInstance = this
+        overlayManager = OverlayManager.getInstance(this)
+        tripRepository = TripRepository(this)
+
+        backgroundThread = HandlerThread("ScreenOcrWorker").apply { start() }
+        backgroundHandler = Handler(backgroundThread!!.looper)
+
+        val metrics = resources.displayMetrics
+        screenWidth = metrics.widthPixels
+        screenHeight = metrics.heightPixels
+        screenDensity = metrics.densityDpi
+
+        // Optimize resolution for OCR: max 720 horizontal pixels to eliminate CPU overheating, save RAM and battery
+        val scale = if (screenWidth > 720) 720f / screenWidth else 1.0f
+        captureWidth = (screenWidth * scale).toInt()
+        captureHeight = (screenHeight * scale).toInt()
+        captureDensity = (screenDensity * scale).toInt()
+
+        createNotificationChannel()
+
+        try {
+            textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        } catch (e: Throwable) {
+            AppLogger.e(TAG, "Error inicializando TextRecognizer: ${e.message}")
+        }
+
+        AppLogger.i(TAG, "ScreenOcrService iniciado (${captureWidth}x${captureHeight} @ ${captureDensity}dpi)")
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null) return START_NOT_STICKY
+
+        val action = intent.action
+        if (action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        try {
+            startInForeground()
+        } catch (t: Throwable) {
+            AppLogger.e(TAG, "Error iniciando servicio en primer plano: ${t.message}")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        val resultCode = pendingResultCode
+        val resultData = pendingResultData
+        // Consume tokens immediately (one-time rule)
+        pendingResultCode = null
+        pendingResultData = null
+
+        val isTokenValid = ScreenCaptureTokenValidator.isValid(resultCode, resultData != null)
+
+        if (isTokenValid && resultData != null && resultCode != null) {
+            try {
+                initMediaProjection(resultCode, resultData)
+                isServiceRunning = true
+                throttlePolicy.requestImmediate()
+                AppLogger.i(TAG, "Lector OCR de Pantalla activado y vinculado a MediaProjection ✅")
+                overlayManager.ensureHudAttached()
+                overlayManager.updateStatus(
+                    status = "🟢 OCR ACTIVO",
+                    pillColor = Color.parseColor("#10B981"),
+                    source = "OCR",
+                    message = "Lector OCR de pantalla activo e inmune a bloqueos"
+                )
+            } catch (t: Throwable) {
+                AppLogger.e(TAG, "Error iniciando MediaProjection / OCR: ${t.javaClass.simpleName} - ${t.message}")
+                Log.e(TAG, "Error iniciando MediaProjection", t)
+                isServiceRunning = false
+                stopSelf()
+            }
+        } else if (mediaProjection == null) {
+            AppLogger.e(TAG, "Faltan resultCode ($resultCode) o resultData ($resultData) válidos para iniciar MediaProjection")
+            stopSelf()
+        }
+
+        return START_NOT_STICKY
+    }
+
+    private fun startInForeground() {
+        val notificationIntent = Intent(this, MainActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(
+            this, 0, notificationIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("UberDan · OCR Activo")
+            .setContentText("Monitoreando ofertas de Uber en pantalla con visión artificial")
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentIntent(pendingIntent)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun initMediaProjection(resultCode: Int, resultData: Intent) {
+        val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
+
+        if (mediaProjection == null) {
+            AppLogger.e(TAG, "No se pudo obtener MediaProjection de Android")
+            stopSelf()
+            return
+        }
+
+        mediaProjection?.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() {
+                AppLogger.w(TAG, "MediaProjection detenido por el sistema")
+                isServiceRunning = false
+                stopSelf()
+            }
+        }, Handler(Looper.getMainLooper()))
+
+        imageReader = ImageReader.newInstance(
+            captureWidth,
+            captureHeight,
+            PixelFormat.RGBA_8888,
+            2
+        )
+
+        imageReader?.setOnImageAvailableListener({ reader ->
+            handleIncomingImage(reader)
+        }, backgroundHandler)
+
+        virtualDisplay = mediaProjection?.createVirtualDisplay(
+            "UberScreenCapture",
+            captureWidth,
+            captureHeight,
+            captureDensity,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            imageReader?.surface,
+            null,
+            backgroundHandler
+        )
+    }
+
+    private var totalFramesScanned: Long = 0L
+
+    private fun handleIncomingImage(reader: ImageReader) {
+        val image = try {
+            reader.acquireLatestImage()
+        } catch (e: Exception) {
+            null
+        } ?: return
+
+        val now = SystemClock.uptimeMillis()
+        val isImmediate = throttlePolicy.isImmediateRequested
+
+        // Decoupled throttle evaluation via OcrThrottlePolicy
+        val shouldScan = throttlePolicy.shouldProcess(
+            currentTimeMs = now,
+            lastScanTimeMs = lastScanTimestamp,
+            isProcessing = isProcessingFrame
+        )
+
+        if (!shouldScan) {
+            image.close()
+            return
+        }
+
+        isProcessingFrame = true
+        lastScanTimestamp = now
+
+        try {
+            val bitmap = imageToBitmap(image, isImmediate)
+            image.close()
+
+            if (bitmap == null) {
+                isProcessingFrame = false
+                return
+            }
+
+            val recognizer = textRecognizer
+            if (recognizer == null) {
+                bitmap.recycle()
+                isProcessingFrame = false
+                return
+            }
+
+            val inputImage = InputImage.fromBitmap(bitmap, 0)
+            recognizer.process(inputImage)
+                .addOnSuccessListener { visionText ->
+                    totalFramesScanned++
+
+                    // Exclude status bar and HUD overlay bounding box (translated from ROI coordinates to screen coordinates)
+                    val shouldScanFullScreen = !throttlePolicy.isUberForeground || overlayManager.isAlertActive
+                    val statusBarThreshold = if (shouldScanFullScreen) 0 else (captureHeight * 0.055f).toInt()
+                    val hudBounds = overlayManager.getHudBounds()
+                    val roiTop = if (shouldScanFullScreen) 0 else (captureHeight * roiCalculator.topCropRatio).toInt()
+
+                    val cleanBlocks = visionText.textBlocks.filter { block ->
+                        val box = block.boundingBox ?: return@filter true
+                        val screenBox = Rect(box.left, box.top + roiTop, box.right, box.bottom + roiTop)
+                        if (statusBarThreshold > 0 && screenBox.bottom <= statusBarThreshold) return@filter false
+                        if (hudBounds != null && hudBounds.contains(screenBox)) return@filter false
+                        true
+                    }
+
+                    val fullText = if (cleanBlocks.size == visionText.textBlocks.size) {
+                        visionText.text.trim()
+                    } else {
+                        cleanBlocks.joinToString("\n") { it.text }.trim()
+                    }
+
+                    latestOcrText = fullText
+
+                    // Trigger any pending on-demand test callback
+                    val callback = onScanResultCallback
+                    onScanResultCallback = null
+                    callback?.invoke(fullText)
+
+                    if (fullText.isNotBlank()) {
+                        // Diagnostic log: first frame, immediate/manual test, or every 6th periodic frame
+                        if (totalFramesScanned == 1L || isImmediate || totalFramesScanned % 6L == 0L) {
+                            val preview = if (fullText.length > 70) {
+                                fullText.take(70).replace("\n", " ") + "..."
+                            } else {
+                                fullText.replace("\n", " ")
+                            }
+                            AppLogger.i(TAG, "📸 OCR Frame #$totalFramesScanned: ${fullText.length} caracteres leídos: '$preview'")
+                        }
+                        analyzeScreenText(fullText)
+                    } else if (totalFramesScanned == 1L || isImmediate) {
+                        AppLogger.i(TAG, "📸 OCR Frame #$totalFramesScanned: Pantalla limpia (sin texto detectable)")
+                    }
+                }
+                .addOnFailureListener { e ->
+                    Log.e(TAG, "Error en reconocimiento de texto OCR: ${e.message}")
+                    AppLogger.e(TAG, "Error en reconocimiento OCR: ${e.message}")
+                }
+                .addOnCompleteListener {
+                    bitmap.recycle()
+                    isProcessingFrame = false
+                    if (throttlePolicy.isImmediateRequested) {
+                        imageReader?.let { reader ->
+                            handleIncomingImage(reader)
+                        }
+                    }
+                }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Error procesando frame de pantalla: ${t.message}")
+            AppLogger.e(TAG, "Error procesando frame: ${t.message}")
+            try { image.close() } catch (_: Throwable) {}
+            isProcessingFrame = false
+        }
+    }
+
+    private fun imageToBitmap(image: Image, isImmediate: Boolean = false): Bitmap? {
+        return try {
+            val planes = image.planes
+            if (planes.isEmpty()) return null
+
+            val buffer = planes[0].buffer
+            val pixelStride = planes[0].pixelStride
+            val rowStride = planes[0].rowStride
+            val rowPadding = rowStride - pixelStride * captureWidth
+
+            val bitmap = Bitmap.createBitmap(
+                captureWidth + rowPadding / pixelStride,
+                captureHeight,
+                Bitmap.Config.ARGB_8888
+            )
+            bitmap.copyPixelsFromBuffer(buffer)
+
+            val fullBitmap = if (rowPadding == 0) {
+                bitmap
+            } else {
+                val cropped = Bitmap.createBitmap(bitmap, 0, 0, captureWidth, captureHeight)
+                bitmap.recycle()
+                cropped
+            }
+
+            // Cache lightweight JPEG snapshot ONLY when offer is active or explicitly requested (eliminates battery drain and heating)
+            val isOffer = throttlePolicy.isOfferActive
+            val shouldCompressJpeg = isOffer || isImmediate
+
+            if (shouldCompressJpeg) {
+                try {
+                    val previewWidth = captureWidth / 2
+                    val previewHeight = captureHeight / 2
+                    val scaled = Bitmap.createScaledBitmap(fullBitmap, previewWidth, previewHeight, true)
+                    val out = java.io.ByteArrayOutputStream()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 60, out)
+                    scaled.recycle()
+                    latestScreenshotJpeg = out.toByteArray()
+                } catch (_: Throwable) {
+                    // Ignore background capture failures
+                }
+            }
+
+            val shouldScanFullScreen = !throttlePolicy.isUberForeground || overlayManager.isAlertActive
+            val roi = if (shouldScanFullScreen) {
+                ScreenRoi(left = 0, top = 0, width = captureWidth, height = captureHeight)
+            } else {
+                roiCalculator.calculateOfferCardRoi(captureWidth, captureHeight)
+            }
+            if (roi.height > 0 && roi.top > 0) {
+                val roiBitmap = Bitmap.createBitmap(fullBitmap, roi.left, roi.top, roi.width, roi.height)
+                fullBitmap.recycle()
+                roiBitmap
+            } else {
+                fullBitmap
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Error creando Bitmap desde Image: ${t.message}")
+            null
+        }
+    }
+
+    private fun analyzeScreenText(text: String) {
+        if (text == lastProcessedText && overlayManager.isOfferActive) return
+        lastProcessedText = text
+
+        serviceScope.launch(Dispatchers.Default) {
+            try {
+                if (!anchorValidator.isOfferCardPresent(text)) {
+                    throw IllegalArgumentException("Pantalla sin ancla de tarjeta de oferta válida")
+                }
+                val costConfig = MainActivity.getCostConfig(this@ScreenOcrService)
+                val safetyGuard = MainActivity.getSafetyGuard(this@ScreenOcrService)
+                val evaluation = calculator.evaluateOfferText(text, costConfig, safetyGuard)
+
+                // Oferta válida detectada en pantalla por OCR
+                clearOfferJob?.cancel()
+                throttlePolicy.isOfferActive = true
+                stateMachine.onOfferDetected(evaluation)
+                overlayManager.showOfferEvaluation(evaluation, "OCR")
+
+                AppLogger.i(
+                    TAG,
+                    "✅ Oferta detectada por OCR: Tarifa=$${String.format(java.util.Locale.US, "%.2f", evaluation.offer.pay)}, Dist=${evaluation.offer.totalDistanceKm}km, Dur=${evaluation.offer.totalDurationMinutes}min -> Veredicto=${evaluation.category}"
+                )
+
+                tripRepository.saveEvaluation(evaluation)
+            } catch (e: IllegalArgumentException) {
+                // No es una oferta completa: clasificar estado de la pantalla
+                val lower = text.lowercase()
+
+                val isConnecting = lower.contains("conectando") ||
+                                   lower.contains("iniciando sesión") ||
+                                   lower.contains("estableciendo conexión")
+
+                val isOffline = !isConnecting && (
+                                lower.contains("desconectado") ||
+                                lower.contains("desconectada") ||
+                                lower.contains("sin conexión") ||
+                                lower.contains("fuera de línea") ||
+                                lower.contains("offline") ||
+                                lower.contains("no es posible conectarse"))
+
+                val isOnline = !isConnecting && (
+                               lower.contains("estás conectado") ||
+                               lower.contains("estás conectada") ||
+                               lower.contains("en línea") ||
+                               lower.contains("buscando solicitud") ||
+                               lower.contains("buscando viajes"))
+
+                val hasTripMarker = lower.contains("aceptar") ||
+                                    lower.contains("accept") ||
+                                    lower.contains("toca para aceptar") ||
+                                    lower.contains("rechazar") ||
+                                    lower.contains("uberx") ||
+                                    lower.contains("flash") ||
+                                    lower.contains("comfort")
+
+                val isActiveTrip = lower.contains("llegando al destino") ||
+                                   lower.contains("en camino al") ||
+                                   lower.contains("último destino") ||
+                                   lower.contains("hacia el destino") ||
+                                   lower.contains("recogiendo a") ||
+                                   lower.contains("detener las solicitudes") ||
+                                   (lower.contains("navegar") && (lower.contains("destino") || lower.contains("llegando")))
+
+                val isCompletedScreen = lower.contains("calificar al usuario") ||
+                                        (lower.contains("calificar") && (lower.contains("viaje") || lower.contains("usuario"))) ||
+                                        lower.contains("recibiste") ||
+                                        lower.contains("cómo te fue con") ||
+                                        lower.contains("cobro al usuario") ||
+                                        lower.contains("cobro en efectivo") ||
+                                        lower.contains("completar uberx")
+
+                if (hasTripMarker) {
+                    val snippet = if (text.length > 100) text.take(100) + "..." else text
+                    AppLogger.w(TAG, "Posible oferta en pantalla leída por OCR sin números completos: '$snippet'")
+                } else if (isCompletedScreen) {
+                    stateMachine.onTripCompletedDetected()
+                } else if (isActiveTrip) {
+                    stateMachine.onInTripDetected()
+                    overlayManager.updateStatus(
+                        status = "🚗 EN VIAJE",
+                        pillColor = Color.parseColor("#2563EB"),
+                        source = "OCR",
+                        message = "Viaje en curso con pasajero"
+                    )
+                } else if (isConnecting) {
+                    overlayManager.updateStatus(
+                        status = "🟡 CONECTANDO",
+                        pillColor = Color.parseColor("#F59E0B"),
+                        source = "OCR",
+                        message = "Conectando a Uber..."
+                    )
+                } else if (isOffline) {
+                    stateMachine.onOfflineDetected()
+                    overlayManager.updateStatus(
+                        status = "🔴 DESCONECTADO",
+                        pillColor = Color.parseColor("#EF4444"),
+                        source = "OCR",
+                        message = "Estás fuera de línea en Uber. Conéctate para recibir viajes."
+                    )
+                } else if (isOnline) {
+                    stateMachine.onSearchingDetected()
+                    overlayManager.updateStatus(
+                        status = "🟢 EN LÍNEA",
+                        pillColor = Color.parseColor("#10B981"),
+                        source = "OCR",
+                        message = "Buscando viajes... Monitoreando ofertas."
+                    )
+                }
+
+                if (throttlePolicy.isOfferActive && clearOfferJob?.isActive != true) {
+                    clearOfferJob = serviceScope.launch {
+                        delay(DISMISS_GRACE_PERIOD_MS)
+                        overlayManager.clearOfferEvaluation()
+                        lastProcessedText = ""
+                        throttlePolicy.isOfferActive = false
+                    }
+                }
+            }
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Lector OCR de Pantalla",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Notificación persistente para el lector OCR de ofertas de Uber"
+            }
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(channel)
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        isServiceRunning = false
+        clearOfferJob?.cancel()
+        serviceScope.cancel()
+
+        try {
+            virtualDisplay?.release()
+            imageReader?.close()
+            mediaProjection?.stop()
+            textRecognizer?.close()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error liberando recursos: ${e.message}")
+        }
+
+        backgroundThread?.quitSafely()
+        activeInstance = null
+        AppLogger.i(TAG, "ScreenOcrService destruido y recursos liberados")
+    }
+
+    private fun syncCompletedTripToSupabase(record: CompletedTripRecord) {
+        serviceScope.launch(Dispatchers.IO) {
+            try {
+                val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+                val supabaseUrl = prefs.getString(MainActivity.KEY_SUPABASE_URL, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_URL
+                val supabaseKey = prefs.getString(MainActivity.KEY_SUPABASE_KEY, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_KEY
+                val client = SupabaseClient(SupabaseConfig(supabaseUrl, supabaseKey))
+
+                val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }
+
+                val payload = SupabaseCompletedTripPayload(
+                    startedAt = isoFormat.format(Date(record.startedAt)),
+                    completedAt = isoFormat.format(Date(record.completedAt)),
+                    estimatedPay = record.estimatedPay,
+                    actualPay = record.actualPay,
+                    estimatedDistanceKm = record.estimatedDistanceKm,
+                    estimatedDurationMin = record.estimatedDurationMin,
+                    actualDurationMin = record.actualDurationMin,
+                    profitCategory = record.profitCategory,
+                    driverVerdict = record.driverVerdict,
+                    driverNotes = record.driverNotes,
+                    offerRawText = record.offerRawText,
+                    appVersion = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    deviceInfo = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})"
+                )
+
+                val res = client.recordCompletedTrip(payload)
+                if (res.isSuccess) {
+                    AppLogger.i(TAG, "🏆 Viaje completado registrado en Supabase: +$${record.actualPay} (${record.actualDurationMin} min, veredicto=${record.driverVerdict})")
+                } else {
+                    AppLogger.w(TAG, "Error guardando viaje completado en Supabase: ${res.exceptionOrNull()?.message}")
+                }
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "Excepción sincronizando viaje completado: ${e.message}")
+            }
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val TAG = "ScreenOcrService"
+        const val CHANNEL_ID = "uber_ocr_channel"
+        const val NOTIFICATION_ID = 8888
+
+        const val ACTION_START = "com.uberprofit.calculator.ACTION_START_OCR"
+        const val ACTION_STOP = "com.uberprofit.calculator.ACTION_STOP_OCR"
+        const val EXTRA_RESULT_CODE = "extra_result_code"
+        const val EXTRA_RESULT_DATA = "extra_result_data"
+
+        @Volatile
+        var pendingResultCode: Int? = null
+
+        @Volatile
+        var pendingResultData: Intent? = null
+
+        private const val SCAN_INTERVAL_IDLE_MS = 2400L
+        private const val SCAN_INTERVAL_ACTIVE_OFFER_MS = 1200L
+        private const val SCAN_INTERVAL_IN_TRIP_MS = 4500L
+        private const val SCAN_INTERVAL_BACKGROUND_MS = 6000L
+        private const val DEDUPLICATION_WINDOW_MS = 30_000L
+        private const val DISMISS_GRACE_PERIOD_MS = 3000L
+
+        @Volatile
+        var isServiceRunning: Boolean = false
+            private set
+
+        @Volatile
+        var latestScreenshotJpeg: ByteArray? = null
+
+        @Volatile
+        var latestOcrText: String = ""
+
+        @Volatile
+        private var activeInstance: ScreenOcrService? = null
+
+        val isImmediateScanRequested: Boolean
+            get() = activeInstance?.throttlePolicy?.isImmediateRequested ?: false
+
+        @Volatile
+        var onScanResultCallback: ((String) -> Unit)? = null
+
+        fun requestImmediateScan(callback: ((String) -> Unit)? = null) {
+            onScanResultCallback = callback
+            activeInstance?.let { service ->
+                service.throttlePolicy.requestImmediate()
+                service.backgroundHandler?.post {
+                    service.imageReader?.let { reader ->
+                        service.handleIncomingImage(reader)
+                    }
+                }
+            }
+        }
+
+        @Volatile
+        var isUberActive: Boolean = false
+
+        fun setUberAppActive(active: Boolean) {
+            val wasActive = isUberActive
+            isUberActive = active
+            activeInstance?.throttlePolicy?.isUberForeground = active
+            if (active && !wasActive) {
+                requestImmediateScan()
+            }
+        }
+    }
+}

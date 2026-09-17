@@ -1,0 +1,772 @@
+package com.uberprofit.calculator.service
+
+import android.accessibilityservice.AccessibilityService
+import android.graphics.Color
+import android.graphics.Rect
+import android.os.SystemClock
+import android.util.Log
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import com.uberprofit.calculator.data.repository.TripRepository
+import com.uberprofit.calculator.domain.OfferCardAnchorValidator
+import com.uberprofit.calculator.domain.TripProfitabilityCalculator
+import com.uberprofit.calculator.ui.MainActivity
+import com.uberprofit.calculator.ui.OverlayManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Suppress("DEPRECATION")
+class UberAccessibilityService : AccessibilityService() {
+
+    private val calculator = TripProfitabilityCalculator()
+    private val anchorValidator = OfferCardAnchorValidator()
+    private val stateEvaluator = UberAppStateEvaluator()
+    private lateinit var overlayManager: OverlayManager
+    private lateinit var tripRepository: TripRepository
+    private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
+    private var lastEventTimestamp = 0L
+    private var lastProcessedText: String? = null
+    private var clearOfferJob: Job? = null
+    private var wasUberInForeground = false
+
+    override fun onCreate() {
+        super.onCreate()
+        overlayManager = OverlayManager.getInstance(this)
+        tripRepository = TripRepository(this)
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+
+        // 1. Notification Events: Intercept notifications posted by Uber Driver / Uber / SystemUI
+        if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
+            handleNotificationAccessibilityEvent(event)
+            return
+        }
+
+        // Fast-path: When Uber window changes state (offer dialog pops up or window transitions)
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isUberPackage(event.packageName?.toString().orEmpty())) {
+            ScreenOcrService.requestImmediateScan()
+        }
+
+        // Fast check: If the soft keyboard (IME) is visible, hide HUD to prevent key/touch interference
+        val keyboardOpen = isKeyboardVisible()
+        overlayManager.setKeyboardVisible(keyboardOpen)
+        if (keyboardOpen) {
+            return
+        }
+
+        // 2. Strict Throttling: Ignore rapid events (e.g. map animations, pulsars)
+        val now = SystemClock.uptimeMillis()
+        if (now - lastEventTimestamp < MIN_EVENT_INTERVAL_MS) {
+            return
+        }
+        lastEventTimestamp = now
+
+        // 3. Locate the single best Uber node (prioritizing offer cards and floating widgets)
+        val targetInfo = findBestUberTargetNode(event)
+        val appState = stateEvaluator.evaluateState(
+            eventPackage = event.packageName?.toString(),
+            activeWindowPackage = rootInActiveWindow?.packageName?.toString(),
+            hasOfferCard = targetInfo != null
+        )
+
+        when (appState) {
+            UberAppState.BACKGROUND -> {
+                ScreenOcrService.setUberAppActive(false)
+                overlayManager.setUberForeground(false)
+                return
+            }
+            UberAppState.FOREGROUND_IDLE -> {
+                ScreenOcrService.setUberAppActive(true)
+                overlayManager.setUberForeground(true)
+                // Fallback & Idle State Classification:
+                // Extract full text from rootInActiveWindow or event.source
+                val rootNode = rootInActiveWindow ?: event.source
+                if (rootNode != null) {
+                    try {
+                        val pkg = rootNode.packageName?.toString().orEmpty()
+                        if (isUberPackage(pkg)) {
+                            val sb = StringBuilder(512)
+                            val visited = intArrayOf(0)
+                            extractTextFromNode(rootNode, sb, depth = 0, visitedCount = visited)
+                            val fullText = sb.toString().trim()
+                            if (fullText.isNotBlank()) {
+                                val lower = fullText.lowercase()
+                                val isActiveTrip = lower.contains("llegando al destino") ||
+                                                   lower.contains("en camino al") ||
+                                                   lower.contains("último destino") ||
+                                                   lower.contains("hacia el destino") ||
+                                                   lower.contains("recogiendo a") ||
+                                                   lower.contains("dejar a") ||
+                                                   lower.contains("completar uber") ||
+                                                   lower.contains("completar viaje") ||
+                                                   (lower.contains("iniciar") && (lower.contains("viaje") || lower.contains("uber"))) ||
+                                                   (lower.contains("navegar") && lower.contains("destino"))
+
+                                if (isActiveTrip) {
+                                    overlayManager.updateStatus(
+                                        status = "🚗 EN VIAJE",
+                                        pillColor = Color.parseColor("#2563EB"),
+                                        source = "UBER",
+                                        message = "Viaje en curso con pasajero"
+                                    )
+                                } else if (anchorValidator.isOfferCardPresent(fullText)) {
+                                    ScreenOcrService.requestImmediateScan()
+                                    processExtractedOfferText(fullText, "PANTALLA (ROOT)")
+                                } else {
+                                    val isConnecting = lower.contains("conectando") ||
+                                                       lower.contains("iniciando sesión") ||
+                                                       lower.contains("estableciendo conexión") ||
+                                                       lower.contains("cargando...")
+
+                                    val isOffline = !isConnecting && (
+                                                    lower.contains("desconectado") ||
+                                                    lower.contains("desconectada") ||
+                                                    lower.contains("sin conexión") ||
+                                                    lower.contains("fuera de línea") ||
+                                                    lower.contains("offline") ||
+                                                    lower.contains("no es posible conectarse") ||
+                                                    lower.contains("se requiere una acción") ||
+                                                    lower.contains("acciones requeridas") ||
+                                                    lower.contains("conéctate cuando") ||
+                                                    lower.contains("tienes todo listo") ||
+                                                    lower.contains("estás fuera de línea") ||
+                                                    (lower.contains("conéctate") && !lower.contains("conectado")) ||
+                                                    (lower.contains("iniciar") && !lower.contains("iniciar viaje") && !lower.contains("iniciar uber")))
+
+                                    val isOnline = !isConnecting && (
+                                                   lower.contains("estás conectado") ||
+                                                   lower.contains("estás conectada") ||
+                                                   lower.contains("en línea") ||
+                                                   lower.contains("buscando solicitud") ||
+                                                   lower.contains("buscando viajes") ||
+                                                   lower.contains("encontrar viajes") ||
+                                                   lower.contains("buscando...") ||
+                                                   lower.contains("buscando oportunidades") ||
+                                                   (lower.contains("conectado") && !isOffline) ||
+                                                   lower.contains("online"))
+
+                                    val isPaused = lower.contains("en pausa") ||
+                                                   lower.contains("solicitudes en pausa") ||
+                                                   lower.contains("nuevas solicitudes detenidas") ||
+                                                   lower.contains("pausar solicitudes") ||
+                                                   (lower.contains("pausa") && !lower.contains("sin pausa"))
+
+                                    when {
+                                        isConnecting -> {
+                                            overlayManager.updateStatus(
+                                                status = "🟡 CONECTANDO",
+                                                pillColor = Color.parseColor("#F59E0B"),
+                                                source = "UBER",
+                                                message = "Conectando a Uber..."
+                                            )
+                                        }
+                                        isPaused -> {
+                                            overlayManager.updateStatus(
+                                                status = "⏸️ EN PAUSA",
+                                                pillColor = Color.parseColor("#F59E0B"),
+                                                source = "UBER",
+                                                message = "Solicitudes en pausa en Uber."
+                                            )
+                                        }
+                                        isOffline -> {
+                                            overlayManager.updateStatus(
+                                                status = "🔴 DESCONECTADO",
+                                                pillColor = Color.parseColor("#EF4444"),
+                                                source = "UBER",
+                                                message = "Estás fuera de línea en Uber. Conéctate para recibir viajes."
+                                            )
+                                        }
+                                        isOnline -> {
+                                            overlayManager.updateStatus(
+                                                status = "🟢 EN LÍNEA",
+                                                pillColor = Color.parseColor("#10B981"),
+                                                source = "UBER",
+                                                message = "Buscando viajes... Monitoreando ofertas."
+                                            )
+                                        }
+                                        else -> {
+                                            overlayManager.updateStatus(
+                                                status = "🟢 UBER ABIERTO",
+                                                pillColor = Color.parseColor("#10B981"),
+                                                source = "UBER",
+                                                message = "Monitoreando Uber..."
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        if (rootInActiveWindow != null) {
+                            try { rootNode.recycle() } catch (e: Exception) {}
+                        }
+                    }
+                }
+                return
+            }
+            UberAppState.FOREGROUND_OFFER -> {
+                ScreenOcrService.setUberAppActive(true)
+                overlayManager.setUberForeground(true)
+                ScreenOcrService.requestImmediateScan()
+            }
+        }
+
+        if (targetInfo == null) return
+
+        val (targetNode, sourceBadge) = targetInfo
+        try {
+            // 4. Fast bounded text extraction from the SINGLE target node
+            val stringBuilder = StringBuilder(256)
+            val visitedCount = intArrayOf(0)
+            extractTextFromNode(targetNode, stringBuilder, depth = 0, visitedCount = visitedCount)
+            val extractedText = stringBuilder.toString().trim()
+
+            if (extractedText.isBlank()) return
+
+            // 5. Text Deduplication
+            if (extractedText == lastProcessedText) {
+                return
+            }
+            lastProcessedText = extractedText
+
+            // 6. Offload parsing and evaluation to background thread
+            serviceScope.launch(Dispatchers.Default) {
+                try {
+                    if (!anchorValidator.isOfferCardPresent(extractedText)) {
+                        throw IllegalArgumentException("Texto sin ancla de tarjeta de oferta válida")
+                    }
+                    val costConfig = MainActivity.getCostConfig(this@UberAccessibilityService)
+                    val safetyGuard = MainActivity.getSafetyGuard(this@UberAccessibilityService)
+                    val evaluation = calculator.evaluateOfferText(extractedText, costConfig, safetyGuard)
+
+                    // Valid offer detected on screen or floating widget!
+                    clearOfferJob?.cancel()
+                    overlayManager.showOfferEvaluation(evaluation, sourceBadge)
+
+                    com.uberprofit.calculator.util.AppLogger.i(
+                        "ACCESSIBILITY",
+                        "✅ Oferta evaluada ($sourceBadge): Tarifa=$${String.format(java.util.Locale.US, "%.2f", evaluation.offer.pay)}, Dist=${evaluation.offer.totalDistanceKm}km, Dur=${evaluation.offer.totalDurationMinutes}min -> Veredicto=${evaluation.category}"
+                    )
+
+                    tripRepository.saveEvaluation(evaluation)
+                } catch (e: IllegalArgumentException) {
+                    // Non-offer screen in Uber: Accurately detect if driver is OFFLINE, ONLINE, or TRIPS!
+                    val lower = extractedText.lowercase()
+
+                    val isConnecting = lower.contains("conectando") ||
+                                       lower.contains("iniciando sesión") ||
+                                       lower.contains("estableciendo conexión") ||
+                                       lower.contains("cargando...")
+
+                    val isOffline = !isConnecting && (
+                                    lower.contains("desconectado") ||
+                                    lower.contains("desconectada") ||
+                                    lower.contains("sin conexión") ||
+                                    lower.contains("fuera de línea") ||
+                                    lower.contains("offline") ||
+                                    lower.contains("no es posible conectarse") ||
+                                    lower.contains("se requiere una acción") ||
+                                    lower.contains("acciones requeridas") ||
+                                    lower.contains("conéctate cuando") ||
+                                    lower.contains("tienes todo listo para conectarte") ||
+                                    (lower.contains("conéctate") && !lower.contains("conectado")) ||
+                                    (lower.contains("iniciar") && !lower.contains("iniciar viaje") && !lower.contains("iniciar uber")))
+
+                    val isOnline = !isConnecting && (
+                                   lower.contains("estás conectado") ||
+                                   lower.contains("estás conectada") ||
+                                   lower.contains("en línea") ||
+                                   lower.contains("buscando solicitud de viaje") ||
+                                   lower.contains("buscando viajes") ||
+                                   lower.contains("encontrar viajes") ||
+                                   (lower.contains("conectado") && !isOffline) ||
+                                   lower.contains("online"))
+
+                    // A real incoming trip MUST have an explicit action button (Aceptar/Accept)
+                    // or a vehicle category accompanied by distance and time.
+                    // Idle menus like "Agenda de solicitud de viaje" must NEVER trigger this!
+                    val hasActionButton = lower.contains("aceptar") ||
+                                          lower.contains("accept") ||
+                                          lower.contains("toca para aceptar") ||
+                                          lower.contains("rechazar")
+
+                    val hasVehicleCategory = lower.contains("uberx") ||
+                                             lower.contains("flash") ||
+                                             lower.contains("moto") ||
+                                             lower.contains("comfort") ||
+                                             lower.contains("confort") ||
+                                             lower.contains("black") ||
+                                             lower.contains("promo") ||
+                                             lower.contains("entrega")
+
+                    val hasDistanceAndTime = (lower.contains("km") || lower.contains("mi")) &&
+                                             (lower.contains("min") || lower.contains("minuto"))
+
+                    val isPaused = lower.contains("en pausa") ||
+                                   lower.contains("solicitudes en pausa") ||
+                                   lower.contains("nuevas solicitudes detenidas") ||
+                                   lower.contains("pausar solicitudes") ||
+                                   (lower.contains("pausa") && !lower.contains("sin pausa"))
+
+                    val hasTripIndicators = hasActionButton || (hasVehicleCategory && hasDistanceAndTime)
+
+                    if (hasTripIndicators) {
+                        ScreenOcrService.requestImmediateScan()
+                        val snippet = if (extractedText.length > 90) extractedText.take(90) + "..." else extractedText
+                        com.uberprofit.calculator.util.AppLogger.w(
+                            "ACCESSIBILITY",
+                            "⚠️ Solicitud de viaje entrante ($sourceBadge) detectada. Texto: '$extractedText'"
+                        )
+                        if (!overlayManager.isOfferActive) {
+                            overlayManager.updateStatus(
+                                status = "🚗 VIAJE DETECTADO",
+                                pillColor = Color.parseColor("#334155"),
+                                source = sourceBadge,
+                                message = snippet
+                            )
+                        }
+                    } else if (isConnecting) {
+                        overlayManager.updateStatus(
+                            status = "🟡 CONECTANDO",
+                            pillColor = Color.parseColor("#F59E0B"),
+                            source = "UBER",
+                            message = "Conectando a Uber..."
+                        )
+                    } else if (isPaused) {
+                        com.uberprofit.calculator.util.AppLogger.i("ACCESSIBILITY", "Estado Uber: ⏸️ EN PAUSA")
+                        overlayManager.updateStatus(
+                            status = "⏸️ EN PAUSA",
+                            pillColor = Color.parseColor("#F59E0B"),
+                            source = "UBER",
+                            message = "Solicitudes en pausa en Uber."
+                        )
+                    } else if (isOffline) {
+                        com.uberprofit.calculator.util.AppLogger.i("ACCESSIBILITY", "Estado Uber: 🔴 DESCONECTADO")
+                        overlayManager.updateStatus(
+                            status = "🔴 DESCONECTADO",
+                            pillColor = Color.parseColor("#EF4444"),
+                            source = "UBER",
+                            message = "Estás fuera de línea en Uber. Conéctate para recibir viajes."
+                        )
+                    } else if (isOnline) {
+                        com.uberprofit.calculator.util.AppLogger.i("ACCESSIBILITY", "Estado Uber: 🟢 EN LÍNEA")
+                        overlayManager.updateStatus(
+                            status = "🟢 EN LÍNEA",
+                            pillColor = Color.parseColor("#10B981"),
+                            source = "UBER",
+                            message = "Buscando viajes... Monitoreando ofertas."
+                        )
+                    } else {
+                        overlayManager.updateStatus(
+                            status = "🟢 UBER ABIERTO",
+                            pillColor = Color.parseColor("#10B981"),
+                            source = "UBER",
+                            message = "Monitoreando Uber..."
+                        )
+                    }
+
+                    // Keep offer clear timer active
+                    if (clearOfferJob?.isActive != true) {
+                        scheduleOfferClear()
+                    }
+                }
+            }
+        } finally {
+            try {
+                targetNode.recycle()
+            } catch (e: Exception) {
+                // already recycled
+            }
+        }
+    }
+
+    private fun scheduleOfferClear() {
+        clearOfferJob?.cancel()
+        clearOfferJob = serviceScope.launch {
+            delay(DISMISS_GRACE_PERIOD_MS)
+            overlayManager.clearOfferEvaluation()
+            lastProcessedText = ""
+        }
+    }
+
+    private fun processExtractedOfferText(text: String, sourceBadge: String) {
+        if (text.isBlank()) return
+        if (text == lastProcessedText && overlayManager.isOfferActive) return
+        lastProcessedText = text
+
+        serviceScope.launch(Dispatchers.Default) {
+            try {
+                if (!anchorValidator.isOfferCardPresent(text)) {
+                    return@launch
+                }
+                val costConfig = MainActivity.getCostConfig(this@UberAccessibilityService)
+                val safetyGuard = MainActivity.getSafetyGuard(this@UberAccessibilityService)
+                val evaluation = calculator.evaluateOfferText(text, costConfig, safetyGuard)
+
+                overlayManager.showOfferEvaluation(evaluation, sourceBadge)
+                scheduleOfferClear()
+
+                com.uberprofit.calculator.util.AppLogger.i(
+                    "ACCESSIBILITY",
+                    "✅ Oferta evaluada ($sourceBadge): Tarifa=$${String.format(java.util.Locale.US, "%.2f", evaluation.offer.pay)}, Dist=${evaluation.offer.totalDistanceKm}km, Dur=${evaluation.offer.totalDurationMinutes}min -> Veredicto=${evaluation.category}"
+                )
+
+                tripRepository.saveEvaluation(evaluation)
+            } catch (e: IllegalArgumentException) {
+                com.uberprofit.calculator.util.AppLogger.w(
+                    "ACCESSIBILITY",
+                    "⚠️ Fallback ROOT: texto con ancla pero sin métricas completas: ${e.message}"
+                )
+            }
+        }
+    }
+
+    private fun findBestUberTargetNode(event: AccessibilityEvent?): Pair<AccessibilityNodeInfo, String>? {
+        // 1. Priority: Floating Overlay Window (Uber widget floating over Google Maps / Waze)
+        try {
+            val screenWindows = windows
+            for (window in screenWindows) {
+                val root = window.root ?: continue
+                var pkg = root.packageName?.toString().orEmpty()
+                if (pkg.isEmpty() && root.childCount > 0) {
+                    try {
+                        pkg = root.getChild(0)?.packageName?.toString().orEmpty()
+                    } catch (e: Exception) {
+                        // ignore
+                    }
+                }
+                val isSystemUi = pkg.contains("systemui")
+                if (isUberPackage(pkg) || isSystemUi) {
+                    val card = findOfferCard(root)
+                    if (card != null) {
+                        return card to (if (isSystemUi) "NOTIFICACIÓN (BANNER)" else "VENTANA FLOTANTE")
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "Error querying windows: ${e.message}")
+        }
+
+        // 2. Priority: Active foreground window (Uber app in foreground)
+        rootInActiveWindow?.let { activeRoot ->
+            val pkg = activeRoot.packageName?.toString().orEmpty()
+            if (isUberPackage(pkg)) {
+                val card = findOfferCard(activeRoot)
+                if (card != null) {
+                    return card to "PANTALLA"
+                }
+            }
+        }
+
+        // 3. Priority: Direct event source (ascend to card or root)
+        event?.source?.let { source ->
+            val pkg = source.packageName?.toString().orEmpty()
+            if (isUberPackage(pkg)) {
+                val card = findOfferCard(source)
+                if (card != null) return card to "VENTANA UBER"
+            }
+        }
+
+        return null
+    }
+
+    private fun findOfferCard(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        return searchForOfferMarker(root, depth = 0)
+    }
+
+    private fun searchForOfferMarker(node: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
+        if (node == null || depth > 20) return null
+
+        val text = node.text?.toString()?.lowercase().orEmpty()
+        val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
+
+        val isOfferMarker = text == "aceptar" || text == "accept" || text.contains("toca para aceptar") ||
+                            text.contains("me interesa") || text.contains("interesa") ||
+                            text.contains("uberx") || text.contains("priority") || text.contains("flash") ||
+                            text.contains("comfort") || text.contains("confort") || text.contains("moto") ||
+                            text.contains("black") || text.contains("promo") || text.contains("entrega") ||
+                            desc == "aceptar" || desc.contains("toca para aceptar") || desc.contains("me interesa")
+
+        if (isOfferMarker) {
+            var card = node
+            var parent = node.parent
+            var levels = 0
+            while (parent != null && levels < 6) {
+                if (parent.parent == null) break
+                card = parent
+                levels++
+                // Only stop ascending when card has enough children AND contains trip metrics
+                if (card.childCount >= 3 && nodeContainsTripMetrics(card)) {
+                    return card
+                }
+                parent = parent.parent
+            }
+            return card
+        }
+
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val found = searchForOfferMarker(child, depth + 1)
+            if (found != null) {
+                if (child != found) child.recycle()
+                return found
+            }
+            child.recycle()
+        }
+
+        return null
+    }
+
+    private fun isUberPackage(pkg: String): Boolean {
+        if (pkg == applicationContext.packageName) return false
+        return pkg == UBER_DRIVER_PACKAGE ||
+               pkg.contains("ubercab") ||
+               (pkg.contains("driver") && !pkg.contains("uberprofit"))
+    }
+
+    private fun nodeContainsTripMetrics(node: AccessibilityNodeInfo): Boolean {
+        val sb = StringBuilder(128)
+        val visited = intArrayOf(0)
+        extractTextFromNode(node, sb, depth = 0, visitedCount = visited)
+        val text = sb.toString().lowercase()
+        val hasDistance = text.contains("km") || text.contains("mi")
+        val hasDuration = text.contains("min") || text.contains("hora") || text.contains("hour")
+        return hasDistance && hasDuration
+    }
+
+    private fun extractTextFromNode(
+        node: AccessibilityNodeInfo?,
+        builder: StringBuilder,
+        depth: Int,
+        visitedCount: IntArray
+    ) {
+        if (node == null || depth > MAX_HIERARCHY_DEPTH || visitedCount[0] >= MAX_NODES_TO_VISIT) return
+        visitedCount[0]++
+
+        val text = node.text?.toString()
+        if (!text.isNullOrBlank() && !isIgnoredSystemString(text)) {
+            builder.append(text).append(" ")
+        }
+        val desc = node.contentDescription?.toString()
+        if (!desc.isNullOrBlank() && !isIgnoredSystemString(desc)) {
+            builder.append(desc).append(" ")
+        }
+
+        val childCount = node.childCount
+        for (i in 0 until childCount) {
+            val child = node.getChild(i) ?: continue
+            try {
+                extractTextFromNode(child, builder, depth + 1, visitedCount)
+            } finally {
+                child.recycle()
+            }
+        }
+    }
+
+    private fun isIgnoredSystemString(text: String): Boolean {
+        val lower = text.lowercase()
+        return lower.contains("mapa de google") ||
+               lower.contains("google maps") ||
+               lower.contains("términos del servicio") ||
+               lower.contains("notificar un error") ||
+               lower == "google"
+    }
+
+    private fun handleNotificationAccessibilityEvent(event: AccessibilityEvent) {
+        val eventPkg = event.packageName?.toString().orEmpty()
+        // Strict exclusion of own package
+        if (eventPkg == applicationContext.packageName) return
+
+        val notification = event.parcelableData as? android.app.Notification
+        val builder = StringBuilder()
+
+        // 1. Text from event text list
+        event.text.forEach { text ->
+            val str = text.toString()
+            if (str.isNotBlank() && !isIgnoredSystemString(str)) {
+                builder.append(str).append(" · ")
+            }
+        }
+
+        // 2. Text from notification extras if available
+        if (notification != null) {
+            val extras = notification.extras
+            if (extras != null) {
+                val title = extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty()
+                val text = extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty()
+                val bigText = extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+                val subText = extras.getCharSequence(android.app.Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
+                if (title.isNotBlank() && !builder.contains(title)) builder.append(title).append(" · ")
+                if (text.isNotBlank() && !builder.contains(text)) builder.append(text).append(" · ")
+                if (bigText.isNotBlank() && bigText != text) builder.append(bigText).append(" · ")
+                if (subText.isNotBlank() && !builder.contains(subText)) builder.append(subText).append(" · ")
+            }
+        }
+
+        val fullText = builder.toString().trimEnd(' ', '·')
+        if (fullText.isBlank()) return
+
+        val lowerText = fullText.lowercase()
+        val hasRideTerms = lowerText.contains("solicitud") ||
+                           lowerText.contains("viaje") ||
+                           lowerText.contains("trip") ||
+                           lowerText.contains("oferta") ||
+                           lowerText.contains("carrera") ||
+                           lowerText.contains("servicio") ||
+                           lowerText.contains("uberx") ||
+                           lowerText.contains("radar") ||
+                           lowerText.contains("delivery")
+
+        val isUberRelated = eventPkg == UBER_DRIVER_PACKAGE ||
+                            eventPkg.contains("ubercab") ||
+                            (eventPkg.contains("driver") && !eventPkg.contains("uberprofit")) ||
+                            fullText.contains("Uber", ignoreCase = true) ||
+                            (eventPkg.contains("systemui") && hasRideTerms)
+
+        if (!isUberRelated) return
+
+        com.uberprofit.calculator.util.AppLogger.i("ACC_NOTIF", "Notificación accesible de Uber interceptada ($eventPkg): '$fullText'")
+
+        serviceScope.launch(Dispatchers.Default) {
+            try {
+                // If notification has stacked lines (EXTRA_TEXT_LINES), check if the newest line has offer info
+                val candidateText = if (notification != null) {
+                    val extras = notification.extras
+                    val textLines = extras?.getCharSequenceArray(android.app.Notification.EXTRA_TEXT_LINES)
+                    if (textLines != null && textLines.isNotEmpty()) {
+                        val latestLine = textLines.lastOrNull { !it.isNullOrBlank() }?.toString().orEmpty()
+                        if (latestLine.isNotBlank() && (latestLine.contains("$") || latestLine.contains("km", ignoreCase = true))) {
+                            latestLine
+                        } else {
+                            fullText
+                        }
+                    } else {
+                        fullText
+                    }
+                } else {
+                    fullText
+                }
+
+                val costConfig = MainActivity.getCostConfig(this@UberAccessibilityService)
+                val safetyGuard = MainActivity.getSafetyGuard(this@UberAccessibilityService)
+                val evaluation = try {
+                    calculator.evaluateOfferText(candidateText, costConfig, safetyGuard)
+                } catch (pe: IllegalArgumentException) {
+                    if (candidateText != fullText) {
+                        calculator.evaluateOfferText(fullText, costConfig, safetyGuard)
+                    } else {
+                        throw pe
+                    }
+                }
+
+                overlayManager.showOfferEvaluation(evaluation, "NOTIFICACIÓN (ACC)", autoDismissMs = 12_000L)
+                scheduleOfferClear()
+
+                tripRepository.saveEvaluation(evaluation)
+            } catch (e: IllegalArgumentException) {
+                val lower = fullText.lowercase()
+
+                val isOfflineNotif = lower.contains("desconectado") ||
+                                     lower.contains("desconectada") ||
+                                     lower.contains("sin conexión") ||
+                                     lower.contains("fuera de línea") ||
+                                     lower.contains("offline")
+
+                val isOnlineNotif = lower.contains("en línea") ||
+                                    lower.contains("buscando viajes") ||
+                                    lower.contains("conectado") ||
+                                    lower.contains("online")
+
+                val isRideRequest = hasRideTerms ||
+                                    lower.contains("request") ||
+                                    lower.contains("nuevo") ||
+                                    lower.contains("orden")
+
+                if (isRideRequest) {
+                    overlayManager.showIncomingNotificationAlert(
+                        notificationText = fullText,
+                        pendingIntent = notification?.contentIntent
+                    )
+                    ScreenOcrService.requestImmediateScan()
+                    serviceScope.launch {
+                        delay(350)
+                        ScreenOcrService.requestImmediateScan()
+                        delay(400)
+                        ScreenOcrService.requestImmediateScan()
+                    }
+                } else if (isOfflineNotif) {
+                    overlayManager.updateStatus(
+                        status = "🔴 DESCONECTADO",
+                        pillColor = Color.parseColor("#EF4444"),
+                        source = "NOTIF (ACC)",
+                        message = fullText
+                    )
+                } else if (isOnlineNotif) {
+                    overlayManager.updateStatus(
+                        status = "🟢 EN LÍNEA",
+                        pillColor = Color.parseColor("#10B981"),
+                        source = "NOTIF (ACC)",
+                        message = fullText
+                    )
+                } else {
+                    overlayManager.updateStatus(
+                        status = "🔔 AVISO UBER",
+                        pillColor = Color.parseColor("#3B82F6"),
+                        source = "NOTIF (ACC)",
+                        message = fullText
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onInterrupt() {
+        clearOfferJob?.cancel()
+        overlayManager.setUberForeground(false)
+        overlayManager.clearOfferEvaluation()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        clearOfferJob?.cancel()
+        overlayManager.setUberForeground(false)
+        serviceScope.cancel()
+    }
+
+    private fun isKeyboardVisible(): Boolean {
+        return try {
+            val screenWindows = windows ?: return false
+            for (window in screenWindows) {
+                if (window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                    val rect = Rect()
+                    window.getBoundsInScreen(rect)
+                    if (rect.height() > 100 && rect.width() > 0) {
+                        return true
+                    }
+                }
+            }
+            false
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    companion object {
+        const val TAG = "UberAccessibility"
+        const val UBER_DRIVER_PACKAGE = "com.ubercab.driver"
+        private const val MIN_EVENT_INTERVAL_MS = 250L // Maximum ~4 inspections per second
+        private const val MAX_HIERARCHY_DEPTH = 35     // Deep inspection for Compose & BottomSheet views
+        private const val MAX_NODES_TO_VISIT = 450     // Expanded node cap to ensure full offer card is read
+        private const val DEDUPLICATION_WINDOW_MS = 30_000L
+        private const val DISMISS_GRACE_PERIOD_MS = 3_000L
+    }
+}

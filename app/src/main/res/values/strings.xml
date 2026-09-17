@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">UberDan</string>
+    <string name="accessibility_service_name">UberDan Monitor Service</string>
+    <string name="accessibility_service_description">Lee ofertas de viajes en tiempo real de Uber Driver para calcular la rentabilidad neta.</string>
+</resources>

@@ -1,0 +1,834 @@
+package com.uberprofit.calculator.ui
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.text.TextUtils
+import android.util.Log
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
+import com.uberprofit.calculator.BuildConfig
+import com.uberprofit.calculator.R
+import com.uberprofit.calculator.data.local.AppDatabase
+import com.uberprofit.calculator.data.remote.SupabaseClient
+import com.uberprofit.calculator.data.remote.SupabaseConfig
+import com.uberprofit.calculator.data.remote.SupabaseFeedbackPayload
+import com.uberprofit.calculator.data.repository.TripRepository
+import com.uberprofit.calculator.domain.CostConfiguration
+import com.uberprofit.calculator.domain.SafetySecurityGuard
+import com.uberprofit.calculator.service.ScreenOcrService
+import com.uberprofit.calculator.service.UberAccessibilityService
+import com.uberprofit.calculator.util.AppLogger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var etFuelPriceGallon: EditText
+    private lateinit var tvFuelPricePerLiterCalc: TextView
+    private lateinit var etLitersPer100Km: EditText
+    private lateinit var tvKmPerLiterCalc: TextView
+    private lateinit var etMaintenanceCost: EditText
+    private lateinit var etDepreciationCost: EditText
+    private lateinit var etMinAcceptableRate: EditText
+    private lateinit var btnSaveOperatingCosts: Button
+    private lateinit var btnResetOperatingCosts: Button
+    private lateinit var etTargetHourly: EditText
+    private lateinit var etGreenThreshold: EditText
+    private lateinit var etMinPassengerRating: EditText
+    private lateinit var etMinPassengerTrips: EditText
+    private lateinit var switchRejectCash: SwitchCompat
+    private lateinit var switchRejectMultiStops: SwitchCompat
+    private lateinit var etDangerZones: EditText
+    private lateinit var btnResetDangerZones: Button
+    private lateinit var etGoodZones: EditText
+    private lateinit var btnResetGoodZones: Button
+    private lateinit var etMountainZones: EditText
+    private lateinit var btnResetMountainZones: Button
+    private var btnSaveSecurityFilters: Button? = null
+    private lateinit var etSupabaseUrl: EditText
+    private lateinit var etSupabaseKey: EditText
+    private lateinit var tvOverlayStatus: TextView
+    private lateinit var tvAccessibilityStatus: TextView
+    private lateinit var tvOcrStatus: TextView
+    private lateinit var tvSyncStatus: TextView
+    private lateinit var btnOverlayPermission: Button
+    private lateinit var btnAccessibilityPermission: Button
+    private lateinit var btnOcrPermission: Button
+    private lateinit var btnTestOcrScan: Button
+    private lateinit var btnRecenterHud: Button
+    private lateinit var btnTestDebugBanner: Button
+    private lateinit var btnSaveThresholds: Button
+    private lateinit var tvLiveLogs: TextView
+    private lateinit var scrollLogs: ScrollView
+    private lateinit var btnCopyLogs: Button
+    private lateinit var btnShareLogs: Button
+    private lateinit var btnClearLogs: Button
+
+    // Feedback Views
+    private lateinit var etFeedbackNotes: EditText
+    private lateinit var btnAttachScreenshot: Button
+    private lateinit var tvScreenshotStatus: TextView
+    private lateinit var btnSendFeedback: Button
+    private lateinit var cardFeedback: android.view.View
+    private lateinit var scrollMain: ScrollView
+    private var selectedScreenshotUri: Uri? = null
+    private lateinit var pickImageLauncher: ActivityResultLauncher<String>
+
+    private lateinit var mediaProjectionLauncher: ActivityResultLauncher<Intent>
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        etFuelPriceGallon = findViewById(R.id.etFuelPriceGallon)
+        tvFuelPricePerLiterCalc = findViewById(R.id.tvFuelPricePerLiterCalc)
+        etLitersPer100Km = findViewById(R.id.etLitersPer100Km)
+        tvKmPerLiterCalc = findViewById(R.id.tvKmPerLiterCalc)
+
+        etFuelPriceGallon.doAfterTextChanged { updateFuelCalculationsLive() }
+        etLitersPer100Km.doAfterTextChanged { updateFuelCalculationsLive() }
+        etMaintenanceCost = findViewById(R.id.etMaintenanceCost)
+        etDepreciationCost = findViewById(R.id.etDepreciationCost)
+        etMinAcceptableRate = findViewById(R.id.etMinAcceptableRate)
+        btnSaveOperatingCosts = findViewById(R.id.btnSaveOperatingCosts)
+        btnResetOperatingCosts = findViewById(R.id.btnResetOperatingCosts)
+        etTargetHourly = findViewById(R.id.etTargetHourly)
+        etGreenThreshold = findViewById(R.id.etGreenThreshold)
+        etMinPassengerRating = findViewById(R.id.etMinPassengerRating)
+        etMinPassengerTrips = findViewById(R.id.etMinPassengerTrips)
+        switchRejectCash = findViewById(R.id.switchRejectCash)
+        switchRejectMultiStops = findViewById(R.id.switchRejectMultiStops)
+        etDangerZones = findViewById(R.id.etDangerZones)
+        btnResetDangerZones = findViewById(R.id.btnResetDangerZones)
+        etGoodZones = findViewById(R.id.etGoodZones)
+        btnResetGoodZones = findViewById(R.id.btnResetGoodZones)
+        etMountainZones = findViewById(R.id.etMountainZones)
+        btnResetMountainZones = findViewById(R.id.btnResetMountainZones)
+        btnSaveSecurityFilters = findViewById(R.id.btnSaveSecurityFilters)
+
+        btnSaveOperatingCosts.setOnClickListener {
+            saveConfig()
+        }
+
+        btnResetOperatingCosts.setOnClickListener {
+            resetOperatingCostsToGrooveDefaults()
+            Toast.makeText(this, "Valores de Chevrolet Groove (Ecuador) restablecidos ✅", Toast.LENGTH_SHORT).show()
+        }
+
+        btnSaveSecurityFilters?.setOnClickListener {
+            saveConfig()
+            Toast.makeText(this, "Filtros de seguridad y zonas guardados ✅", Toast.LENGTH_SHORT).show()
+        }
+        etSupabaseUrl = findViewById(R.id.etSupabaseUrl)
+        etSupabaseKey = findViewById(R.id.etSupabaseKey)
+        tvOverlayStatus = findViewById(R.id.tvOverlayStatus)
+        tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
+        tvOcrStatus = findViewById(R.id.tvOcrStatus)
+        tvSyncStatus = findViewById(R.id.tvSyncStatus)
+        btnOverlayPermission = findViewById(R.id.btnOverlayPermission)
+        btnAccessibilityPermission = findViewById(R.id.btnAccessibilityPermission)
+        btnOcrPermission = findViewById(R.id.btnOcrPermission)
+        btnTestOcrScan = findViewById(R.id.btnTestOcrScan)
+        btnRecenterHud = findViewById(R.id.btnRecenterHud)
+        btnTestDebugBanner = findViewById(R.id.btnTestDebugBanner)
+        btnSaveThresholds = findViewById(R.id.btnSaveThresholds)
+
+        btnResetDangerZones.setOnClickListener {
+            val defaults = SafetySecurityGuard.DEFAULT_QUITO_DANGER_ZONES.sorted().joinToString(", ")
+            etDangerZones.setText(defaults)
+            Toast.makeText(this, "Zonas predeterminadas de Quito restablecidas", Toast.LENGTH_SHORT).show()
+        }
+
+        btnResetGoodZones.setOnClickListener {
+            val defaults = SafetySecurityGuard.DEFAULT_QUITO_GOOD_ZONES.sorted().joinToString(", ")
+            etGoodZones.setText(defaults)
+            Toast.makeText(this, "Destinos frecuentes restablecidos ⭐", Toast.LENGTH_SHORT).show()
+        }
+
+        btnResetMountainZones.setOnClickListener {
+            val defaults = SafetySecurityGuard.DEFAULT_QUITO_MOUNTAIN_ZONES.sorted().joinToString(", ")
+            etMountainZones.setText(defaults)
+            Toast.makeText(this, "Sectores de pendiente restablecidos ⛰️", Toast.LENGTH_SHORT).show()
+        }
+
+        mediaProjectionLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            try {
+                if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+                    ScreenOcrService.pendingResultCode = result.resultCode
+                    ScreenOcrService.pendingResultData = result.data
+
+                    val intent = Intent(this, ScreenOcrService::class.java).apply {
+                        action = ScreenOcrService.ACTION_START
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(intent)
+                    } else {
+                        startService(intent)
+                    }
+                    Toast.makeText(this, "Lector OCR de pantalla iniciado ✅", Toast.LENGTH_SHORT).show()
+                    btnOcrPermission.postDelayed({ updatePermissionStatus() }, 500)
+                } else {
+                    AppLogger.w("OCR", "Permiso de captura cancelado o rechazado por el usuario (código=${result.resultCode})")
+                    Toast.makeText(this, "Permiso de captura OCR cancelado", Toast.LENGTH_SHORT).show()
+                    updatePermissionStatus()
+                }
+            } catch (e: Exception) {
+                AppLogger.e("OCR", "Error lanzando servicio OCR: ${e.javaClass.simpleName} - ${e.message}")
+                Toast.makeText(this, "Error al activar OCR: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+
+        tvLiveLogs = findViewById(R.id.tvLiveLogs)
+        scrollLogs = findViewById(R.id.scrollLogs)
+        btnCopyLogs = findViewById(R.id.btnCopyLogs)
+        btnShareLogs = findViewById(R.id.btnShareLogs)
+        btnClearLogs = findViewById(R.id.btnClearLogs)
+
+        val tvAppVersion = findViewById<TextView>(R.id.tvAppVersion)
+        tvAppVersion.text = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+
+        checkAndShowPreviousCrash()
+        loadSavedConfig()
+        observeTripHistory()
+        observeLiveLogs()
+
+        btnOverlayPermission.setOnClickListener {
+            if (!Settings.canDrawOverlays(this)) {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+                startActivity(intent)
+            } else {
+                AlertDialog.Builder(this)
+                    .setTitle("Permiso Ventana Flotante (Xiaomi / HyperOS)")
+                    .setMessage("En dispositivos Xiaomi / HyperOS se necesitan DOS permisos:\n\n1. 'Mostrar sobre otras aplicaciones' (Concedido ✅)\n\n2. 'Ventanas emergentes en segundo plano':\nAjustes > Aplicaciones > Administrar aplicaciones > UberDan > Otros permisos > Activá 'Mostrar ventanas emergentes mientras se ejecuta en segundo plano' (Permitir siempre).")
+                    .setPositiveButton("Abrir Permisos de la App") { _, _ ->
+                        openXiaomiPermissionsOrDetails()
+                    }
+                    .setNegativeButton("Cerrar", null)
+                    .show()
+            }
+        }
+
+        btnAccessibilityPermission.setOnClickListener {
+            if (isAccessibilityServiceEnabled()) {
+                Toast.makeText(this, "El servicio de accesibilidad ya está activado ✅", Toast.LENGTH_SHORT).show()
+            } else {
+                showAccessibilityGuideDialog()
+            }
+        }
+
+        btnOcrPermission.setOnClickListener {
+            if (ScreenOcrService.isServiceRunning) {
+                val stopIntent = Intent(this, ScreenOcrService::class.java).apply {
+                    action = ScreenOcrService.ACTION_STOP
+                }
+                startService(stopIntent)
+                Toast.makeText(this, "Lector OCR detenido 🛑", Toast.LENGTH_SHORT).show()
+                btnOcrPermission.postDelayed({ updatePermissionStatus() }, 300)
+            } else {
+                val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                mediaProjectionLauncher.launch(projectionManager.createScreenCaptureIntent())
+            }
+        }
+
+        btnTestOcrScan.setOnClickListener {
+            if (!ScreenOcrService.isServiceRunning) {
+                AlertDialog.Builder(this)
+                    .setTitle("Lector OCR no está activo")
+                    .setMessage("Para probar el reconocimiento OCR en pantalla, primero activá el botón:\n\n'4. Activar Lector OCR (Inmune a Uber)'\n\ny aceptá la captura de pantalla de Android.")
+                    .setPositiveButton("Entendido", null)
+                    .show()
+            } else {
+                Toast.makeText(this, "Escaneando pantalla con OCR... 📸", Toast.LENGTH_SHORT).show()
+                ScreenOcrService.requestImmediateScan { textRead ->
+                    runOnUiThread {
+                        val trimmed = textRead.trim()
+                        val charCount = trimmed.length
+                        val preview = if (trimmed.length > 500) trimmed.take(500) + "\n[...resto recortado]" else trimmed
+
+                        AlertDialog.Builder(this)
+                            .setTitle("📸 Resultado Escaneo OCR")
+                            .setMessage(
+                                if (charCount > 0) {
+                                    "¡Visión artificial funcionando correctamente! ✅\n\n" +
+                                    "• Caracteres detectados: $charCount\n" +
+                                    "• Texto leído de tu pantalla actual:\n\n$preview"
+                                } else {
+                                    "⚠️ Escaneo completado, pero la pantalla no contenía texto legible en este frame. Probá abrir Uber y volver a tocar este botón."
+                                }
+                            )
+                            .setPositiveButton("Aceptar", null)
+                            .show()
+                    }
+                }
+            }
+        }
+
+        btnRecenterHud.setOnClickListener {
+            if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Primero autorizá la Ventana Flotante (Paso 1)", Toast.LENGTH_LONG).show()
+            } else {
+                val overlayMgr = OverlayManager.getInstance(this)
+                overlayMgr.recenterHud()
+                Toast.makeText(this, "Ventana flotante recentrada en pantalla ✅", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnTestDebugBanner.text = "👁️ Activar Asistente Flotante Permanente"
+        btnTestDebugBanner.setOnClickListener {
+            if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Primero autorizá la Ventana Flotante (Paso 1)", Toast.LENGTH_LONG).show()
+            } else {
+                val overlayMgr = OverlayManager.getInstance(this)
+                overlayMgr.ensureHudAttached()
+                if (overlayMgr.isHudAttached) {
+                    overlayMgr.updateStatus(
+                        status = "⏸️ EN ESPERA",
+                        pillColor = Color.parseColor("#64748B"),
+                        source = "ACTIVO",
+                        message = "Asistente listo. Monitoreando Uber..."
+                    )
+                    Toast.makeText(this, "Asistente flotante activado y visible en pantalla ✅", Toast.LENGTH_SHORT).show()
+                } else {
+                    AlertDialog.Builder(this)
+                        .setTitle("Ventana Bloqueada por Xiaomi / HyperOS")
+                        .setMessage("Android tiene el permiso de superposición, pero el gestor de seguridad de Xiaomi bloquea las ventanas emergentes en segundo plano.\n\nPara activarlo:\n1. Tocá 'Abrir Ajustes de la App'\n2. Entrá en 'Otros permisos'\n3. Activá 'Mostrar ventanas emergentes mientras se ejecuta en segundo plano' (Marcar 'Permitir siempre').")
+                        .setPositiveButton("Abrir Ajustes de la App") { _, _ ->
+                            openXiaomiPermissionsOrDetails()
+                        }
+                        .setNegativeButton("Entendido", null)
+                        .show()
+                }
+            }
+        }
+
+        btnCopyLogs.setOnClickListener {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = ClipData.newPlainText("Uber Profit Logs", AppLogger.getFullReport("v${BuildConfig.VERSION_NAME}"))
+            clipboard.setPrimaryClip(clip)
+            Toast.makeText(this, "Logs copiados al portapapeles 📋", Toast.LENGTH_SHORT).show()
+        }
+
+        btnShareLogs.setOnClickListener {
+            val report = AppLogger.getFullReport("v${BuildConfig.VERSION_NAME}")
+            val sendIntent = Intent().apply {
+                action = Intent.ACTION_SEND
+                putExtra(Intent.EXTRA_TEXT, report)
+                type = "text/plain"
+            }
+            startActivity(Intent.createChooser(sendIntent, "Enviar registro de diagnóstico"))
+        }
+
+        btnClearLogs.setOnClickListener {
+            AppLogger.clear()
+            Toast.makeText(this, "Logs limpiados 🗑️", Toast.LENGTH_SHORT).show()
+        }
+
+        btnSaveThresholds.setOnClickListener {
+            saveConfig()
+        }
+
+        // Feedback Views Setup
+        scrollMain = findViewById(R.id.scrollMain)
+        cardFeedback = findViewById(R.id.cardFeedback)
+        etFeedbackNotes = findViewById(R.id.etFeedbackNotes)
+        btnAttachScreenshot = findViewById(R.id.btnAttachScreenshot)
+        tvScreenshotStatus = findViewById(R.id.tvScreenshotStatus)
+        btnSendFeedback = findViewById(R.id.btnSendFeedback)
+
+        pickImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+            if (uri != null) {
+                selectedScreenshotUri = uri
+                tvScreenshotStatus.text = "✅ Captura lista"
+                tvScreenshotStatus.setTextColor(Color.parseColor("#10B981"))
+            }
+        }
+
+        btnAttachScreenshot.setOnClickListener {
+            pickImageLauncher.launch("image/*")
+        }
+
+        btnSendFeedback.setOnClickListener {
+            val notes = etFeedbackNotes.text.toString().trim()
+            if (notes.isEmpty() && selectedScreenshotUri == null) {
+                Toast.makeText(this, "Escribí una nota o adjuntá una captura para enviar el reporte", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            btnSendFeedback.isEnabled = false
+            btnSendFeedback.text = "⏳ Subiendo a Supabase..."
+
+            lifecycleScope.launch(Dispatchers.IO) {
+                try {
+                    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    val supabaseUrl = prefs.getString(KEY_SUPABASE_URL, null).takeUnless { it.isNullOrBlank() } ?: DEFAULT_SUPABASE_URL
+                    val supabaseKey = prefs.getString(KEY_SUPABASE_KEY, null).takeUnless { it.isNullOrBlank() } ?: DEFAULT_SUPABASE_KEY
+                    val client = SupabaseClient(SupabaseConfig(supabaseUrl, supabaseKey))
+
+                    var uploadedUrl: String? = null
+                    selectedScreenshotUri?.let { uri ->
+                        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        if (bytes != null && bytes.isNotEmpty()) {
+                            val fileName = "screenshot_${System.currentTimeMillis()}.jpg"
+                            val uploadRes = client.uploadScreenshot(fileName, bytes, "image/jpeg")
+                            uploadedUrl = uploadRes.getOrNull()
+                        }
+                    }
+
+                    val payload = SupabaseFeedbackPayload(
+                        appVersion = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                        driverNotes = if (notes.isNotEmpty()) notes else "Reporte manual desde app principal",
+                        screenshotUrl = uploadedUrl,
+                        deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})",
+                        screenState = "MANUAL_APP_FORM",
+                        errorCategory = "MANUAL_REPORT"
+                    )
+
+                    val sendRes = client.sendFeedback(payload)
+                    withContext(Dispatchers.Main) {
+                        btnSendFeedback.isEnabled = true
+                        btnSendFeedback.text = "🚀 Enviar Reporte a Supabase"
+                        if (sendRes.isSuccess) {
+                            Toast.makeText(this@MainActivity, "✅ ¡Reporte guardado en Supabase con éxito!", Toast.LENGTH_LONG).show()
+                            etFeedbackNotes.setText("")
+                            selectedScreenshotUri = null
+                            tvScreenshotStatus.text = "Sin captura"
+                            tvScreenshotStatus.setTextColor(Color.parseColor("#64748B"))
+                        } else {
+                            Toast.makeText(this@MainActivity, "❌ Error al enviar a Supabase: ${sendRes.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) {
+                        btnSendFeedback.isEnabled = true
+                        btnSendFeedback.text = "🚀 Enviar Reporte a Supabase"
+                        Toast.makeText(this@MainActivity, "❌ Error: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+
+        if (intent.getBooleanExtra("OPEN_FEEDBACK_DIALOG", false)) {
+            scrollMain.post {
+                scrollMain.smoothScrollTo(0, cardFeedback.top)
+                etFeedbackNotes.requestFocus()
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("OPEN_FEEDBACK_DIALOG", false)) {
+            scrollMain.post {
+                scrollMain.smoothScrollTo(0, cardFeedback.top)
+                etFeedbackNotes.requestFocus()
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updatePermissionStatus()
+        if (Settings.canDrawOverlays(this)) {
+            OverlayManager.getInstance(this).ensureHudAttached()
+        }
+    }
+
+    private fun updatePermissionStatus() {
+        val hasOverlay = Settings.canDrawOverlays(this)
+        if (hasOverlay) {
+            tvOverlayStatus.text = "Ventana Flotante: Concedido ✅"
+            tvOverlayStatus.setTextColor(Color.parseColor("#10B981"))
+        } else {
+            tvOverlayStatus.text = "Ventana Flotante: Pendiente ❌"
+            tvOverlayStatus.setTextColor(Color.parseColor("#F87171"))
+        }
+
+        val hasAccessibility = isAccessibilityServiceEnabled()
+        if (hasAccessibility) {
+            tvAccessibilityStatus.text = "Servicio Accesibilidad: Activo ✅"
+            tvAccessibilityStatus.setTextColor(Color.parseColor("#10B981"))
+        } else {
+            tvAccessibilityStatus.text = "Servicio Accesibilidad: Desactivado ❌"
+            tvAccessibilityStatus.setTextColor(Color.parseColor("#F87171"))
+        }
+
+        if (ScreenOcrService.isServiceRunning) {
+            tvOcrStatus.text = "Lector OCR Pantalla: Activo y Escaneando ✅"
+            tvOcrStatus.setTextColor(Color.parseColor("#10B981"))
+            btnOcrPermission.text = "🛑 Detener Lector OCR"
+            btnOcrPermission.setBackgroundColor(Color.parseColor("#EF4444"))
+        } else {
+            tvOcrStatus.text = "Lector OCR Pantalla: Inactivo ⭕"
+            tvOcrStatus.setTextColor(Color.parseColor("#F59E0B"))
+            btnOcrPermission.text = "3. Activar Lector OCR (Inmune a Uber)"
+            btnOcrPermission.setBackgroundColor(Color.parseColor("#059669"))
+        }
+    }
+
+    private fun isAccessibilityServiceEnabled(): Boolean {
+        val expectedComponentName = ComponentName(this, UberAccessibilityService::class.java)
+        val enabledServicesSetting = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        val colonSplitter = TextUtils.SimpleStringSplitter(':')
+        colonSplitter.setString(enabledServicesSetting)
+        while (colonSplitter.hasNext()) {
+            val componentNameString = colonSplitter.next()
+            val enabledComponent = ComponentName.unflattenFromString(componentNameString)
+            if (enabledComponent != null && enabledComponent == expectedComponentName) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun showAccessibilityGuideDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("Cómo activar el servicio")
+            .setMessage(
+                "Seguí estos pasos para activar el monitor de Uber:\n\n" +
+                "1. Tocá 'Abrir Accesibilidad' abajo.\n" +
+                "2. Buscá 'Apps instaladas' o 'Servicios descargados'.\n" +
+                "3. Seleccioná 'Uber Profit Monitor Service'.\n" +
+                "4. Encendé el interruptor y aceptá los permisos.\n\n" +
+                "⚠️ ¿Aparece en gris o dice 'Ajuste restringido'?\n" +
+                "En Android 13/14 tocá 'Info de la App' > tocá los 3 puntos (⋮) arriba a la derecha > 'Permitir ajustes restringidos' y volvé acá."
+            )
+            .setPositiveButton("Abrir Accesibilidad") { _, _ ->
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            .setNeutralButton("Info de la App") { _, _ ->
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(intent)
+            }
+            .setNegativeButton("Cerrar", null)
+            .show()
+    }
+
+    private fun updateFuelCalculationsLive() {
+        val gallonPrice = etFuelPriceGallon.text.toString().toDoubleOrNull() ?: 0.0
+        val litersPer100 = etLitersPer100Km.text.toString().toDoubleOrNull() ?: 0.0
+
+        val pricePerLiter = if (gallonPrice > 0.0) gallonPrice / CostConfiguration.LITERS_PER_GALLON else 0.0
+        val kmPerL = if (litersPer100 > 0.0) 100.0 / litersPer100 else 0.0
+        val fuelCostPerKm = if (litersPer100 > 0.0 && pricePerLiter > 0.0) (litersPer100 / 100.0) * pricePerLiter else 0.0
+
+        tvFuelPricePerLiterCalc.text = String.format(
+            Locale.US,
+            "⚡ Equivale a: $%.3f por litro (1 galón = 3.785 L)",
+            pricePerLiter
+        )
+
+        tvKmPerLiterCalc.text = String.format(
+            Locale.US,
+            "⚡ Equivale a: %.1f km/L · Costo combustible: $%.3f/km",
+            kmPerL,
+            fuelCostPerKm
+        )
+    }
+
+    private fun resetOperatingCostsToGrooveDefaults() {
+        etFuelPriceGallon.setText(DEFAULT_FUEL_PRICE_GALLON.toString())
+        etLitersPer100Km.setText(DEFAULT_LITERS_PER_100KM.toString())
+        etMaintenanceCost.setText(DEFAULT_MAINTENANCE.toString())
+        etDepreciationCost.setText(DEFAULT_DEPRECIATION.toString())
+        etMinAcceptableRate.setText(DEFAULT_MIN_ACCEPTABLE_RATE.toString())
+        etTargetHourly.setText(DEFAULT_TARGET_HOURLY.toString())
+        etGreenThreshold.setText(DEFAULT_GREEN.toString())
+
+        updateFuelCalculationsLive()
+
+        val pricePerLiter = (DEFAULT_FUEL_PRICE_GALLON / CostConfiguration.LITERS_PER_GALLON).toFloat()
+        val kmPerL = 100f / DEFAULT_LITERS_PER_100KM
+
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().apply {
+            putFloat(KEY_FUEL_PRICE_GALLON, DEFAULT_FUEL_PRICE_GALLON)
+            putFloat(KEY_LITERS_PER_100KM, DEFAULT_LITERS_PER_100KM)
+            putFloat(KEY_FUEL_PRICE, pricePerLiter)
+            putFloat(KEY_KM_PER_LITER, kmPerL)
+            putFloat(KEY_MAINTENANCE, DEFAULT_MAINTENANCE)
+            putFloat(KEY_DEPRECIATION, DEFAULT_DEPRECIATION)
+            putFloat(KEY_MIN_ACCEPTABLE_RATE, DEFAULT_MIN_ACCEPTABLE_RATE)
+            putFloat(KEY_TARGET_HOURLY, DEFAULT_TARGET_HOURLY)
+            putFloat(KEY_GREEN, DEFAULT_GREEN)
+            putInt(KEY_CONFIG_VERSION, CURRENT_CONFIG_VERSION)
+            apply()
+        }
+    }
+
+    private fun loadSavedConfig() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val version = prefs.getInt(KEY_CONFIG_VERSION, 0)
+        if (version == 0) {
+            // Primera instalación limpia: inicializar valores predeterminados de la Groove
+            resetOperatingCostsToGrooveDefaults()
+        } else if (version < CURRENT_CONFIG_VERSION) {
+            // Actualización de la app: migración NO destructiva (preserva todas tus modificaciones)
+            val editor = prefs.edit()
+            if (!prefs.contains(KEY_FUEL_PRICE_GALLON)) {
+                val existingPricePerLiter = prefs.getFloat(KEY_FUEL_PRICE, DEFAULT_FUEL_PRICE)
+                val migratedGallon = (existingPricePerLiter * CostConfiguration.LITERS_PER_GALLON).toFloat()
+                editor.putFloat(KEY_FUEL_PRICE_GALLON, migratedGallon)
+            }
+            if (!prefs.contains(KEY_LITERS_PER_100KM)) {
+                val existingKmLiter = prefs.getFloat(KEY_KM_PER_LITER, DEFAULT_KM_PER_LITER)
+                val migratedL100 = if (existingKmLiter > 0) (100f / existingKmLiter) else DEFAULT_LITERS_PER_100KM
+                editor.putFloat(KEY_LITERS_PER_100KM, migratedL100)
+            }
+            editor.putInt(KEY_CONFIG_VERSION, CURRENT_CONFIG_VERSION)
+            editor.apply()
+        }
+
+        // Cargar siempre los valores guardados por el usuario
+        val gallon = prefs.getFloat(KEY_FUEL_PRICE_GALLON, DEFAULT_FUEL_PRICE_GALLON)
+        val l100 = prefs.getFloat(KEY_LITERS_PER_100KM, DEFAULT_LITERS_PER_100KM)
+        etFuelPriceGallon.setText(gallon.toString())
+        etLitersPer100Km.setText(l100.toString())
+        etMaintenanceCost.setText(prefs.getFloat(KEY_MAINTENANCE, DEFAULT_MAINTENANCE).toString())
+        etDepreciationCost.setText(prefs.getFloat(KEY_DEPRECIATION, DEFAULT_DEPRECIATION).toString())
+        etMinAcceptableRate.setText(prefs.getFloat(KEY_MIN_ACCEPTABLE_RATE, DEFAULT_MIN_ACCEPTABLE_RATE).toString())
+        etTargetHourly.setText(prefs.getFloat(KEY_TARGET_HOURLY, DEFAULT_TARGET_HOURLY).toString())
+        etGreenThreshold.setText(prefs.getFloat(KEY_GREEN, DEFAULT_GREEN).toString())
+        updateFuelCalculationsLive()
+
+        etMinPassengerRating.setText(prefs.getFloat(KEY_MIN_RATING, SafetySecurityGuard.DEFAULT_MIN_RATING.toFloat()).toString())
+        etMinPassengerTrips.setText(prefs.getInt(KEY_MIN_TRIPS, SafetySecurityGuard.DEFAULT_MIN_TRIPS).toString())
+        switchRejectCash.isChecked = prefs.getBoolean(KEY_REJECT_CASH, true)
+        switchRejectMultiStops.isChecked = prefs.getBoolean(KEY_REJECT_MULTI_STOPS, true)
+        val defaultZones = SafetySecurityGuard.DEFAULT_QUITO_DANGER_ZONES.sorted().joinToString(", ")
+        etDangerZones.setText(prefs.getString(KEY_DANGER_ZONES, defaultZones))
+        val defaultGoodZones = SafetySecurityGuard.DEFAULT_QUITO_GOOD_ZONES.sorted().joinToString(", ")
+        etGoodZones.setText(prefs.getString(KEY_GOOD_ZONES, defaultGoodZones))
+        val defaultMountainZones = SafetySecurityGuard.DEFAULT_QUITO_MOUNTAIN_ZONES.sorted().joinToString(", ")
+        etMountainZones.setText(prefs.getString(KEY_MOUNTAIN_ZONES, defaultMountainZones))
+        etSupabaseUrl.setText(prefs.getString(KEY_SUPABASE_URL, DEFAULT_SUPABASE_URL))
+        etSupabaseKey.setText(prefs.getString(KEY_SUPABASE_KEY, DEFAULT_SUPABASE_KEY))
+    }
+
+    private fun saveConfig() {
+        val fuelGallon = etFuelPriceGallon.text.toString().toFloatOrNull() ?: DEFAULT_FUEL_PRICE_GALLON
+        val litersPer100 = etLitersPer100Km.text.toString().toFloatOrNull() ?: DEFAULT_LITERS_PER_100KM
+        val pricePerLiter = (fuelGallon / CostConfiguration.LITERS_PER_GALLON).toFloat()
+        val kmPerLiter = if (litersPer100 > 0) (100f / litersPer100) else DEFAULT_KM_PER_LITER
+
+        val maintenance = etMaintenanceCost.text.toString().toFloatOrNull() ?: DEFAULT_MAINTENANCE
+        val depreciation = etDepreciationCost.text.toString().toFloatOrNull() ?: DEFAULT_DEPRECIATION
+        val minRate = etMinAcceptableRate.text.toString().toFloatOrNull() ?: DEFAULT_MIN_ACCEPTABLE_RATE
+        val targetHourly = etTargetHourly.text.toString().toFloatOrNull() ?: DEFAULT_TARGET_HOURLY
+        val greenVal = etGreenThreshold.text.toString().toFloatOrNull() ?: DEFAULT_GREEN
+        val minRating = etMinPassengerRating.text.toString().toFloatOrNull() ?: SafetySecurityGuard.DEFAULT_MIN_RATING.toFloat()
+        val minTrips = etMinPassengerTrips.text.toString().toIntOrNull() ?: SafetySecurityGuard.DEFAULT_MIN_TRIPS
+        val rejectCash = switchRejectCash.isChecked
+        val rejectMultiStops = switchRejectMultiStops.isChecked
+        val dangerZones = etDangerZones.text.toString().trim()
+        val goodZones = etGoodZones.text.toString().trim()
+        val mountainZones = etMountainZones.text.toString().trim()
+        val supabaseUrl = etSupabaseUrl.text.toString().trim()
+        val supabaseKey = etSupabaseKey.text.toString().trim()
+
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().apply {
+            putFloat(KEY_FUEL_PRICE_GALLON, fuelGallon)
+            putFloat(KEY_LITERS_PER_100KM, litersPer100)
+            putFloat(KEY_FUEL_PRICE, pricePerLiter)
+            putFloat(KEY_KM_PER_LITER, kmPerLiter)
+            putFloat(KEY_MAINTENANCE, maintenance)
+            putFloat(KEY_DEPRECIATION, depreciation)
+            putFloat(KEY_MIN_ACCEPTABLE_RATE, minRate)
+            putFloat(KEY_TARGET_HOURLY, targetHourly)
+            putFloat(KEY_GREEN, greenVal)
+            putFloat(KEY_MIN_RATING, minRating)
+            putInt(KEY_MIN_TRIPS, minTrips)
+            putBoolean(KEY_REJECT_CASH, rejectCash)
+            putBoolean(KEY_REJECT_MULTI_STOPS, rejectMultiStops)
+            putString(KEY_DANGER_ZONES, dangerZones)
+            putString(KEY_GOOD_ZONES, goodZones)
+            putString(KEY_MOUNTAIN_ZONES, mountainZones)
+            putString(KEY_SUPABASE_URL, supabaseUrl)
+            putString(KEY_SUPABASE_KEY, supabaseKey)
+            putInt(KEY_CONFIG_VERSION, CURRENT_CONFIG_VERSION)
+            apply()
+        }
+
+        if (supabaseUrl.isNotBlank() && supabaseKey.isNotBlank()) {
+            TripRepository(this).scheduleCloudSync()
+        }
+
+        Toast.makeText(this, "Configuración guardada con éxito", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun observeTripHistory() {
+        val dao = AppDatabase.getInstance(this).tripDao()
+        lifecycleScope.launch {
+            combine(
+                dao.getTotalTripsCountFlow(),
+                dao.getSyncedTripsCountFlow()
+            ) { total, synced ->
+                "Historial: $total viajes registrados ($synced sincronizados en Supabase)"
+            }.collect { statusText ->
+                tvSyncStatus.text = statusText
+            }
+        }
+    }
+
+    private fun observeLiveLogs() {
+        lifecycleScope.launch {
+            com.uberprofit.calculator.util.AppLogger.logsFlow.collect { logsText ->
+                tvLiveLogs.text = logsText
+                scrollLogs.post {
+                    scrollLogs.fullScroll(android.view.View.FOCUS_DOWN)
+                }
+            }
+        }
+    }
+
+    private fun openXiaomiPermissionsOrDetails() {
+        val miuiIntent = Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+            setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
+            putExtra("extra_pkgname", packageName)
+        }
+        try {
+            startActivity(miuiIntent)
+        } catch (e: Exception) {
+            val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            startActivity(fallback)
+        }
+    }
+
+    private fun checkAndShowPreviousCrash() {
+        val prefs = getSharedPreferences("UberDanCrashPrefs", Context.MODE_PRIVATE)
+        val lastCrash = prefs.getString("last_crash", null)
+        if (!lastCrash.isNullOrBlank()) {
+            prefs.edit().remove("last_crash").apply()
+            AppLogger.e("CRASH_PREVIO", lastCrash)
+            AlertDialog.Builder(this)
+                .setTitle("⚠️ Detalle del Cierre Inesperado")
+                .setMessage("Se detectó el siguiente error al ejecutar la app:\n\n$lastCrash")
+                .setPositiveButton("Copiar Detalle") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Crash Error", lastCrash))
+                    Toast.makeText(this, "Error copiado al portapapeles 📋", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cerrar", null)
+                .show()
+        }
+    }
+
+    companion object {
+        const val PREFS_NAME = "UberProfitPrefs"
+        const val KEY_FUEL_PRICE = "fuel_price"
+        const val KEY_KM_PER_LITER = "km_per_liter"
+        const val KEY_MAINTENANCE = "maintenance_cost"
+        const val KEY_DEPRECIATION = "depreciation_cost"
+        const val KEY_MIN_ACCEPTABLE_RATE = "min_acceptable_rate"
+        const val KEY_TARGET_HOURLY = "target_hourly"
+        const val KEY_GREEN = "green_threshold"
+        const val KEY_MIN_RATING = "min_passenger_rating"
+        const val KEY_MIN_TRIPS = "min_passenger_trips"
+        const val KEY_REJECT_CASH = "reject_cash"
+        const val KEY_REJECT_MULTI_STOPS = "reject_multi_stops"
+        const val KEY_DANGER_ZONES = "danger_zones"
+        const val KEY_GOOD_ZONES = "good_zones"
+        const val KEY_MOUNTAIN_ZONES = "mountain_zones"
+        const val KEY_SUPABASE_URL = "supabase_url"
+        const val KEY_SUPABASE_KEY = "supabase_anon_key"
+        const val DEFAULT_SUPABASE_URL = "https://lcvohyzphbatzzcokcsc.supabase.co"
+        const val DEFAULT_SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imxjdm9oeXpwaGJhdHp6Y29rY3NjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0MTczMTgsImV4cCI6MjEwNDk5MzMxOH0.2mEyIAJyUPK1SjLtDVqyfXP5AADzsL6AkMuMseuuNuo"
+
+        const val KEY_CONFIG_VERSION = "config_version"
+        const val CURRENT_CONFIG_VERSION = 3
+
+        const val KEY_FUEL_PRICE_GALLON = "fuel_price_gallon"
+        const val KEY_LITERS_PER_100KM = "liters_per_100km"
+
+        const val DEFAULT_FUEL_PRICE_GALLON = 2.40f  // Gasolina Extra Ecuador ($2.40/galón oficial)
+        const val DEFAULT_LITERS_PER_100KM = 7.0f    // Chevrolet Groove 1.5L (7.0 L/100km en tablero)
+        const val DEFAULT_FUEL_PRICE = 0.634f        // Equivalente $/L (2.40 / 3.78541)
+        const val DEFAULT_KM_PER_LITER = 14.3f       // Equivalente km/L (100 / 7.0)
+        const val DEFAULT_MAINTENANCE = 0.035f       // Mantenimiento preventivo ($0.035/km)
+        const val DEFAULT_DEPRECIATION = 0.025f      // Amortización / neumáticos ($0.025/km)
+        const val DEFAULT_MIN_ACCEPTABLE_RATE = 0.30f // Piso mínimo neto ($0.30/km)
+        const val DEFAULT_TARGET_HOURLY = 8.0f       // Meta horaria ($8.00/h)
+        const val DEFAULT_GREEN = 0.60f              // Tarifa excelente ($0.60/km)
+
+        fun getCostConfig(context: Context): CostConfiguration {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val gallonPrice = prefs.getFloat(KEY_FUEL_PRICE_GALLON, DEFAULT_FUEL_PRICE_GALLON).toDouble()
+            val litersPer100 = prefs.getFloat(KEY_LITERS_PER_100KM, DEFAULT_LITERS_PER_100KM).toDouble()
+            val pricePerLiter = if (gallonPrice > 0.0) gallonPrice / CostConfiguration.LITERS_PER_GALLON else prefs.getFloat(KEY_FUEL_PRICE, DEFAULT_FUEL_PRICE).toDouble()
+            val kmPerL = if (litersPer100 > 0.0) 100.0 / litersPer100 else prefs.getFloat(KEY_KM_PER_LITER, DEFAULT_KM_PER_LITER).toDouble()
+
+            return CostConfiguration(
+                fuelPricePerLiter = pricePerLiter,
+                kmPerLiter = kmPerL,
+                fuelPricePerGallon = gallonPrice,
+                litersPer100Km = litersPer100,
+                maintenanceCostPerKm = prefs.getFloat(KEY_MAINTENANCE, DEFAULT_MAINTENANCE).toDouble(),
+                depreciationCostPerKm = prefs.getFloat(KEY_DEPRECIATION, DEFAULT_DEPRECIATION).toDouble(),
+                minAcceptableRatePerKm = prefs.getFloat(KEY_MIN_ACCEPTABLE_RATE, DEFAULT_MIN_ACCEPTABLE_RATE).toDouble(),
+                targetHourlyRate = prefs.getFloat(KEY_TARGET_HOURLY, DEFAULT_TARGET_HOURLY).toDouble(),
+                greenRatePerKm = prefs.getFloat(KEY_GREEN, DEFAULT_GREEN).toDouble()
+            )
+        }
+
+        fun getSafetyGuard(context: Context): SafetySecurityGuard {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val minRating = prefs.getFloat(KEY_MIN_RATING, SafetySecurityGuard.DEFAULT_MIN_RATING.toFloat()).toDouble()
+            val minTrips = prefs.getInt(KEY_MIN_TRIPS, SafetySecurityGuard.DEFAULT_MIN_TRIPS)
+            val rejectCash = prefs.getBoolean(KEY_REJECT_CASH, true)
+            val rejectMultiStops = prefs.getBoolean(KEY_REJECT_MULTI_STOPS, true)
+            val zonesString = prefs.getString(KEY_DANGER_ZONES, null)
+            val parsedZones = SafetySecurityGuard.parseZones(zonesString)
+            val goodZonesString = prefs.getString(KEY_GOOD_ZONES, null)
+            val parsedGoodZones = SafetySecurityGuard.parseGoodZones(goodZonesString)
+            val mountainZonesString = prefs.getString(KEY_MOUNTAIN_ZONES, null)
+            val parsedMountainZones = SafetySecurityGuard.parseMountainZones(mountainZonesString)
+
+            return SafetySecurityGuard(
+                minPassengerRating = minRating,
+                minPassengerTrips = minTrips,
+                rejectCash = rejectCash,
+                rejectMultipleStops = rejectMultiStops,
+                dangerZones = parsedZones,
+                goodZones = parsedGoodZones,
+                mountainZones = parsedMountainZones
+            )
+        }
+    }
+}

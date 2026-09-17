@@ -1,0 +1,427 @@
+package com.uberprofit.calculator.domain
+
+import kotlin.math.roundToInt
+
+class OfferTextParser {
+
+    // Supported currency prefixes and suffixes (word boundaries prevent Spanish words like 'El', 'del' matching 'L')
+    private val currencyPrefixPattern = """(?:[${'$'}€£¥₡₲]|\b(?:USD|PEN|COL|MXN|MEX|CLP|ARS|BOB|VES|CRC|PYG|DOP|GTQ|HNL|NIO|BRL)\b|\b(?:US${'$'}|U${'$'}S|S\/\.?|COP${'$'}|MX${'$'}|CL${'$'}|AR${'$'}|Bs\.?|RD${'$'}|Q\.|L\.|C${'$'}|R${'$'}))"""
+
+    // Regex to strip driver daily earnings, balance, and stats shown in the top header
+    private val topBarStatsRegex = Regex(
+        """(?:hoy\b|today\b|ganancias?\s+de\s+hoy|saldo|balance|billetera|wallet|esta\s+semana)\s*:?\s*(?:[${'$'}€£¥]|USD|US${'$'}|S\/\.?|PEN|COP${'$'}?|MXN|ARS|Bs\.?)?\s*[0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|""" +
+        """(?:[${'$'}€£¥]|USD|US${'$'}|S\/\.?|PEN|COP${'$'}?|MXN|ARS|Bs\.?)?\s*[0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?\s*(?:hoy\b|today\b|en\s+el\s+d[íi]a)|""" +
+        """(?:tiempo\s+conectado|tiempo\s+en\s+l[íi]nea|en\s+l[íi]nea)\s*:?\s*[0-9]+\s*(?:h|hr|hrs|min|horas?)|""" +
+        """[0-9]+\s*viajes?\s*(?:hoy|completados?)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Regex for pay with explicit currency indicators
+    private val explicitPayRegex = Regex(
+        """(?:$currencyPrefixPattern\s*([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?))|""" +
+        """([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\s*(?:$currencyPrefixPattern)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Regex for contextual pay (e.g., "Tarifa estimada 15.50", "Gana 12.00", "Total: 18.00")
+    private val contextualPayRegex = Regex(
+        """(?:tarifa(?:\s+estimada|\s+total)?|fare|gana(?:ncia)?(?:\s+estimada)?|ganarás|precio|pago(?:\s+estimado)?|total|estimad[oa]|est\.?|monto|cobro|ingreso|valor)\s*:?\s*(?:$currencyPrefixPattern\s*)?([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Unified regex for distance in km, miles, and meters in natural order of appearance
+    private val unifiedDistanceRegex = Regex(
+        """\b([0-9]+(?:[.,][0-9]+)?)\s*(km|kms|kilometers|kilómetros|mi|mis|miles|millas|metros?|mts?|m)\b(?!in)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Unified regex for duration matching hours+minutes or minutes alone without double counting
+    // Uses negative lookbehind (?<![a-zA-Z0-9]) to prevent matching Ecuadorian street nomenclature (e.g. E2H, Oe4) as hours
+    // Allows optional Spanish preposition 'A' for pickup times like 'A3 min' or 'A 3 min'
+    private val unifiedDurationRegex = Regex(
+        """(?:(?<![a-zA-Z0-9])([0-9]+)\s*(?:h|hr|hrs|hora|horas)\b(?:\s*([0-9]+)\s*(?:min|mins|minutos|minutes)\b)?)|""" +
+        """(?:(?:\b|[aA])([0-9]+)\s*(?:min|mins|minutos|minutes)\b)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Regex to strip our own floating HUD overlay card text so it never creates a feedback loop
+    private val hudSignatureRegex = Regex(
+        """\b(?:OFERTA DETECTADA|EN ESPERA|DESCONECTADO)\b[^\n]*|""" +
+        """\bEN LÍNEA\s*-\s*Buscando[^\n]*|""" +
+        """\bGanancia:\s*[+-]?\$?[0-9]+[^\n]*|""" +
+        """\bNeto:\s*\$?[0-9.]+[^\n]*|""" +
+        """\bRitmo:\s*\$?[0-9.]+[^\n]*|""" +
+        """\b[+-]?\$?[0-9.]+\s*\([0-9]+%\)[^\n]*|""" +
+        """(?:[${'$'}€£¥]|USD)?\s*[0-9]+(?:[.,][0-9]{1,2})?\s*tarifa\b[^\n]*|""" +
+        """\btarifa\s*[:·-]?\s*(?:[${'$'}€£¥]|USD)?\s*[0-9]+(?:[.,][0-9]{1,2})?[^\n]*|""" +
+        """\bRecorrido:[^\n]*|""" +
+        """\b(?:ACEPTAR|RECHAZAR|EVALUAR)\s*(?:🟢|🔴|🟡|⚪)?\s*\((?:EXCELENTE|BUENO|REGULAR|PÉRDIDA|INSEGURO)\)[^\n]*|""" +
+        """\b(?:OFERTA|VENTANA|ASISTENTE)\s*(?:OCR|ACC|PANTALLA|NOTIF)\b[^\n]*|""" +
+        """\bZONA\s+DE\s+RIESGO\b[^\n]*|""" +
+        """\bAsistente listo\b[^\n]*|""" +
+        """\bMonitoreando solicitudes\b[^\n]*""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Regex to ignore unit rates like "$0.22/km" or "$15/h" so they are never confused with total trip pay
+    private val unitRateRegex = Regex(
+        """(?:$currencyPrefixPattern\s*[0-9]+(?:[.,][0-9]+)?|[0-9]+(?:[.,][0-9]+)?\s*$currencyPrefixPattern)\s*\/\s*(?:km|kms|mi|mis|h|hr|hrs|hora|horas)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Regex for system status bar (clock times, VPN, battery % and charging indicators)
+    private val statusBarRegex = Regex(
+        """\b[0-9]{1,2}:[0-9]{2}(?:\s*(?:am|pm))?\b|""" +
+        """\b(?:VPN|LTE|5G|4G|3G|VoLTE|WiFi|HSPA\+?)\s*(?:$currencyPrefixPattern\s*)?[0-9]{1,3}\b|""" +
+        """\b(?:$currencyPrefixPattern\s*)?[0-9]{1,3}\s*%\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Regex for rating or stars including optional trip count (to avoid confusing with pay/distances)
+    // Matches: "★ 4.82 (69)", "★ 5.00 (3)", "4.92 ★", "rating 4.85", "* 4.93 (110)"
+    // Uses horizontal whitespace [ \t]* to prevent bridging across newlines and eating fares
+    private val ratingRegex = Regex(
+        """(?:[★⭐*]|rating)[ \t]*([0-9]+[.,][0-9]+)(?:[ \t]*\([0-9]+\))?|([0-9]+[.,][0-9]+)[ \t]*(?:[★⭐*]|estrellas?)(?:[ \t]*\([0-9]+\))?""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Regex for standalone parenthetical trip counts that may be orphaned by OCR from rating blocks
+    // Matches: "(69)", "(3)", "(142)" — only bare numbers in parentheses
+    private val ratingTripCountRegex = Regex(
+        """\(\s*[0-9]{1,4}\s*\)"""
+    )
+
+    // Regex for countdown timer seconds (to avoid confusing with numbers)
+    private val secondsRegex = Regex(
+        """\b[0-9]+\s*(?:s|seg|segs|segundos|seconds)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Regex for street addresses, Ecuadorian municipal nomenclature (Oe2-113, S37-110, S35 835)
+    // and misread dollar signs on street codes like "$37-110"
+    private val addressRegex = Regex(
+        """(?:(?:av|avenida|calle|pasaje|pje|autopista|jr|jirón|carrera|cra|diagonal|diag|transversal)\b[^\n,·]*)|""" +
+        """(?:[#$§]?[NSEoeOE]{1,2}\s*[0-9]+[a-zA-Z]?(?:\s*[-#]\s*[0-9]+)?\b)|""" +
+        """(?:\b[0-9]+-[0-9]+\b)|""" +
+        """(?:\b[${'$'}€£¥]\s*[0-9]+-[0-9]+\b)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Regex to extract unit rate numbers like "$0.39/km" or "0.29$/km" before stripping
+    private val unitRateExtractionRegex = Regex(
+        """(?:$currencyPrefixPattern\s*([0-9]+(?:[.,][0-9]+)?)|([0-9]+(?:[.,][0-9]+)?)\s*$currencyPrefixPattern)\s*\/\s*(?:km|kms|mi|mis)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Regex to identify additive surge/bonus lines like "+$0.34 por inicio de viaje" or "+$1.10"
+    private val surgeBonusRegex = Regex(
+        """\+\s*(?:$currencyPrefixPattern\s*)?[0-9]+(?:[.,][0-9]+)?(?:\s*(?:por\s+[^\n·]+|incentivo|tarifa\s+de\s+inicio|extra))?""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun parse(text: String): OfferData {
+        // Strip out our own floating HUD overlay text first so it never creates a self-detection loop
+        var cleanedText = text.replace(hudSignatureRegex, " ")
+
+        // Strip out driver daily earnings, balance, and stats so they never contaminate trip calculations
+        cleanedText = cleanedText.replace(topBarStatsRegex, " ")
+
+        // Strip out system status bar (clock, battery, VPN, etc.)
+        cleanedText = cleanedText.replace(statusBarRegex, " ")
+
+        // Normalize OCR artifacts right after currency symbols:
+        // 1. Digit '1' misrecognized as 'l', 'I', '|', or 'i': e.g. "$l.77" -> "$ 1.77", "$|.89" -> "$ 1.89"
+        cleanedText = cleanedText.replace(Regex("""(?<=[${'$'}€£¥]|USD)\s*[l|I!i](?=[.,][0-9])"""), " 1")
+
+        // 2. Missing leading digit before decimal after currency: e.g. "$.89" -> "$ 1.89"
+        cleanedText = cleanedText.replace(Regex("""([${'$'}€£¥]|USD)\s*[.,]([0-9]{2})\b"""), "$1 1.$2")
+
+        // 3. Digit '1' misrecognized as 'l' or 'I' after preposition 'A' in pickup duration:
+        // e.g. "Almin", "Al min", "A l min", "A I min" -> "A 1 min"
+        cleanedText = cleanedText.replace(Regex("""\b[aA]\s*[l|I!i]\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE), "A 1 ")
+        cleanedText = cleanedText.replace(Regex("""\b[aA]([0-9]+)\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE), "A $1 ")
+
+        // Extract estimated unit rate ($0.39/km) before stripping, useful for fallback pay recovery
+        val unitRateMatch = unitRateExtractionRegex.find(cleanedText)
+        val estimatedRatePerKm = unitRateMatch?.let { match ->
+            val raw = match.groupValues[1].ifEmpty { match.groupValues[2] }
+            parseAmount(raw)
+        }
+
+        // Text without unit rates, surge bonuses, rating blocks, and addresses for safe pay extraction
+        val paySearchText = cleanedText
+            .replace(unitRateRegex, " ")
+            .replace(surgeBonusRegex, " ")
+            .replace(ratingRegex, " ")
+            .replace(ratingTripCountRegex, " ")
+            .replace(addressRegex, " ")
+
+        // 1. Extract contextual pay first (e.g. "Tarifa estimada 15.50", "Gana 12.00", "Total 18.00")
+        val contextualPayValues = contextualPayRegex.findAll(paySearchText).mapNotNull { match ->
+            parseAmount(match.groupValues[1])
+        }.filter { it > 0.0 }.toList()
+
+        // 2. Extract explicit currency pay (e.g. "$ 14.50", "S/. 18.20")
+        val explicitPayValues = explicitPayRegex.findAll(paySearchText).mapNotNull { match ->
+            val rawNum = match.groupValues[1].ifEmpty { match.groupValues[2] }
+            parseAmount(rawNum)
+        }.filter { it > 0.0 }.toList()
+
+        var pay = if (contextualPayValues.isNotEmpty()) {
+            contextualPayValues.first()
+        } else if (explicitPayValues.isNotEmpty()) {
+            // The primary trip fare is always the first one displayed on the card (under vehicle category)
+            explicitPayValues.first()
+        } else {
+            0.0
+        }
+
+        // 3. Extract distances in text order
+        val allDistances = unifiedDistanceRegex.findAll(cleanedText).mapNotNull { match ->
+            val numStr = match.groupValues[1].replace(',', '.')
+            val num = numStr.toDoubleOrNull() ?: return@mapNotNull null
+            val unit = match.groupValues[2].lowercase()
+            when {
+                unit.startsWith("mi") -> num * 1.60934
+                unit in listOf("m", "mt", "mts", "metro", "metros") -> if (num >= 15.0) num / 1000.0 else num
+                else -> num
+            }
+        }.toList()
+
+        // Deduplicate consecutive identical distances (e.g. from repeated view renderings [5.2, 5.2] -> [5.2])
+        val distinctDistances = ArrayList<Double>()
+        for (d in allDistances) {
+            if (distinctDistances.isEmpty() || Math.abs(distinctDistances.last() - d) > 0.05) {
+                distinctDistances.add(d)
+            }
+        }
+
+        // 4. Extract durations in text order
+        val allDurations = unifiedDurationRegex.findAll(cleanedText).mapNotNull { match ->
+            if (match.groupValues[1].isNotEmpty()) {
+                val hours = match.groupValues[1].toIntOrNull() ?: return@mapNotNull null
+                val mins = match.groupValues[2].toIntOrNull() ?: 0
+                hours * 60 + mins
+            } else if (match.groupValues[3].isNotEmpty()) {
+                match.groupValues[3].toIntOrNull()
+            } else {
+                null
+            }
+        }.toList()
+
+        // Deduplicate consecutive identical durations (e.g. [14, 14] -> [14])
+        // BUT preserve two equal durations when there are distinct legs/distances (e.g. 7 min (1.9km) + 7 min (1.4km))
+        val distinctDurations = ArrayList<Int>()
+        if (allDurations.size == 2 && distinctDistances.size >= 2) {
+            distinctDurations.addAll(allDurations)
+        } else {
+            for (t in allDurations) {
+                if (distinctDurations.isEmpty() || Math.abs(distinctDurations.last() - t) > 0) {
+                    distinctDurations.add(t)
+                }
+            }
+        }
+
+        // Sanitize distances for OCR missing decimal point errors (e.g. 19.0 km in 7 min -> 1.9 km)
+        val sanitizedDistances = sanitizeDistances(distinctDistances, distinctDurations, pay, estimatedRatePerKm)
+
+        var pickupDistance = 0.0
+        var tripDistance = 0.0
+
+        if (sanitizedDistances.size >= 3) {
+            val d1 = sanitizedDistances[0]
+            val d2 = sanitizedDistances[1]
+            val d3 = sanitizedDistances[2]
+            if (Math.abs((d1 + d2) - d3) < 0.25) {
+                // d3 is the total distance (d1 is pickup, d2 is trip)
+                pickupDistance = d1
+                tripDistance = d2
+            } else {
+                pickupDistance = d1
+                tripDistance = sanitizedDistances.drop(1).sum()
+            }
+        } else if (sanitizedDistances.size == 2) {
+            pickupDistance = sanitizedDistances[0]
+            tripDistance = sanitizedDistances[1]
+        } else if (sanitizedDistances.isNotEmpty()) {
+            tripDistance = sanitizedDistances[0]
+        }
+
+        var pickupDuration = 0
+        var tripDuration = 0
+
+        if (distinctDurations.size >= 3) {
+            val t1 = distinctDurations[0]
+            val t2 = distinctDurations[1]
+            val t3 = distinctDurations[2]
+            if (Math.abs((t1 + t2) - t3) <= 2) {
+                // t3 is the total duration (t1 is pickup, t2 is trip)
+                pickupDuration = t1
+                tripDuration = t2
+            } else {
+                pickupDuration = t1
+                tripDuration = distinctDurations.drop(1).sum()
+            }
+        } else if (distinctDurations.size == 2) {
+            pickupDuration = distinctDurations[0]
+            tripDuration = distinctDurations[1]
+        } else if (distinctDurations.isNotEmpty()) {
+            tripDuration = distinctDurations[0]
+        }
+
+        var totalDist = if (sanitizedDistances.size >= 2) (pickupDistance + tripDistance) else (sanitizedDistances.firstOrNull() ?: 0.0)
+        var totalDur = if (distinctDurations.size >= 2) (pickupDuration + tripDuration) else (distinctDurations.firstOrNull() ?: 0)
+
+        // 5. Intelligent Partial Metric Inference (assuming ~25 km/h average city speed)
+        if (totalDist > 0.0 && totalDur == 0) {
+            totalDur = ((totalDist / 25.0) * 60.0).roundToInt().coerceAtLeast(3)
+        } else if (totalDur > 0 && totalDist <= 0.0) {
+            totalDist = ((totalDur / 60.0) * 25.0).coerceAtLeast(0.5)
+        }
+
+        // 6. Fallback Pay Extraction: If pay is still 0.0, look for plausible number candidates
+        if (pay <= 0.0 && (distinctDistances.isNotEmpty() || distinctDurations.isNotEmpty())) {
+            val candidateText = cleanedText
+                .replace(ratingRegex, " ")
+                .replace(ratingTripCountRegex, " ")
+                .replace(secondsRegex, " ")
+                .replace(addressRegex, " ")
+                .replace(unifiedDistanceRegex, " ")
+                .replace(unifiedDurationRegex, " ")
+
+            val numberRegex = Regex("""\b([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\b""")
+            val candidateMatches = numberRegex.findAll(candidateText).map { it.groupValues[1] }.toList()
+
+            val candidateNumbers = candidateMatches.mapNotNull { raw ->
+                val parsed = parseAmount(raw) ?: return@mapNotNull null
+                raw to parsed
+            }.filter { (raw, num) ->
+                num >= 0.50 &&
+                !distinctDistances.any { Math.abs(it - num) < 0.01 } &&
+                !distinctDurations.any { it.toDouble() == num } &&
+                // A bare integer without decimals (e.g. 110, 113, 252) cannot exceed $25 without explicit currency
+                (raw.contains('.') || raw.contains(',') || num <= 25.0)
+            }
+
+            val preferredCandidates = candidateNumbers.filter { (raw, _) ->
+                raw.contains('.') || raw.contains(',')
+            }.map { it.second }
+
+            pay = if (preferredCandidates.isNotEmpty()) {
+                preferredCandidates.first()
+            } else if (estimatedRatePerKm != null && totalDist > 0.0) {
+                // If OCR omitted the entire pay number, recover pay using the estimated unit rate ($0.39/km * 3.1km)
+                Math.round(totalDist * estimatedRatePerKm * 100.0) / 100.0
+            } else {
+                candidateNumbers.map { it.second }.filter { it <= 25.0 }.firstOrNull() ?: 0.0
+            }
+        }
+
+        // 7. Sanity Check against Estimated Unit Rate:
+        // Uber explicitly prints the estimated rate (e.g. $0.35/km) on the card.
+        // If parsed pay is wildly inflated (e.g. $77.0 or $89.0 when distance is 5km and expected fare is ~$1.75):
+        if (estimatedRatePerKm != null && estimatedRatePerKm > 0.0 && totalDist > 0.0) {
+            val expectedPay = totalDist * estimatedRatePerKm
+            if (pay > expectedPay * 3.5 || pay < expectedPay * 0.25) {
+                pay = Math.round(expectedPay * 100.0) / 100.0
+            }
+        }
+
+        // Must have a valid pay and at least one metric (or inferred metric)
+        if (pay <= 0.0 || (totalDist <= 0.0 && totalDur <= 0)) {
+            throw IllegalArgumentException("Could not parse offer values from input: '$text'")
+        }
+
+        return OfferData(
+            pay = pay,
+            pickupDistanceKm = pickupDistance,
+            pickupDurationMinutes = pickupDuration,
+            tripDistanceKm = tripDistance,
+            tripDurationMinutes = tripDuration,
+            distanceKm = totalDist,
+            estimatedDurationMinutes = totalDur,
+            rawText = text
+        )
+    }
+
+    internal fun parseAmount(raw: String): Double? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+
+        // If both '.' and ',' are present
+        if (trimmed.contains('.') && trimmed.contains(',')) {
+            val lastDot = trimmed.lastIndexOf('.')
+            val lastComma = trimmed.lastIndexOf(',')
+            return if (lastDot > lastComma) {
+                // US format: 1,250.50 -> remove commas
+                trimmed.replace(",", "").toDoubleOrNull()
+            } else {
+                // EU / LatAm format: 1.250,50 -> remove dots, replace comma with dot
+                trimmed.replace(".", "").replace(',', '.').toDoubleOrNull()
+            }
+        }
+
+        // Only ',' present
+        if (trimmed.contains(',')) {
+            val parts = trimmed.split(',')
+            return if (parts.size == 2 && parts[1].length == 3 && parts[0].length in 1..3) {
+                // Thousands comma: 4,500 -> 4500
+                trimmed.replace(",", "").toDoubleOrNull()
+            } else {
+                // Decimal comma: 14,50 -> 14.50
+                trimmed.replace(',', '.').toDoubleOrNull()
+            }
+        }
+
+        // Only '.' present
+        if (trimmed.contains('.')) {
+            val parts = trimmed.split('.')
+            return if (parts.size == 2 && parts[1].length == 3 && parts[0].length in 1..3) {
+                // Thousands dot (LatAm/EU): 4.500 -> 4500
+                trimmed.replace(".", "").toDoubleOrNull()
+            } else {
+                // Decimal dot: 18.50 -> 18.50
+                trimmed.toDoubleOrNull()
+            }
+        }
+
+        return trimmed.toDoubleOrNull()
+    }
+
+    private fun sanitizeDistances(
+        distances: List<Double>,
+        durations: List<Int>,
+        pay: Double,
+        estimatedRatePerKm: Double?
+    ): List<Double> {
+        if (distances.isEmpty()) return distances
+
+        return distances.mapIndexed { index, dist ->
+            var correctedDist = dist
+            // If dist is >= 10.0 and looks like OCR missed a decimal point (e.g. 19.0 for 1.9, 25.0 for 2.5)
+            if (dist >= 10.0) {
+                val pairedDuration = durations.getOrNull(index) ?: durations.firstOrNull()
+                // Check speed plausibility: if paired duration exists and is under 35 min
+                if (pairedDuration != null && pairedDuration in 1..35) {
+                    val speed = dist / (pairedDuration / 60.0)
+                    val candidate = dist / 10.0
+                    val correctedSpeed = candidate / (pairedDuration / 60.0)
+                    // If speed exceeds 80 km/h and corrected speed is normal city driving (6 to 65 km/h)
+                    if (speed > 80.0 && correctedSpeed in 6.0..65.0) {
+                        correctedDist = Math.round(candidate * 10.0) / 10.0
+                    }
+                }
+
+                // Check with estimatedRatePerKm from the card (e.g. $0.45/km)
+                if (correctedDist >= 10.0 && pay > 0.0 && estimatedRatePerKm != null && estimatedRatePerKm > 0.0) {
+                    val expectedDist = pay / estimatedRatePerKm
+                    val candidateTotal = (distances.sum() - dist) + (dist / 10.0)
+                    if (Math.abs(candidateTotal - expectedDist) < Math.abs(distances.sum() - expectedDist) / 2.0) {
+                        correctedDist = Math.round((dist / 10.0) * 10.0) / 10.0
+                    }
+                }
+            }
+            correctedDist
+        }
+    }
+}

@@ -1,0 +1,264 @@
+package com.uberprofit.calculator.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class SafetySecurityGuardTest {
+
+    private lateinit var guard: SafetySecurityGuard
+
+    @Before
+    fun setUp() {
+        guard = SafetySecurityGuard(
+            minPassengerRating = 4.80,
+            rejectCash = true,
+            rejectMultipleStops = true,
+            dangerZones = setOf("san roque", "comite del pueblo", "la bota", "la argelia", "pisuli", "roldos", "guamani", "solanda", "la marin", "el tejar")
+        )
+    }
+
+    @Test
+    fun evaluate_returnsSafe_whenNoFlagsTriggered() {
+        val safeText = "UberX $6.50 · 15 min (5.2 km) ★ 4.92 · Recogida en Cumbayá hacia La Carolina"
+        val result = guard.evaluate(safeText)
+
+        assertTrue(result.isSafe)
+        assertTrue(result.flags.isEmpty())
+        assertNull(result.warningMessage)
+        assertEquals(4.92, result.detectedRating ?: 0.0, 0.01)
+        assertFalse(result.isCash)
+        assertFalse(result.hasMultipleStops)
+    }
+
+    @Test
+    fun evaluate_detectsLowRating_belowThreshold() {
+        val lowRatingText = "UberX $5.00 · 12 min (4.0 km) ★ 4.65 · Mariscal Sucre"
+        val result = guard.evaluate(lowRatingText)
+
+        assertFalse(result.isSafe)
+        assertTrue(result.flags.contains(SafetyFlag.LOW_RATING))
+        assertEquals(4.65, result.detectedRating ?: 0.0, 0.01)
+        assertTrue(result.warningMessage?.contains("4.65★") == true)
+    }
+
+    @Test
+    fun evaluate_detectsCashPayment() {
+        val cashText = "UberX $8.00 · 20 min (7.0 km) ★ 4.88 · Cobro en efectivo al finalizar"
+        val result = guard.evaluate(cashText)
+
+        assertFalse(result.isSafe)
+        assertTrue(result.flags.contains(SafetyFlag.CASH_PAYMENT))
+        assertTrue(result.isCash)
+        assertTrue(result.warningMessage?.contains("EFECTIVO") == true)
+    }
+
+    @Test
+    fun evaluate_detectsMultipleStops() {
+        val multiStopText = "UberX $9.00 · 30 min (10.0 km) ★ 4.90 · 2 paradas incluidas"
+        val result = guard.evaluate(multiStopText)
+
+        assertFalse(result.isSafe)
+        assertTrue(result.flags.contains(SafetyFlag.MULTIPLE_STOPS))
+        assertTrue(result.hasMultipleStops)
+        assertTrue(result.warningMessage?.contains("PARADAS") == true)
+    }
+
+    @Test
+    fun evaluate_detectsDangerZoneInQuito() {
+        val dangerText = "UberX $7.00 · 18 min (6.0 km) ★ 4.85 · Destino: San Roque, Centro Histórico"
+        val result = guard.evaluate(dangerText)
+
+        assertFalse(result.isSafe)
+        assertTrue(result.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals("san roque", result.matchedDangerZone?.lowercase())
+        assertTrue(result.warningMessage?.contains("ZONA") == true)
+    }
+
+    @Test
+    fun evaluate_supportsDynamicZoneAddition() {
+        val customGuard = guard.withAdditionalZones(listOf("chillogallo", "guapulo"))
+        val text = "UberX $4.50 · 10 min (3.0 km) ★ 4.95 · Destino: Chillogallo sur"
+        val result = customGuard.evaluate(text)
+
+        assertFalse(result.isSafe)
+        assertTrue(result.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals("chillogallo", result.matchedDangerZone?.lowercase())
+    }
+
+    @Test
+    fun parseZones_splitsCommaAndNewlinesAndSemicolons() {
+        val rawInput = "San Roque, Comité del Pueblo\nLa Bota; Pisulí , Carapungo"
+        val parsed = SafetySecurityGuard.parseZones(rawInput)
+
+        assertTrue(parsed.contains("san roque"))
+        assertTrue(parsed.contains("comité del pueblo"))
+        assertTrue(parsed.contains("la bota"))
+        assertTrue(parsed.contains("pisulí"))
+        assertTrue(parsed.contains("carapungo"))
+        assertEquals(5, parsed.size)
+    }
+
+    @Test
+    fun parseZones_returnsDefaultsOnNullOrBlank() {
+        val defaultZones = SafetySecurityGuard.parseZones(null)
+        assertEquals(SafetySecurityGuard.DEFAULT_QUITO_DANGER_ZONES, defaultZones)
+
+        val emptyZones = SafetySecurityGuard.parseZones("   ")
+        assertEquals(SafetySecurityGuard.DEFAULT_QUITO_DANGER_ZONES, emptyZones)
+    }
+
+    @Test
+    fun evaluate_matchesAccentedAndUnaccentedDangerZones() {
+        val customGuard = SafetySecurityGuard(
+            dangerZones = setOf("comité del pueblo", "la tola")
+        )
+        // Offer text has NO accents: "Comite del Pueblo"
+        val text = "UberX $5.00 · 15 min (5.0 km) ★ 4.90 · Comite del Pueblo"
+        val result = customGuard.evaluate(text)
+
+        assertFalse(result.isSafe)
+        assertTrue(result.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals("comité del pueblo", result.matchedDangerZone)
+    }
+
+    @Test
+    fun evaluate_combinesMultipleSafetyWarnings() {
+        val riskyOffer = "UberX $6.00 · 20 min (6.0 km) ★ 4.60 · Cobro en efectivo · Destino: Solanda"
+        val result = guard.evaluate(riskyOffer)
+
+        assertFalse(result.isSafe)
+        assertEquals(3, result.flags.size)
+        assertTrue(result.flags.contains(SafetyFlag.LOW_RATING))
+        assertTrue(result.flags.contains(SafetyFlag.CASH_PAYMENT))
+        assertTrue(result.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertTrue(result.warningMessage?.contains("4.60★") == true)
+        assertTrue(result.warningMessage?.contains("EFECTIVO") == true)
+        assertTrue(result.warningMessage?.contains("SOLANDA") == true)
+    }
+
+    @Test
+    fun evaluate_detectsSanMartinDangerZoneFromUserScreenshot() {
+        val defaultGuard = SafetySecurityGuard()
+        val text = """
+            $1.76 \
+            $0.35/km (estimado)
+            @ Evaluación de seguridad o Tarjeta
+            Xx 5.00 (3)
+            A 9 min (1.8 km)
+            La Concordia, Quitumbe
+            Viaje: 13 min (3.4 km)
+            S35 835, San Martin, Quitumbe
+        """.trimIndent()
+        val result = defaultGuard.evaluate(text)
+
+        assertFalse("Debe marcar la oferta como insegura por zona de riesgo", result.isSafe)
+        assertTrue(result.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals("san martin", result.matchedDangerZone)
+        assertTrue(result.warningMessage?.contains("SAN MARTIN") == true)
+    }
+
+    @Test
+    fun evaluate_detectsGoodDestinationZone() {
+        val defaultGuard = SafetySecurityGuard()
+        val text = "UberX $4.50 · 12 min (3.2 km) ★ 4.95 · Recogida en Mariscal Sucre hacia Parque La Carolina"
+        val result = defaultGuard.evaluate(text)
+
+        assertTrue(result.isSafe)
+        assertTrue(result.isGoodDestination)
+        assertEquals("la carolina", result.matchedGoodZone)
+    }
+
+    @Test
+    fun evaluate_detectsMountainTerrainZone() {
+        val defaultGuard = SafetySecurityGuard()
+        val text = "UberX $5.20 · 16 min (4.0 km) ★ 4.91 · Destino en San Juan Alto"
+        val result = defaultGuard.evaluate(text)
+
+        assertTrue(result.isSafe)
+        assertTrue(result.isMountainTerrain)
+        assertEquals("san juan", result.matchedMountainZone)
+    }
+
+    @Test
+    fun parseGoodAndMountainZones_splitsCommaAndNewlines() {
+        val parsedGood = SafetySecurityGuard.parseGoodZones("La Carolina, Cumbayá\nIñaquito")
+        assertTrue(parsedGood.contains("la carolina"))
+        assertTrue(parsedGood.contains("cumbayá"))
+        assertTrue(parsedGood.contains("iñaquito"))
+
+        val parsedMountain = SafetySecurityGuard.parseMountainZones("San Juan, El Panecillo; Guápulo")
+        assertTrue(parsedMountain.contains("san juan"))
+        assertTrue(parsedMountain.contains("el panecillo"))
+        assertTrue(parsedMountain.contains("guápulo"))
+    }
+
+    @Test
+    fun evaluate_detectsLowPassengerTripsCount_belowThreshold() {
+        val guard25 = SafetySecurityGuard(minPassengerTrips = 25)
+        // User with perfect 5.00★ but only 3 trips (burner account)
+        val text = "UberX $4.50 · 10 min (3.0 km) 5.00 (3) · Destino La Carolina"
+        val result = guard25.evaluate(text)
+
+        assertFalse("Debe marcarse como inseguro por historial insuficiente de viajes", result.isSafe)
+        assertTrue(result.flags.contains(SafetyFlag.LOW_TRIPS_COUNT))
+        assertEquals(3, result.detectedTripsCount)
+        assertEquals(5.00, result.detectedRating ?: 0.0, 0.01)
+        assertTrue(result.warningMessage?.contains("POCOS VIAJES") == true)
+    }
+
+    @Test
+    fun evaluate_acceptsPassengerTripsCount_aboveThreshold() {
+        val guard25 = SafetySecurityGuard(minPassengerTrips = 25)
+        val text = "UberX $4.50 · 10 min (3.0 km) ★ 4.95 (120) · Destino La Carolina"
+        val result = guard25.evaluate(text)
+
+        assertTrue("Debe ser seguro con 120 viajes y nota 4.95", result.isSafe)
+        assertEquals(120, result.detectedTripsCount)
+        assertEquals(4.95, result.detectedRating ?: 0.0, 0.01)
+        assertFalse(result.flags.contains(SafetyFlag.LOW_TRIPS_COUNT))
+    }
+
+    @Test
+    fun evaluate_detectsPlusFormatInTripsCount() {
+        val guard25 = SafetySecurityGuard(minPassengerTrips = 25)
+        val text = "UberX $5.00 · 12 min (4.0 km) 4.92 (50+) · Destino Cumbayá"
+        val result = guard25.evaluate(text)
+
+        assertTrue(result.isSafe)
+        assertEquals(50, result.detectedTripsCount)
+        assertFalse(result.flags.contains(SafetyFlag.LOW_TRIPS_COUNT))
+    }
+
+    @Test
+    fun testEvaluateDetectsLaEcuatorianaAcrossNewlineFromUserReport() {
+        val guard = SafetySecurityGuard()
+        val text = """
+            nt
+            HI
+            ${'$'}1.56
+            ${'$'}0.36/km (estimado)
+            ldentidad digital verificada o Tarjeta
+            * 4.93 (524)
+            +${'$'}0.34 por inicio de viaje
+            A5 min (1.5 km)
+            Av. Guayanay Nan, La Concordia,
+            Quitumbe
+            Viaje: 8 min (2.9 km)
+            X
+            Ü Joaquin Játiva S43-214 y, Florida, La
+            Ecuatoriana
+            Aceptar
+        """.trimIndent()
+        val result = guard.evaluate(text)
+
+        assertFalse("Debe marcarse como inseguro por destino en zona de riesgo La Ecuatoriana", result.isSafe)
+        assertTrue(result.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals("la ecuatoriana", result.matchedDangerZone)
+        assertTrue(result.warningMessage?.contains("ECUATORIANA") == true)
+    }
+}

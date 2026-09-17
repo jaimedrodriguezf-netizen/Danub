@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Descargar UberDan</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+        body {
+            background-color: #0f172a;
+            color: #f8fafc;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .card {
+            background: #1e293b;
+            border-radius: 20px;
+            padding: 32px 24px;
+            max-width: 440px;
+            width: 100%;
+            text-align: center;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
+            border: 1px solid #334155;
+        }
+        .icon {
+            font-size: 48px;
+            margin-bottom: 12px;
+        }
+        h1 {
+            font-size: 24px;
+            font-weight: 700;
+            color: #ffffff;
+            margin-bottom: 8px;
+        }
+        .badge {
+            display: inline-block;
+            background: #059669;
+            color: #ecfdf5;
+            font-size: 12px;
+            font-weight: 600;
+            padding: 4px 10px;
+            border-radius: 9999px;
+            margin-bottom: 16px;
+        }
+        p {
+            color: #94a3b8;
+            font-size: 14px;
+            line-height: 1.5;
+            margin-bottom: 24px;
+        }
+        .btn-download {
+            display: block;
+            background: linear-gradient(135deg, #2563eb, #1d4ed8);
+            color: #ffffff;
+            text-decoration: none;
+            font-weight: 700;
+            font-size: 17px;
+            padding: 16px 24px;
+            border-radius: 12px;
+            box-shadow: 0 10px 15px -3px rgba(37, 99, 235, 0.4);
+            transition: transform 0.1s ease, background 0.2s ease;
+        }
+        .btn-download:hover {
+            background: linear-gradient(135deg, #1d4ed8, #1e40af);
+            transform: translateY(-2px);
+        }
+        .btn-download:active {
+            transform: translateY(1px);
+        }
+        .steps {
+            margin-top: 28px;
+            text-align: left;
+            background: #0f172a;
+            border-radius: 12px;
+            padding: 16px;
+            font-size: 13px;
+            color: #cbd5e1;
+            border: 1px solid #334155;
+        }
+        .steps h3 {
+            font-size: 13px;
+            color: #38bdf8;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 10px;
+        }
+        .steps ol {
+            padding-left: 18px;
+        }
+        .steps li {
+            margin-bottom: 8px;
+            line-height: 1.4;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <div class="icon">🚗 📊</div>
+        <h1>UberDan</h1>
+        <div class="badge">v1.0.85 • APK Debug (Build 86)</div>
+        <p>Calcula la rentabilidad real de cada viaje en tiempo real sobre la app de Uber Driver.</p>
+        
+        <a href="uber-profit-analyzer.apk" download class="btn-download">
+            ⬇️ Descargar APK (UberDan)
+        </a>
+
+        <!-- Formulario para subir capturas de Uber para calibración -->
+        <div style="margin-top: 24px; padding: 18px; background: #0f172a; border-radius: 12px; border: 1.5px dashed #38bdf8; text-align: left;">
+            <h3 style="color: #38bdf8; font-size: 14px; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.05em;">📸 Subir captura de Uber para calibrar OCR</h3>
+            <p style="font-size: 12.5px; color: #94a3b8; margin-bottom: 14px; line-height: 1.4;">Seleccioná una foto o captura de pantalla de la oferta de Uber Driver:</p>
+            <form action="/upload" method="POST" enctype="multipart/form-data">
+                <input type="file" name="screenshot" accept="image/*" required style="display: block; width: 100%; margin-bottom: 12px; color: #cbd5e1; font-size: 13px;">
+                <button type="submit" style="width: 100%; background: #10b981; color: #ffffff; border: none; padding: 12px; border-radius: 8px; font-weight: bold; font-size: 14px; cursor: pointer;">
+                    📤 Subir Captura Ahora
+                </button>
+            </form>
+        </div>
+
+        <div class="steps">
+            <h3>Pasos para probar en tu teléfono:</h3>
+            <ol>
+                <li>Descargá el archivo e instalalo (permitir instalar apps desconocidas en tu navegador).</li>
+                <li>Abrí la app y tocá <b>1. Ventana Flotante</b> para autorizar el overlay.</li>
+                <li>Tocá <b>2. Activar Servicio Accesibilidad</b>: encendé <i>UberDan Monitor Service</i> (para leer la pantalla en primer plano).</li>
+                <li>Tocá <b>3. Activar Lectura de Notificaciones</b>: encendé <i>UberDan Notification Listener</i> (para detectar cambios de estado de Uber).</li>
+                <li>Tocá <b>4. Activar Lector OCR (Inmune a Uber)</b>: autorizá la captura de pantalla para escanear con visión artificial (ML Kit) cada oferta real que aparezca en pantalla.</li>
+                <li>¡Listo! Al recibir ofertas en Uber Driver verás el cálculo automático instantáneo.</li>
+            </ol>
+        </div>
+    </div>
+</body>
+</html>

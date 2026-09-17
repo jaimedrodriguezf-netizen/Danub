@@ -1,0 +1,750 @@
+package com.uberprofit.calculator.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OfferTextParserTest {
+
+    private val parser = OfferTextParser()
+
+    @Test
+    fun testParseValidStandardOffer() {
+        val input = "$18.50 - 25 min (8.2 km)"
+        val result = parser.parse(input)
+        assertEquals(18.50, result.pay, 0.001)
+        assertEquals(25, result.totalDurationMinutes)
+        assertEquals(8.2, result.totalDistanceKm, 0.001)
+    }
+
+    @Test
+    fun testParseAlternativeFormattingWithMiles() {
+        val input = "25.00$ | 40 mins | 10.0 miles"
+        val result = parser.parse(input)
+        assertEquals(25.00, result.pay, 0.001)
+        assertEquals(40, result.totalDurationMinutes)
+        assertEquals(16.09, result.totalDistanceKm, 0.05)
+    }
+
+    @Test
+    fun testParseCommaDecimalNotation() {
+        val input = "14,50 $ - 8,2 km - 15 min"
+        val result = parser.parse(input)
+        assertEquals(14.50, result.pay, 0.001)
+        assertEquals(15, result.totalDurationMinutes)
+        assertEquals(8.2, result.totalDistanceKm, 0.001)
+    }
+
+    @Test
+    fun testParseSplitPickupAndDropoff() {
+        val input = "Recogida: 2.5 km (6 min) · Destino: 7.5 km (18 min) · $16.00"
+        val result = parser.parse(input)
+        assertEquals(16.00, result.pay, 0.001)
+        assertEquals(2.5, result.pickupDistanceKm, 0.001)
+        assertEquals(6, result.pickupDurationMinutes)
+        assertEquals(7.5, result.tripDistanceKm, 0.001)
+        assertEquals(18, result.tripDurationMinutes)
+        assertEquals(10.0, result.totalDistanceKm, 0.001)
+        assertEquals(24, result.totalDurationMinutes)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun testParseInvalidTextThrowsException() {
+        parser.parse("Uber Driver Online Searching...")
+    }
+
+    @Test
+    fun testParseRealWorldScreenshotFromUser() {
+        val input = """
+            3:15 VPN 26
+            Parroquia Nono
+            28B
+            UberX Exclusivo
+            ${'$'}6.99
+            ${'$'}0.22/km (estimado)
+            Evaluación de seguridad o Tarjeta
+            ★ 5.00 (6)
+            A 6 min (1.8 km)
+            La Concordia, Quitumbe
+            Viaje: 1 h 4 min (29.5 km)
+            La Planada, El Condado
+            Viaje largo (45+ min)
+            Aceptar
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals(6.99, result.pay, 0.001)
+        assertEquals(31.3, result.totalDistanceKm, 0.01)
+        assertEquals(70, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseShouldIgnoreOwnFloatingHudOverlayText() {
+        val input = """
+            3:15 VPN 26
+            OFERTA DETECTADA OCR
+            ACEPTAR (BUENO)
+            Ganancia: +${'$'}20.94 (81%)
+            Neto: ${'$'}0.67/km · Ritmo: ${'$'}17.95/hr
+            Tarifa: ${'$'}26.00 · Recorrido: 31.3 km (70 min)
+            UberX Exclusivo
+            ${'$'}6.99
+            ${'$'}0.22/km (estimado)
+            Evaluación de seguridad o Tarjeta
+            ★ 5.00 (6)
+            A 6 min (1.8 km)
+            La Concordia, Quitumbe
+            Viaje: 1 h 4 min (29.5 km)
+            La Planada, El Condado
+            Viaje largo (45+ min)
+            Aceptar
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals("Debe ignorar el texto de la tarjeta flotante previa y tomar la oferta real de Uber", 6.99, result.pay, 0.001)
+    }
+
+    @Test
+    fun testParseRealWorldQuitoScreenshotSanMartin() {
+        val input = """
+            $1.76 \
+            $0.35/km (estimado)
+            @ Evaluación de seguridad o Tarjeta
+            Xx 5.00 (3)
+            A 9 min (1.8 km)
+            La Concordia, Quitumbe
+            Viaje: 13 min (3.4 km)
+            S35 835, San Martin, Quitumbe
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals(1.76, result.pay, 0.001)
+        assertEquals(1.8, result.pickupDistanceKm, 0.01)
+        assertEquals(9, result.pickupDurationMinutes)
+        assertEquals(3.4, result.tripDistanceKm, 0.01)
+        assertEquals(13, result.tripDurationMinutes)
+        assertEquals(5.2, result.totalDistanceKm, 0.01)
+        assertEquals(22, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseRealWorldQuitoScreenshotRatingTripCountNotConfusedWithPay() {
+        val input = """
+            UberX
+            $2.08
+            $0.27/km (estimado)
+            Identidad digital verificada o Tarjeta
+            ★ 4.82 (69)
+            A 12 min (3.5 km)
+            Av. Morán Valverde, Moran Valverde, Qutumbe
+            Viaje: 13 min (4.3 km)
+            Oe3B &, La Concordia, La Arcadia
+            Me interesa
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals("Pay must be 2.08, not 69 from rating trip count", 2.08, result.pay, 0.001)
+        assertEquals(3.5, result.pickupDistanceKm, 0.01)
+        assertEquals(12, result.pickupDurationMinutes)
+        assertEquals(4.3, result.tripDistanceKm, 0.01)
+        assertEquals(13, result.tripDurationMinutes)
+        assertEquals(7.8, result.totalDistanceKm, 0.01)
+        assertEquals(25, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseRealWorld1000218618() {
+        val input = """
+            into; a
+            6: 10 O - ae 110 A ll IS Ps : 95 ) o
+            NDA
+            alud San ()
+            illogallo
+            $2.49
+            $0.29/km (estimado)
+            Y Identidad digital verificada o Tarjeta
+            *& 4.90 (252)
+            A14 min (4.1 km)
+            Av. Tnte. Hugo Ortiz, Turubamba
+            Bajo, Solanda
+            Viaje: 17 min (4.5 km)
+            Av. Mariscal Sucre $37-110,
+            Ciudadela Ibarra, La Ecuatoriana
+            Me interesa
+        """.trimIndent()
+        val result = parser.parse(input)
+        org.junit.Assert.assertEquals("Pay must be 2.49, not 110 or 37 from address", 2.49, result.pay, 0.001)
+    }
+
+    @Test
+    fun testParseRealWorld1000218619() {
+        val input = """
+            UberX
+            $1.22
+            $0.39/km (estimado)
+            Identidad digital verificada o Tarjeta
+            ★ 4.93 (288)
+            A 7 min (1.8 km)
+            La Concordia, Quitumbe
+            Viaje: 6 min (1.3 km)
+            Av. Guayanay Ñan Oe2-113, La Concordia, Quitumbe
+            Me interesa
+        """.trimIndent()
+        val result = parser.parse(input)
+        org.junit.Assert.assertEquals("Pay must be 1.22, not 113 from house address Oe2-113", 1.22, result.pay, 0.001)
+    }
+
+    @Test
+    fun testParseRealWorld1000218619MissingDirectPayUsesEstimatedRate() {
+        // When OCR misses the huge bold $1.22, it MUST NOT pick 113 from Oe2-113!
+        // It should either compute from rate $0.39/km * 3.1km or reject absurd house numbers.
+        val input = """
+            UberX
+            $0.39/km (estimado)
+            Identidad digital verificada o Tarjeta
+            ★ 4.93 (288)
+            A 7 min (1.8 km)
+            La Concordia, Quitumbe
+            Viaje: 6 min (1.3 km)
+            Av. Guayanay Ñan Oe2-113, La Concordia, Quitumbe
+            Me interesa
+        """.trimIndent()
+        val result = parser.parse(input)
+        org.junit.Assert.assertTrue("Pay cannot be 113 from address!", result.pay < 10.0)
+    }
+
+    @Test
+    fun testParseRealWorld1000218621() {
+        val input = """
+            LOS CHILLOS GUAJALO
+            $91.00 tarifa - 10.7 km (31
+            6:46 VPN 89
+            CHILLOGALLO
+            Centro de Salud
+            Google
+            Exclusivo x
+            $2.41
+            $0.23/km (estimado)
+            Identidad digital verificada o Tarjeta
+            *& 4.91 (217)
+            A 8 min (1.8 km)
+            La Concordia, Quitumbe
+            Viaje: 23 min (8.9 km)
+            E 10B, Divino Niño, Turubamba
+            Aceptar
+        """.trimIndent()
+        val result = parser.parse(input)
+        org.junit.Assert.assertEquals("Pay must be 2.41, not 91 from previous HUD or battery/rating", 2.41, result.pay, 0.001)
+        org.junit.Assert.assertEquals(10.7, result.totalDistanceKm, 0.01)
+        org.junit.Assert.assertEquals(31, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseOcrDegradedRatingTripCountNeverBecomesPayEvenWithoutStar() {
+        // Simulates ML Kit OCR output where the star symbol is dropped and (69) is orphaned
+        val input = """
+            UberX
+            $2.08
+            $0.27/km (estimado)
+            Identidad digital verificada o Tarjeta
+            4.82 (69)
+            A 12 min (3.5 km)
+            Av. Morán Valverde, Moran Valverde, Qutumbe
+            Viaje: 13 min (4.3 km)
+            Oe3B &, La Concordia, La Arcadia
+            Me interesa
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals("Pay must be 2.08, not 69 from orphaned trip count", 2.08, result.pay, 0.001)
+    }
+
+    @Test
+    fun testParseSecondRealWorldScreenshotFromUser() {
+        val input = """
+            3:25 VPN 35
+            OFERTA DETECTADA OCR
+            ACEPTAR (EXCELENTE)
+            Ganancia: +${'$'}29.21 (83%)
+            Neto: ${'$'}0.82/km · Ritmo: ${'$'}31.30/hr
+            Tarifa: ${'$'}35.00 · Recorrido: 35.8 km (56 min)
+            UberX Exclusivo
+            ${'$'}7.49
+            ${'$'}0.21/km (estimado)
+            Identidad digital verificada o Tarjeta
+            ★ 4.76 (50)
+            A 6 min (1.2 km)
+            Av. Cóndor Ñan, La Concordia, Quitumbe
+            Viaje: 50 min (34.6 km)
+            De las Gardenias 5, Tumbaco
+            Viaje largo (45+ min)
+            Aceptar
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals("Debe ignorar la tarjeta flotante previa de $35.00 y tomar $7.49", 7.49, result.pay, 0.001)
+        assertEquals(35.8, result.totalDistanceKm, 0.01)
+        assertEquals(56, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseThirdRealWorldScreenshotWithIncentiveBonus() {
+        val input = """
+            3:38 VPN 49
+            Uber Priority
+            ${'$'}1.56
+            ${'$'}0.54/km (estimado)
+            Identidad digital verificada o Tarjeta
+            ★ 5.00 (17)
+            +${'$'}0.34 por inicio de viaje
+            A 3 min (0.7 km)
+            La Concordia, Quitumbe
+            Viaje: 9 min (2.3 km)
+            José Rodríguez &, La Merced, La Ecuatoriana
+            Me interesa
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals("Debe seleccionar la tarifa principal $1.56 y no el desglose de inicio de viaje $0.34", 1.56, result.pay, 0.001)
+        assertEquals(3.0, result.totalDistanceKm, 0.01)
+        assertEquals(12, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseSelectsPrimaryFareWhenOcrOmitsDollarSignAndIncentiveBonusPresent() {
+        val input = """
+            Uber Priority
+            1.56
+            ${'$'}0.54/km (estimado)
+            Identidad digital verificada o Tarjeta
+            ★ 5.00 (17)
+            +${'$'}0.34 por inicio de viaje
+            A 3 min (0.7 km)
+            La Concordia, Quitumbe
+            Viaje: 9 min (2.3 km)
+            José Rodríguez &, La Merced, La Ecuatoriana
+            Me interesa
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals("Debe seleccionar la tarifa principal 1.56 aunque no tenga '$' y haya un incentivo menor de $0.34", 1.56, result.pay, 0.001)
+        assertEquals(3.0, result.totalDistanceKm, 0.01)
+        assertEquals(12, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseShouldIgnoreTopStatusBarBatteryChargingSign() {
+        val input = """
+            3:25 VPN ${'$'}35
+            UberX Exclusivo
+            ${'$'}7.49
+            ${'$'}0.21/km (estimado)
+            Identidad digital verificada o Tarjeta
+            ★ 4.76 (50)
+            A 6 min (1.2 km)
+            Av. Cóndor Ñan, La Concordia, Quitumbe
+            Viaje: 50 min (34.6 km)
+            De las Gardenias 5, Tumbaco
+            Viaje largo (45+ min)
+            Aceptar
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals(7.49, result.pay, 0.001)
+    }
+
+    @Test
+    fun testParseIgnoresRatingsAndOtherNumbersBeforePay() {
+        val input = "4.98 ★ Juan · Recogida: 1.2 km (4 min) · Destino: 5.0 km (12 min) · $11.75"
+        val result = parser.parse(input)
+        assertEquals(11.75, result.pay, 0.001)
+        assertEquals(6.2, result.totalDistanceKm, 0.001)
+        assertEquals(16, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseSelectsLargestMonetaryAmountWhenBreakdownPresent() {
+        val input = "Tarifa total $15.50 (incluye incentivo de $2.00) - 10 km - 20 min"
+        val result = parser.parse(input)
+        assertEquals(15.50, result.pay, 0.001)
+        assertEquals(10.0, result.totalDistanceKm, 0.001)
+        assertEquals(20, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseNotificationTypicalFormat() {
+        val input = "Uber Driver · Nueva solicitud · $8.50 · 4.2 km (11 min)"
+        val result = parser.parse(input)
+        assertEquals(8.50, result.pay, 0.001)
+        assertEquals(4.2, result.totalDistanceKm, 0.001)
+        assertEquals(11, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseLatAmThousandsDotCurrency() {
+        val input = "Uber Driver · $ 4.500 · 3.5 km (10 min)"
+        val result = parser.parse(input)
+        assertEquals(4500.0, result.pay, 0.001)
+        assertEquals(3.5, result.totalDistanceKm, 0.001)
+        assertEquals(10, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseLatAmCurrencyWithDecimals() {
+        val input = "AR$ 12.500,50 · 15.0 km · 25 min"
+        val result = parser.parse(input)
+        assertEquals(12500.50, result.pay, 0.001)
+        assertEquals(15.0, result.totalDistanceKm, 0.001)
+        assertEquals(25, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseCOPCurrency() {
+        val input = "COP 25.000 · 5.2 km · 18 min"
+        val result = parser.parse(input)
+        assertEquals(25000.0, result.pay, 0.001)
+        assertEquals(5.2, result.totalDistanceKm, 0.001)
+        assertEquals(18, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParsePeruCurrencyWithDot() {
+        val input = "S/. 14.50 - 5.2 km - 12 min"
+        val result = parser.parse(input)
+        assertEquals(14.50, result.pay, 0.001)
+        assertEquals(5.2, result.totalDistanceKm, 0.001)
+        assertEquals(12, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParsePeruCurrencyWithoutDot() {
+        val input = "S/ 18.20 - 7.0 km - 15 min"
+        val result = parser.parse(input)
+        assertEquals(18.20, result.pay, 0.001)
+        assertEquals(7.0, result.totalDistanceKm, 0.001)
+        assertEquals(15, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParsePeruCurrencyDirectNoSpace() {
+        val input = "S/.16.00 4.0 km (10 min)"
+        val result = parser.parse(input)
+        assertEquals(16.00, result.pay, 0.001)
+        assertEquals(4.0, result.totalDistanceKm, 0.001)
+        assertEquals(10, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseFloatingWidgetNoCurrencySymbol() {
+        val input = "UberX 15.50 5.2 km 14 min Aceptar"
+        val result = parser.parse(input)
+        assertEquals(15.50, result.pay, 0.001)
+        assertEquals(5.2, result.totalDistanceKm, 0.001)
+        assertEquals(14, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseContextualKeywordsTarifa() {
+        val input = "Tarifa estimada 22.50 · 8.5 km · 20 min"
+        val result = parser.parse(input)
+        assertEquals(22.50, result.pay, 0.001)
+        assertEquals(8.5, result.totalDistanceKm, 0.001)
+        assertEquals(20, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseContextualKeywordsGana() {
+        val input = "Gana 17.80 en este viaje · 6.2 km · 16 min"
+        val result = parser.parse(input)
+        assertEquals(17.80, result.pay, 0.001)
+        assertEquals(6.2, result.totalDistanceKm, 0.001)
+        assertEquals(16, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseMetersPickup() {
+        val input = "Recogida a 500 m (2 min) · Destino: 6.0 km (14 min) · $ 12.00"
+        val result = parser.parse(input)
+        assertEquals(12.00, result.pay, 0.001)
+        assertEquals(6.5, result.totalDistanceKm, 0.001)
+        assertEquals(16, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseHoursAndMinutes() {
+        val input = "1 h 15 min · 45.0 km · $ 55.00"
+        val result = parser.parse(input)
+        assertEquals(55.00, result.pay, 0.001)
+        assertEquals(45.0, result.totalDistanceKm, 0.001)
+        assertEquals(75, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParsePartialOfferInfersMinutes() {
+        val input = "$ 20.00 · 10.0 km"
+        val result = parser.parse(input)
+        assertEquals(20.00, result.pay, 0.001)
+        assertEquals(10.0, result.totalDistanceKm, 0.001)
+        assertTrue(result.totalDurationMinutes > 0)
+    }
+
+    @Test
+    fun testParsePartialOfferInfersDistance() {
+        val input = "$ 15.00 · 12 min"
+        val result = parser.parse(input)
+        assertEquals(15.00, result.pay, 0.001)
+        assertEquals(12, result.totalDurationMinutes)
+        assertTrue(result.totalDistanceKm > 0.0)
+    }
+
+    @Test
+    fun testParseFloatingWidgetWithAddressAndCountdown() {
+        val input = "UberX 14.50 Calle 50 # 12-30 15 s 4.5 km 11 min Aceptar"
+        val result = parser.parse(input)
+        assertEquals(14.50, result.pay, 0.001)
+        assertEquals(4.5, result.totalDistanceKm, 0.001)
+        assertEquals(11, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseScreenTextWithDriverDailyBalance() {
+        val input = "Hoy: $ 95.00 · 4 viajes · En línea · UberX $ 14.50 · Recogida: 1.5 km (4 min) · Destino: 6.0 km (18 min) · Aceptar"
+        val result = parser.parse(input)
+        assertEquals(14.50, result.pay, 0.001)
+        assertEquals(7.5, result.totalDistanceKm, 0.001)
+        assertEquals(22, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseScreenTextWithDuplicatedDistancesAndDurations() {
+        val input = "UberX $ 12.00 · 5.2 km (14 min) · 5.2 km (14 min) · Aceptar"
+        val result = parser.parse(input)
+        assertEquals(12.00, result.pay, 0.001)
+        assertEquals(5.2, result.totalDistanceKm, 0.001)
+        assertEquals(14, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseScreenTextWithPickupTripAndTotalListed() {
+        val input = "UberX $ 16.00 · 1.5 km (5 min) · 6.0 km (18 min) · 7.5 km en total (23 min) · Aceptar"
+        val result = parser.parse(input)
+        assertEquals(16.00, result.pay, 0.001)
+        assertEquals(7.5, result.totalDistanceKm, 0.001)
+        assertEquals(23, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseRealWorldScreenshot1000218624WithEqualDurations() {
+        val input = """
+            UberX Exclusivo
+            ${'$'}1.52
+            ${'$'}0.45/km (estimado)
+            Identidad digital verificada o Tarjeta
+            ★ 4.87 (359) +${'$'}0.30 incluido
+            A 7 min (1.9 km)
+            La Concordia, Quitumbe
+            Viaje: 7 min (1.4 km)
+            1 1616, Ciudadela Ibarra, La Ecuatoriana
+            Aceptar
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals(1.52, result.pay, 0.001)
+        assertEquals(3.3, result.totalDistanceKm, 0.01)
+        assertEquals(14, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseRealWorldScreenshot1000218624WithOcrMissingDecimalInDistance() {
+        val input = """
+            UberX Exclusivo
+            ${'$'}1.52
+            ${'$'}0.45/km (estimado)
+            Identidad digital verificada o Tarjeta
+            ★ 4.87 (359) +${'$'}0.30 incluido
+            A 7 min (19 km)
+            La Concordia, Quitumbe
+            Viaje: 7 min (1.4 km)
+            1 1616, Ciudadela Ibarra, La Ecuatoriana
+            Aceptar
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals(1.52, result.pay, 0.001)
+        assertEquals(3.3, result.totalDistanceKm, 0.01)
+        assertEquals(14, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseRealWorldScreenshot1000218623() {
+        val input = """
+            Uber Priority Exclusivo
+            ${'$'}5.13
+            ${'$'}0.33/km (estimado)
+            Identidad digital verificada o Tarjeta
+            ★ 5.00 (7) +${'$'}0.30 incluido
+            +${'$'}0.66 por inicio de viaje
+            A 7 min (1.8 km)
+            La Concordia, Quitumbe
+            Viaje: 31 min (13.7 km)
+            Pedro Fermín Cevallos 6-78, Centro Historico
+            Aceptar
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals(5.13, result.pay, 0.001)
+        assertEquals(15.5, result.totalDistanceKm, 0.01)
+        assertEquals(38, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testHudOverlayStripWithMiddleDot() {
+        val input = """
+            ${'$'}1.52 tarifa · 20.4 km (7 min)
+            UberX Exclusivo
+            ${'$'}1.52
+            ${'$'}0.45/km (estimado)
+            A 7 min (1.9 km)
+            La Concordia, Quitumbe
+            Viaje: 7 min (1.4 km)
+            1 1616, Ciudadela Ibarra
+            Aceptar
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals(1.52, result.pay, 0.001)
+        assertEquals(3.3, result.totalDistanceKm, 0.01)
+        assertEquals(14, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseReportFromSupabaseBug() {
+        val input = """
+            RIANA
+            Gi
+            Google
+            El 2 Black Exclusivo
+            Ce
+            ${'$'}2.40
+            * 4.93 (110)
+            ldentidad digital verificadao Tarjeta
+            A6 min (2.3 km)
+            Moran Valverde, Qutumbe
+            Viaje: 10 min (3.7 km)
+            C. E5
+            Argelia
+            S28 125, La Lucha de los Pobres, La
+            CENTRAL
+            X
+            Aceptar
+            ch
+            ang
+            Su
+            Av Simon Bolivar
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals(2.40, result.pay, 0.001)
+        assertEquals(6.0, result.totalDistanceKm, 0.01)
+        assertEquals(16, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseReportComfortExclusivoE2HStreetCodeBug() {
+        val input = """
+            eri
+            Ex
+            2 Comfort Exclusivo
+            ${'$'}2.52
+            ${'$'}0.47/km (estimado)
+            ★ 4.90 (583)
+            A3 min (0.4 km)
+            O ldentidad digital verificada o Tarjeta
+            PUCARÁ
+            Pje. B, La Concordia, Quitumbe
+            Viaje: 12 min (5.0 km)
+            X
+            Aceptar
+            E2H 665, Santo Thomas, Turubamba
+            Caupi
+            De Fu
+            Sim
+            SimorDOlvar
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals(2.52, result.pay, 0.001)
+        assertEquals(5.4, result.totalDistanceKm, 0.01)
+        assertEquals(15, result.totalDurationMinutes)
+        assertEquals(0.4, result.pickupDistanceKm, 0.01)
+        assertEquals(5.0, result.tripDistanceKm, 0.01)
+        assertEquals(3, result.pickupDurationMinutes)
+        assertEquals(12, result.tripDurationMinutes)
+    }
+
+    @Test
+    fun testParseReport10OcrArtifactLInsteadOf1() {
+        val input = """
+            Av
+            arl
+            Ma
+            A
+            Google
+            2 UberX
+            ${'$'}l.77
+            ${'$'}0.35/km (estimado)
+            ★ 4.94 (826)
+            ldentidad digital verificada o Tarjeta
+            A 4 min (0.8 km)
+            El Norte, Iñaquito
+            Viaje: 17 min (4.2 km)
+            Av. Mariana de Jesús s/n, Belisario Quevedo
+            Me interesa
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals("Pay must be 1.77, not 77.0 from lowercase l misread", 1.77, result.pay, 0.001)
+        assertEquals(5.0, result.totalDistanceKm, 0.01)
+        assertEquals(21, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseReport8MissingLeadingDigitBeforeDot() {
+        val input = """
+            CH
+            2 UberX
+            ${'$'}.89
+            LA FLORESTA
+            ${'$'}0.42/km (estimado)
+            * 4.81 (251)
+            ldentidad digital verificadao Tarjeta
+            Al min (0.1 km)
+            Av. Naciones Unidas, Iñaquito
+            Viaje: 18 min (4.5 km)
+            X
+            José Tamayo E10 25 y, Mariscal Sucre
+            Me interesa
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals("Pay must be recovered as 1.89 (or ~1.93 via unit rate), never 89.0", 1.89, result.pay, 0.05)
+        assertEquals(4.6, result.totalDistanceKm, 0.01)
+        assertEquals(19, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseReport858a4aeeAlminOcrGlitch() {
+        val input = """
+            Google
+            o Aquazul
+            Cas
+            UberX
+            ${'$'}1.22
+            ${'$'}0.38/km (estimado)
+            * 4.61 (103)
+            Funeraria
+            ldentidad digital verificada o Tarjeta
+            Almin (0.1 km)
+            Curaca, La Concordia, Quitumbe
+            Viaje:9 min (3.1 km)
+            X
+            Ủ Dionisio Mejía Oe4-132, Santa Rita,
+            Solanda
+            Me interesa
+            LA VICTORIA
+            CENTRAL
+            C. E5B
+        """.trimIndent()
+        val result = parser.parse(input)
+        assertEquals(1.22, result.pay, 0.001)
+        assertEquals(3.2, result.totalDistanceKm, 0.01)
+        assertEquals(10, result.totalDurationMinutes)
+        assertEquals(1, result.pickupDurationMinutes)
+        assertEquals(0.1, result.pickupDistanceKm, 0.01)
+        assertEquals(9, result.tripDurationMinutes)
+        assertEquals(3.1, result.tripDistanceKm, 0.01)
+    }
+}

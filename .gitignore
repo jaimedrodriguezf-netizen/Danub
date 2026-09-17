@@ -1,0 +1,18 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+build/
+/captures
+.externalNativeBuild
+.cxx
+*.apk
+dist/uploads/*
+!dist/uploads/.gitkeep
+.agents/plugins/**/mcp_config.json
+# Local Pi runtime state
+.atl/
+scratch/
+.mcp.json
+.pi/

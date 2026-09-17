@@ -1,0 +1,40 @@
+schema: spec-driven
+
+context: |
+  Project: UberDan (Android Native Driver Profitability Analyzer)
+  Tech stack: Kotlin 1.9, Android API 26-36 (Target API 34), Room, Coroutines, Google ML Kit Text Recognition, MediaProjection, AccessibilityService
+  Architecture: Clean Architecture (Domain / Data / Service / UI), Container-Presentational, Offline-first
+  Testing: JUnit 4, Kotlin Test, Robolectric, UI Automator
+  Hardware Target: Android 14, 15, 16 (Xiaomi HyperOS / MIUI 2412DPC0AG)
+
+strict_tdd: true
+
+rules:
+  proposal:
+    - Detail root cause analysis and OEM-specific constraints (Xiaomi HyperOS)
+    - Specify exact permission hierarchy (Android standard vs OEM security managers)
+  specs:
+    - Use Given/When/Then for all acceptance scenarios
+    - Use RFC 2119 keywords (MUST, SHALL, SHOULD, MAY)
+  design:
+    - Document component lifecycle and IPC memory safety
+    - Define fault isolation between MediaProjection, OCR and Overlay
+  tasks:
+    - Group by phase, use hierarchical numbering
+    - Include unit tests before implementation (TDD)
+  apply:
+    - Follow Clean Architecture and container-presentational pattern
+    - Never swallow exceptions; route all diagnostics to AppLogger
+  verify:
+    test_command: "./gradlew testDebugUnitTest"
+    build_command: "./gradlew assembleDebug"
+    coverage_threshold: 0
+  archive:
+    - Warn before merging destructive deltas
+
+testing:
+  strict_tdd: true
+  detected: "2026-09-14"
+  runner:
+    command: "./gradlew testDebugUnitTest"
+    framework: "JUnit 4 + Robolectric"

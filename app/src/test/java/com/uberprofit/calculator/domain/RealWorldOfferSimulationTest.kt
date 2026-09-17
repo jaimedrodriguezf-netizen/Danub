@@ -1,0 +1,104 @@
+package com.uberprofit.calculator.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RealWorldOfferSimulationTest {
+
+    private val calculator = TripProfitabilityCalculator()
+
+    // Typical driver config: $1.20/L gas, 12 km/L -> $0.10/km fuel + $0.06/km maintenance/depr = $0.16/km total cost
+    private val driverConfig = CostConfiguration(
+        fuelPricePerLiter = 1.20,
+        kmPerLiter = 12.0,
+        maintenanceCostPerKm = 0.04,
+        depreciationCostPerKm = 0.02,
+        targetHourlyRate = 15.0,
+        minAcceptableRatePerKm = 0.40,
+        greenRatePerKm = 0.80,
+        orangeRatePerKm = 0.55
+    )
+
+    @Test
+    fun testShortHighMarginTrip() {
+        val uberText = "$7.50 · Recogida: 1.0 km (3 min) · Destino: 2.5 km (7 min)"
+        val evaluation = calculator.evaluateOfferText(uberText, driverConfig)
+
+        assertEquals(7.50, evaluation.offer.pay, 0.001)
+        assertEquals(3.5, evaluation.metrics.totalDistanceKm, 0.001)
+        assertEquals(10, evaluation.metrics.totalDurationMinutes)
+        
+        // Net profit = 7.50 - (3.5 * 0.16) = $6.94
+        assertEquals(6.94, evaluation.metrics.netProfit, 0.01)
+        assertEquals(92.53, evaluation.metrics.profitMarginPercentage, 0.1)
+        assertEquals(1.98, evaluation.metrics.netRatePerKm, 0.01)
+        assertEquals(41.64, evaluation.metrics.effectiveHourlyRate, 0.01)
+        
+        assertEquals(Category.GREAT, evaluation.category)
+        assertTrue(evaluation.isProfitable)
+    }
+
+    @Test
+    fun testTrapLongDeadheadLossTrip() {
+        val uberText = "$9.00 · Recogida: 8.0 km (18 min) · Destino: 12.0 km (25 min)"
+        val evaluation = calculator.evaluateOfferText(uberText, driverConfig)
+
+        assertEquals(9.00, evaluation.offer.pay, 0.001)
+        assertEquals(20.0, evaluation.metrics.totalDistanceKm, 0.001)
+        assertEquals(43, evaluation.metrics.totalDurationMinutes)
+
+        // Cost = 20 * 0.16 = $3.20 -> Net profit = $5.80
+        assertEquals(5.80, evaluation.metrics.netProfit, 0.01)
+        // Net $/km = 5.80 / 20 = $0.29/km (< min 0.40)
+        assertEquals(0.29, evaluation.metrics.netRatePerKm, 0.01)
+        // Hourly rate = (5.80 / 43) * 60 = $8.09/hr (< min $15/hr)
+        assertEquals(8.09, evaluation.metrics.effectiveHourlyRate, 0.01)
+
+        // Must reject because it's a trap trip below minimum profitability floor
+        assertEquals(Category.POOR, evaluation.category)
+    }
+
+    @Test
+    fun testRealWorldQuitoScreenshotSanMartinDangerZoneAndLowRate() {
+        val quitoGrooveConfig = CostConfiguration(
+            fuelPricePerLiter = 0.634, // Extra gas $2.40/gal
+            kmPerLiter = 13.0,         // Chevrolet Groove city efficiency
+            maintenanceCostPerKm = 0.05,
+            depreciationCostPerKm = 0.02,
+            targetHourlyRate = 10.0,
+            minAcceptableRatePerKm = 0.30, // User requirement: minimum 30 cents net per km
+            greenRatePerKm = 0.60,
+            orangeRatePerKm = 0.45
+        )
+
+        val ocrText = """
+            $1.76 \
+            $0.35/km (estimado)
+            @ Evaluación de seguridad o Tarjeta
+            Xx 5.00 (3)
+            A 9 min (1.8 km)
+            La Concordia, Quitumbe
+            Viaje: 13 min (3.4 km)
+            S35 835, San Martin, Quitumbe
+        """.trimIndent()
+
+        val evaluation = calculator.evaluateOfferText(ocrText, quitoGrooveConfig)
+
+        assertEquals(1.76, evaluation.offer.pay, 0.001)
+        assertEquals(5.2, evaluation.metrics.totalDistanceKm, 0.01)
+        assertEquals(22, evaluation.metrics.totalDurationMinutes)
+
+        // Net rate is ~$0.218/km which is below the $0.30/km floor
+        assertTrue("Net rate per km debe ser menor al mínimo de $0.30", evaluation.metrics.netRatePerKm < 0.30)
+        assertEquals(Category.POOR, evaluation.category)
+
+        // Safety Guard MUST flag San Martin as danger zone
+        assertNotNull(evaluation.safety)
+        assertEquals(false, evaluation.safety?.isSafe)
+        assertTrue(evaluation.safety?.flags?.contains(SafetyFlag.DANGER_ZONE) == true)
+        assertEquals("san martin", evaluation.safety?.matchedDangerZone)
+        assertTrue(evaluation.safety?.warningMessage?.contains("SAN MARTIN") == true)
+    }
+}
