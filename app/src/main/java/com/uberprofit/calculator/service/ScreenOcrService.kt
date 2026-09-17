@@ -65,7 +65,7 @@ class ScreenOcrService : Service() {
     private var textRecognizer: TextRecognizer? = null
     private val calculator = TripProfitabilityCalculator()
     private val anchorValidator = OfferCardAnchorValidator()
-    private val roiCalculator = ScreenRoiCalculator(topCropRatio = 0.30f)
+    private val roiCalculator = ScreenRoiCalculator()
     private lateinit var overlayManager: OverlayManager
     private lateinit var tripRepository: TripRepository
 
@@ -310,16 +310,13 @@ class ScreenOcrService : Service() {
                 .addOnSuccessListener { visionText ->
                     totalFramesScanned++
 
-                    // Exclude status bar and HUD overlay bounding box (translated from ROI coordinates to screen coordinates)
-                    val shouldScanFullScreen = !throttlePolicy.isUberForeground || overlayManager.isAlertActive
-                    val statusBarThreshold = if (shouldScanFullScreen) 0 else (captureHeight * 0.055f).toInt()
+                    // Exclude HUD overlay bounding box
                     val hudBounds = overlayManager.getHudBounds()
-                    val roiTop = if (shouldScanFullScreen) 0 else (captureHeight * roiCalculator.topCropRatio).toInt()
+                    val roiTop = (captureHeight * roiCalculator.topCropRatio).toInt()
 
                     val cleanBlocks = visionText.textBlocks.filter { block ->
                         val box = block.boundingBox ?: return@filter true
                         val screenBox = Rect(box.left, box.top + roiTop, box.right, box.bottom + roiTop)
-                        if (statusBarThreshold > 0 && screenBox.bottom <= statusBarThreshold) return@filter false
                         if (hudBounds != null && hudBounds.contains(screenBox)) return@filter false
                         true
                     }
@@ -416,12 +413,7 @@ class ScreenOcrService : Service() {
                 }
             }
 
-            val shouldScanFullScreen = !throttlePolicy.isUberForeground || overlayManager.isAlertActive
-            val roi = if (shouldScanFullScreen) {
-                ScreenRoi(left = 0, top = 0, width = captureWidth, height = captureHeight)
-            } else {
-                roiCalculator.calculateOfferCardRoi(captureWidth, captureHeight)
-            }
+            val roi = roiCalculator.calculateOfferCardRoi(captureWidth, captureHeight)
             if (roi.height > 0 && roi.top > 0) {
                 val roiBitmap = Bitmap.createBitmap(fullBitmap, roi.left, roi.top, roi.width, roi.height)
                 fullBitmap.recycle()
@@ -452,7 +444,10 @@ class ScreenOcrService : Service() {
                 clearOfferJob?.cancel()
                 throttlePolicy.isOfferActive = true
                 stateMachine.onOfferDetected(evaluation)
-                overlayManager.showOfferEvaluation(evaluation, "OCR")
+                val isNotif = anchorValidator.isNotificationOffer(text) || !throttlePolicy.isUberForeground
+                val sourceBadge = if (isNotif) "OCR (NOTIF)" else "OCR"
+                val autoDismiss = if (isNotif) 12_000L else null
+                overlayManager.showOfferEvaluation(evaluation, sourceBadge, autoDismissMs = autoDismiss)
 
                 AppLogger.i(
                     TAG,
@@ -652,9 +647,9 @@ class ScreenOcrService : Service() {
         private const val SCAN_INTERVAL_IDLE_MS = 2400L
         private const val SCAN_INTERVAL_ACTIVE_OFFER_MS = 1200L
         private const val SCAN_INTERVAL_IN_TRIP_MS = 4500L
-        private const val SCAN_INTERVAL_BACKGROUND_MS = 6000L
+        private const val SCAN_INTERVAL_BACKGROUND_MS = 2400L
         private const val DEDUPLICATION_WINDOW_MS = 30_000L
-        private const val DISMISS_GRACE_PERIOD_MS = 3000L
+        private const val DISMISS_GRACE_PERIOD_MS = 6000L
 
         @Volatile
         var isServiceRunning: Boolean = false

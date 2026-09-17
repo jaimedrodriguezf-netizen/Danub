@@ -101,4 +101,67 @@ class OfferCardAnchorValidatorTest {
             validator.isOfferCardPresent(text)
         )
     }
+
+    @Test
+    fun testValidNotificationBannerWithVehicleAndMetrics() {
+        val text = """
+            Uber · Ahora
+            Nueva solicitud: UberX
+            ${'$'}3.75 · 4.2 km · 12 min
+        """.trimIndent()
+        assertTrue("Debe validar notificación heads-up con vehículo y métricas completas", validator.isOfferCardPresent(text))
+        assertTrue("Debe clasificar como oferta de notificación", validator.isNotificationOffer(text))
+    }
+
+    @Test
+    fun testValidNotificationBannerWithIncomingPhraseAndDistanceOnly() {
+        val text = """
+            Uber Driver
+            Nueva solicitud de viaje
+            ${'$'}4.20 · 5.1 km
+        """.trimIndent()
+        assertTrue("Debe validar notificación con frase 'Nueva solicitud de viaje' y distancia", validator.isOfferCardPresent(text))
+        assertTrue("Debe clasificar como oferta de notificación", validator.isNotificationOffer(text))
+    }
+
+    @Test
+    fun testValidNotificationBannerWithCategoryAndDistanceOnly() {
+        val text = """
+            UberX
+            ${'$'}2.80 · 3.5 km
+        """.trimIndent()
+        assertTrue("Debe validar notificación o banner con vehículo, tarifa y distancia", validator.isOfferCardPresent(text))
+    }
+
+    @Test
+    fun testValidNotificationBannerWithIncomingPhraseAndDurationOnly() {
+        val text = """
+            Tienes una solicitud
+            ${'$'}3.10 · 9 min
+        """.trimIndent()
+        assertTrue("Debe validar notificación con frase entrante y duración", validator.isOfferCardPresent(text))
+        assertTrue("Debe clasificar como oferta de notificación", validator.isNotificationOffer(text))
+    }
+
+    @Test
+    fun testRejectsLowBatteryWarningBanner() {
+        val text = """
+            Queda un 16 % de batería en el teléfono. Considera la posibilidad de conectarlo a un cargador pronto.
+            Estás desconectado
+            IR
+        """.trimIndent()
+        assertFalse("Debe rechazar aviso de batería baja y pantalla desconectado", validator.isOfferCardPresent(text))
+        assertFalse("No debe considerarse notificación de oferta", validator.isNotificationOffer(text))
+    }
+
+    @Test
+    fun testRejectsSearchingScreenWithSurge() {
+        val text = """
+            Estás conectado
+            Buscando viajes
+            +${'$'}0.40
+            1-8 min
+        """.trimIndent()
+        assertFalse("Debe rechazar pantalla de búsqueda con burbuja de tarifa dinámica", validator.isOfferCardPresent(text))
+    }
 }

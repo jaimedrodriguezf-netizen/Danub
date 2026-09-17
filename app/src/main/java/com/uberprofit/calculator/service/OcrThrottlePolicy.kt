@@ -8,7 +8,7 @@ class OcrThrottlePolicy(
     var scanIntervalMs: Long = 2400L,
     var activeOfferScanIntervalMs: Long = 1200L,
     var inTripScanIntervalMs: Long = 4500L,
-    var backgroundScanIntervalMs: Long = 6000L
+    var backgroundScanIntervalMs: Long = 2400L
 ) {
     @Volatile
     var isImmediateRequested: Boolean = false

@@ -8,7 +8,7 @@ class OfferCardAnchorValidator {
     )
 
     private val vehicleCategoryRegex = Regex(
-        """\b(?:uberx|priority|flash|comfort|confort|moto|black|promo|entrega|exclusivo)\b""",
+        """\b(?:uber|uberx|priority|flash|comfort|confort|moto|black|promo|entrega|exclusivo|uberxl|planet|green|rideshare)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -28,7 +28,12 @@ class OfferCardAnchorValidator {
     )
 
     private val tripKeywordsRegex = Regex(
-        """\b(?:viaje|trip|recogida|pickup|destino|dropoff|estimad[oa]|seguridad|tarjeta|efectivo|exclusivo|parada|paradas|calificaci[oó]n|pasajero)\b""",
+        """\b(?:viaje|viajes|trip|recogida|pickup|destino|dropoff|estimad[oa]|seguridad|tarjeta|efectivo|exclusivo|parada|paradas|calificaci[oó]n|pasajero|solicitud|solicitudes|oferta|ofertas|carrera|carreras|pedido|pedidos)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val incomingRequestRegex = Regex(
+        """\b(?:nueva\s+solicitud|nuevo\s+viaje|nueva\s+oferta|solicitud\s+de\s+viaje|oferta\s+de\s+viaje|nuevo\s+pedido|tienes\s+una\s+solicitud|solicitud\s+entrante|new\s+request|new\s+trip\s+request|trip\s+request)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -42,6 +47,7 @@ class OfferCardAnchorValidator {
         val hasTripMetrics = hasDistance && hasDuration
         val hasCurrency = currencyRegex.containsMatchIn(text)
         val hasTripKeyword = tripKeywordsRegex.containsMatchIn(text)
+        val hasIncoming = incomingRequestRegex.containsMatchIn(text)
 
         val distanceCount = distanceRegex.findAll(text).count()
         val durationCount = durationRegex.findAll(text).count()
@@ -52,8 +58,8 @@ class OfferCardAnchorValidator {
             return true
         }
 
-        // 2. Vehicle category combined with full trip metrics (distance and time)
-        if (hasVehicle && hasTripMetrics) {
+        // 2. Vehicle category combined with full trip metrics (distance and time) or currency + at least one metric
+        if (hasVehicle && (hasTripMetrics || (hasCurrency && (hasDistance || hasDuration)))) {
             return true
         }
 
@@ -63,6 +69,21 @@ class OfferCardAnchorValidator {
             return true
         }
 
+        // 4. Incoming trip notification banner / alert:
+        // Explicit incoming request phrase ("Nueva solicitud", "Solicitud de viaje", etc.) + currency + at least one metric
+        if (hasIncoming && hasCurrency && (hasDistance || hasDuration)) {
+            return true
+        }
+
         return false
+    }
+
+    fun isNotificationOffer(text: String): Boolean {
+        if (text.isBlank()) return false
+        val hasCurrency = currencyRegex.containsMatchIn(text)
+        val hasAnyMetric = distanceRegex.containsMatchIn(text) || durationRegex.containsMatchIn(text)
+        val hasIncoming = incomingRequestRegex.containsMatchIn(text)
+        val hasVehicle = vehicleCategoryRegex.containsMatchIn(text) || text.contains("Uber", ignoreCase = true)
+        return (hasIncoming || hasVehicle) && hasCurrency && hasAnyMetric
     }
 }

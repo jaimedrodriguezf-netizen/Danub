@@ -50,4 +50,14 @@ class ScreenRoiCalculatorTest {
         assertTrue(roi.left + roi.width <= 1080)
         assertTrue(roi.top + roi.height <= 2150)
     }
+
+    @Test
+    fun testDefaultConstructorScansFullScreenWithoutCropping() {
+        val defaultCalc = ScreenRoiCalculator()
+        val roi = defaultCalc.calculateOfferCardRoi(width = 1080, height = 2400)
+        assertEquals(0, roi.left)
+        assertEquals(0, roi.top)
+        assertEquals(1080, roi.width)
+        assertEquals(2400, roi.height)
+    }
 }

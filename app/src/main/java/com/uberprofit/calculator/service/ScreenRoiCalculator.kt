@@ -9,10 +9,11 @@ data class ScreenRoi(
 
 /**
  * Pure domain component calculating the Region of Interest (ROI) for OCR analysis.
- * Crops out the upper map/status area to maximize ML Kit inference speed and reduce battery drain.
+ * Defaults to full screen (topCropRatio = 0.0f) so that heads-up notifications,
+ * top alert banners, and bottom sheet offer cards are all captured reliably.
  */
 class ScreenRoiCalculator(
-    val topCropRatio: Float = 0.32f
+    val topCropRatio: Float = 0.0f
 ) {
     fun calculateOfferCardRoi(width: Int, height: Int): ScreenRoi {
         if (width <= 0 || height <= 0) {

@@ -669,7 +669,6 @@ class UberAccessibilityService : AccessibilityService() {
                 }
 
                 overlayManager.showOfferEvaluation(evaluation, "NOTIFICACIÓN (ACC)", autoDismissMs = 12_000L)
-                scheduleOfferClear()
 
                 tripRepository.saveEvaluation(evaluation)
             } catch (e: IllegalArgumentException) {
