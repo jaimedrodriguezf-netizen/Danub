@@ -52,10 +52,14 @@ class OcrThrottlePolicy(
         if (isOfferActive) {
             return (currentTimeMs - lastScanTimeMs) >= activeOfferScanIntervalMs
         }
-        // When driver is offline (DESCONECTADO), in trip (EN VIAJE), or Uber is in the background,
+        // When driver is offline (DESCONECTADO) or Uber is in the background,
         // OCR remains 100% dormant (0% CPU usage, 0 heat, maximum battery preservation)
-        if (isDriverOffline || isInTrip || !isUberForeground) {
+        if (isDriverOffline || !isUberForeground) {
             return false
+        }
+        // In trip: scan at relaxed cadence (default 4.5s) to detect stacked offers and trip completion
+        if (isInTrip) {
+            return (currentTimeMs - lastScanTimeMs) >= inTripScanIntervalMs
         }
         // In Uber foreground idle: scan at relaxed cadence (default 3.5s) to catch offers without heating
         return (currentTimeMs - lastScanTimeMs) >= scanIntervalMs

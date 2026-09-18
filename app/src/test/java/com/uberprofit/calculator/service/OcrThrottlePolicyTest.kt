@@ -27,14 +27,25 @@ class OcrThrottlePolicyTest {
     }
 
     @Test
-    fun shouldRemainDormantWhenInTripToPreventOverheating() {
+    fun shouldScanAtRelaxedCadenceDuringInTripToCatchStackedOffers() {
         policy.isInTrip = true
-        val shouldProcess = policy.shouldProcess(
-            currentTimeMs = 10000L,
+        policy.inTripScanIntervalMs = 4500L
+
+        // At 3000ms elapsed (< 4500ms), should not process yet
+        val tooSoon = policy.shouldProcess(
+            currentTimeMs = 4000L,
             lastScanTimeMs = 1000L,
             isProcessing = false
         )
-        assertFalse("Durante el viaje con pasajero, el OCR debe permanecer 100% dormido (0% CPU)", shouldProcess)
+        assertFalse("Durante el viaje no debe procesar antes de cumplir el intervalo relajado de 4500ms", tooSoon)
+
+        // At 4600ms elapsed (>= 4500ms), should process to catch stacked offers & trip completion
+        val onTime = policy.shouldProcess(
+            currentTimeMs = 5600L,
+            lastScanTimeMs = 1000L,
+            isProcessing = false
+        )
+        assertTrue("Durante el viaje debe procesar tras cumplirse los 4500ms para atrapar ofertas en cola", onTime)
     }
 
     @Test
