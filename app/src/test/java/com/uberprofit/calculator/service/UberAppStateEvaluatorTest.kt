@@ -82,4 +82,49 @@ class UberAppStateEvaluatorTest {
             state
         )
     }
+
+    @Test
+    fun testOverlayHudEventPreservesUberForegroundState() {
+        val state = evaluator.evaluateState(
+            eventPackage = "com.uberprofit.calculator",
+            activeWindowPackage = "com.uberprofit.calculator",
+            hasOfferCard = false,
+            wasUberForeground = true
+        )
+        assertEquals(
+            "Eventos de nuestro propio HUD no deben enviar a Uber a BACKGROUND",
+            UberAppState.FOREGROUND_IDLE,
+            state
+        )
+    }
+
+    @Test
+    fun testSystemUiEventPreservesUberForegroundState() {
+        val state = evaluator.evaluateState(
+            eventPackage = "com.android.systemui",
+            activeWindowPackage = null,
+            hasOfferCard = false,
+            wasUberForeground = true
+        )
+        assertEquals(
+            "Eventos de barra de estado o reloj de Android no deben apagar el OCR si Uber estaba activo",
+            UberAppState.FOREGROUND_IDLE,
+            state
+        )
+    }
+
+    @Test
+    fun testSystemUiEventWhileInWhatsAppRemainsBackground() {
+        val state = evaluator.evaluateState(
+            eventPackage = "com.android.systemui",
+            activeWindowPackage = null,
+            hasOfferCard = false,
+            wasUberForeground = false
+        )
+        assertEquals(
+            "Si Uber ya estaba en segundo plano, un evento del sistema debe mantener BACKGROUND",
+            UberAppState.BACKGROUND,
+            state
+        )
+    }
 }

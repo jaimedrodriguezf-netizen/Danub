@@ -698,9 +698,12 @@ class ScreenOcrService : Service() {
         fun setUberAppActive(active: Boolean) {
             val wasActive = isUberActive
             isUberActive = active
-            activeInstance?.throttlePolicy?.isUberForeground = active
-            if (active && !wasActive) {
-                requestImmediateScan()
+            activeInstance?.let { service ->
+                val wasForeground = service.throttlePolicy.isUberForeground
+                service.throttlePolicy.isUberForeground = active
+                if (active && (!wasActive || !wasForeground)) {
+                    requestImmediateScan()
+                }
             }
         }
 

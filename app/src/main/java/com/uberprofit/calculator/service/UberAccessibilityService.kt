@@ -61,13 +61,18 @@ class UberAccessibilityService : AccessibilityService() {
         val eventPkg = event.packageName?.toString().orEmpty()
         val isUber = isUberPackage(eventPkg)
 
-        // Fast-path: Only trigger OCR burst on actual modal/window transitions (never on continuous map content ticks)
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isUber) {
-            ScreenOcrService.triggerBurstMode(durationMs = 2500L)
+        // Fast-path: Trigger OCR burst on window state changes OR when event hints at an offer popup
+        if (isUber) {
+            val isWindowState = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            val hasOfferHint = eventContainsOfferHint(event)
+            if (isWindowState || hasOfferHint) {
+                ScreenOcrService.triggerBurstMode(durationMs = if (hasOfferHint) 2500L else 2000L)
+            }
         }
 
         // Fast-path 0ms: Immediate direct status classification from event payload!
         if (isUber) {
+            wasUberInForeground = true
             tryDirectStatusUpdate(event)
             ScreenOcrService.setUberAppActive(true)
             overlayManager.setUberForeground(true)
@@ -89,11 +94,13 @@ class UberAccessibilityService : AccessibilityService() {
         val appState = stateEvaluator.evaluateState(
             eventPackage = event.packageName?.toString(),
             activeWindowPackage = rootInActiveWindow?.packageName?.toString(),
-            hasOfferCard = targetInfo != null
+            hasOfferCard = targetInfo != null,
+            wasUberForeground = wasUberInForeground
         )
 
         when (appState) {
             UberAppState.BACKGROUND -> {
+                wasUberInForeground = false
                 ScreenOcrService.setUberAppActive(false)
                 overlayManager.setUberForeground(false)
                 overlayManager.updateStatus(
@@ -105,6 +112,7 @@ class UberAccessibilityService : AccessibilityService() {
                 return
             }
             UberAppState.FOREGROUND_IDLE -> {
+                wasUberInForeground = true
                 ScreenOcrService.setUberAppActive(true)
                 overlayManager.setUberForeground(true)
                 // Fallback & Idle State Classification:
@@ -120,6 +128,7 @@ class UberAccessibilityService : AccessibilityService() {
                             val fullText = sb.toString().trim()
                             if (fullText.isNotBlank()) {
                                 val lower = fullText.lowercase()
+                                val hasOffer = anchorValidator.isOfferCardPresent(fullText)
                                 val isActiveTrip = lower.contains("llegando al destino") ||
                                                    lower.contains("en camino al") ||
                                                    lower.contains("último destino") ||
@@ -131,16 +140,16 @@ class UberAccessibilityService : AccessibilityService() {
                                                    (lower.contains("iniciar") && (lower.contains("viaje") || lower.contains("uber"))) ||
                                                    (lower.contains("navegar") && lower.contains("destino"))
 
-                                if (isActiveTrip) {
+                                if (hasOffer) {
+                                    ScreenOcrService.requestImmediateScan()
+                                    processExtractedOfferText(fullText, "PANTALLA (ROOT)")
+                                } else if (isActiveTrip) {
                                     overlayManager.updateStatus(
                                         status = "🚗 EN VIAJE",
                                         pillColor = Color.parseColor("#2563EB"),
                                         source = "UBER",
                                         message = "Viaje en curso con pasajero"
                                     )
-                                } else if (anchorValidator.isOfferCardPresent(fullText)) {
-                                    ScreenOcrService.requestImmediateScan()
-                                    processExtractedOfferText(fullText, "PANTALLA (ROOT)")
                                 } else {
                                     val isConnecting = lower.contains("conectando") ||
                                                        lower.contains("iniciando sesión") ||
@@ -451,6 +460,39 @@ class UberAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun eventContainsOfferHint(event: AccessibilityEvent): Boolean {
+        for (t in event.text) {
+            if (hasOfferKeyword(t.toString())) return true
+        }
+        event.contentDescription?.let {
+            if (hasOfferKeyword(it.toString())) return true
+        }
+        event.source?.let { src ->
+            try {
+                src.text?.let { if (hasOfferKeyword(it.toString())) return true }
+                src.contentDescription?.let { if (hasOfferKeyword(it.toString())) return true }
+            } catch (_: Exception) {}
+        }
+        return false
+    }
+
+    private fun hasOfferKeyword(text: String): Boolean {
+        if (text.isBlank()) return false
+        val lower = text.lowercase()
+        return lower == "aceptar" ||
+               lower == "accept" ||
+               lower.contains("toca para aceptar") ||
+               lower.contains("me interesa") ||
+               lower.contains("uberx") ||
+               lower.contains("flash") ||
+               lower.contains("comfort") ||
+               lower.contains("confort") ||
+               lower.contains("black") ||
+               lower.contains("exclusivo") ||
+               lower.contains("prioritario") ||
+               (lower.contains("$") && (lower.contains("km") || lower.contains("min")))
+    }
+
     private fun tryDirectStatusUpdate(event: AccessibilityEvent): Boolean {
         val directTexts = ArrayList<String>(8)
         event.text.forEach { if (it.isNotBlank()) directTexts.add(it.toString()) }
@@ -478,6 +520,12 @@ class UberAccessibilityService : AccessibilityService() {
         if (directTexts.isEmpty()) return false
         val combined = directTexts.joinToString(" ").lowercase()
         if (combined.isBlank()) return false
+
+        val hasOffer = hasOfferKeyword(combined)
+        if (hasOffer) {
+            ScreenOcrService.triggerBurstMode(durationMs = 2500L)
+            ScreenOcrService.requestImmediateScan()
+        }
 
         val isActiveTrip = combined.contains("llegando al destino") ||
                            combined.contains("en camino al") ||

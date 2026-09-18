@@ -19,19 +19,40 @@ class UberAppStateEvaluator {
                (pkg.contains("driver") && !pkg.contains("uberprofit"))
     }
 
+    fun isOverlayOrSystemPackage(pkg: String?, currentAppPackage: String = "com.uberprofit.calculator"): Boolean {
+        if (pkg.isNullOrBlank()) return false
+        return pkg == currentAppPackage ||
+               pkg.contains("uberprofit") ||
+               pkg.contains("systemui") ||
+               pkg.contains("inputmethod") ||
+               pkg.contains("accessibility")
+    }
+
     fun evaluateState(
         eventPackage: String?,
         activeWindowPackage: String?,
         hasOfferCard: Boolean,
-        currentAppPackage: String = "com.uberprofit.calculator"
+        currentAppPackage: String = "com.uberprofit.calculator",
+        wasUberForeground: Boolean = true
     ): UberAppState {
-        val isUberForeground = isUberPackage(eventPackage, currentAppPackage) ||
-                               isUberPackage(activeWindowPackage, currentAppPackage)
-
-        return when {
-            hasOfferCard -> UberAppState.FOREGROUND_OFFER
-            !isUberForeground -> UberAppState.BACKGROUND
-            else -> UberAppState.FOREGROUND_IDLE
+        if (hasOfferCard) {
+            return UberAppState.FOREGROUND_OFFER
         }
+
+        val isUberDirectlyActive = isUberPackage(eventPackage, currentAppPackage) ||
+                                   isUberPackage(activeWindowPackage, currentAppPackage)
+        if (isUberDirectlyActive) {
+            return UberAppState.FOREGROUND_IDLE
+        }
+
+        // If the event comes from our own overlay HUD or a transient system UI element
+        // (like status bar, keyboard, volume bar), preserve previous foreground state
+        val isTransientSystemOrOverlay = isOverlayOrSystemPackage(eventPackage, currentAppPackage) ||
+                                        (eventPackage.isNullOrBlank() && (activeWindowPackage == null || isOverlayOrSystemPackage(activeWindowPackage, currentAppPackage)))
+        if (isTransientSystemOrOverlay) {
+            return if (wasUberForeground) UberAppState.FOREGROUND_IDLE else UberAppState.BACKGROUND
+        }
+
+        return UberAppState.BACKGROUND
     }
 }
