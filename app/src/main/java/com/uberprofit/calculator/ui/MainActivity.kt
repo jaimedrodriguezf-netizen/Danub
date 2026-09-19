@@ -69,6 +69,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnResetDangerZones: Button
     private lateinit var etGoodZones: EditText
     private lateinit var btnResetGoodZones: Button
+    private lateinit var etNoReturnZones: EditText
+    private lateinit var btnResetNoReturnZones: Button
     private lateinit var etMountainZones: EditText
     private lateinit var btnResetMountainZones: Button
     private var btnSaveSecurityFilters: Button? = null
@@ -132,6 +134,8 @@ class MainActivity : AppCompatActivity() {
         btnResetDangerZones = findViewById(R.id.btnResetDangerZones)
         etGoodZones = findViewById(R.id.etGoodZones)
         btnResetGoodZones = findViewById(R.id.btnResetGoodZones)
+        etNoReturnZones = findViewById(R.id.etNoReturnZones)
+        btnResetNoReturnZones = findViewById(R.id.btnResetNoReturnZones)
         etMountainZones = findViewById(R.id.etMountainZones)
         btnResetMountainZones = findViewById(R.id.btnResetMountainZones)
         btnSaveSecurityFilters = findViewById(R.id.btnSaveSecurityFilters)
@@ -173,6 +177,12 @@ class MainActivity : AppCompatActivity() {
             val defaults = SafetySecurityGuard.DEFAULT_QUITO_GOOD_ZONES.sorted().joinToString(", ")
             etGoodZones.setText(defaults)
             Toast.makeText(this, "Destinos frecuentes restablecidos ⭐", Toast.LENGTH_SHORT).show()
+        }
+
+        btnResetNoReturnZones.setOnClickListener {
+            val defaults = SafetySecurityGuard.DEFAULT_QUITO_NO_RETURN_ZONES.sorted().joinToString(", ")
+            etNoReturnZones.setText(defaults)
+            Toast.makeText(this, "Sectores sin retorno restablecidos 🟠", Toast.LENGTH_SHORT).show()
         }
 
         btnResetMountainZones.setOnClickListener {
@@ -657,12 +667,15 @@ class MainActivity : AppCompatActivity() {
         val defaultGoodZones = SafetySecurityGuard.DEFAULT_QUITO_GOOD_ZONES.sorted().joinToString(", ")
         val rawGood = prefs.getString(KEY_GOOD_ZONES, defaultGoodZones) ?: defaultGoodZones
         val goodList = rawGood.split(',').map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
+        goodList.removeAll { it.equals("aeropuerto", ignoreCase = true) || it.equals("tababela", ignoreCase = true) }
         listOf("la tola", "la floresta", "itchimbia").forEach { zone ->
             if (goodList.none { it.equals(zone, ignoreCase = true) }) {
                 goodList.add(zone)
             }
         }
         etGoodZones.setText(goodList.joinToString(", "))
+        val defaultNoReturnZones = SafetySecurityGuard.DEFAULT_QUITO_NO_RETURN_ZONES.sorted().joinToString(", ")
+        etNoReturnZones.setText(prefs.getString(KEY_NO_RETURN_ZONES, defaultNoReturnZones))
         val defaultMountainZones = SafetySecurityGuard.DEFAULT_QUITO_MOUNTAIN_ZONES.sorted().joinToString(", ")
         etMountainZones.setText(prefs.getString(KEY_MOUNTAIN_ZONES, defaultMountainZones))
         etSupabaseUrl.setText(prefs.getString(KEY_SUPABASE_URL, DEFAULT_SUPABASE_URL))
@@ -689,6 +702,7 @@ class MainActivity : AppCompatActivity() {
         val rejectMultiStops = switchRejectMultiStops.isChecked
         val dangerZones = etDangerZones.text.toString().trim()
         val goodZones = etGoodZones.text.toString().trim()
+        val noReturnZones = etNoReturnZones.text.toString().trim()
         val mountainZones = etMountainZones.text.toString().trim()
         val supabaseUrl = etSupabaseUrl.text.toString().trim()
         val supabaseKey = etSupabaseKey.text.toString().trim()
@@ -713,6 +727,7 @@ class MainActivity : AppCompatActivity() {
             putBoolean(KEY_REJECT_MULTI_STOPS, rejectMultiStops)
             putString(KEY_DANGER_ZONES, dangerZones)
             putString(KEY_GOOD_ZONES, goodZones)
+            putString(KEY_NO_RETURN_ZONES, noReturnZones)
             putString(KEY_MOUNTAIN_ZONES, mountainZones)
             putString(KEY_SUPABASE_URL, supabaseUrl)
             putString(KEY_SUPABASE_KEY, supabaseKey)
@@ -802,6 +817,7 @@ class MainActivity : AppCompatActivity() {
         const val KEY_REJECT_MULTI_STOPS = "reject_multi_stops"
         const val KEY_DANGER_ZONES = "danger_zones"
         const val KEY_GOOD_ZONES = "good_zones"
+        const val KEY_NO_RETURN_ZONES = "no_return_zones"
         const val KEY_MOUNTAIN_ZONES = "mountain_zones"
         const val KEY_SUPABASE_URL = "supabase_url"
         const val KEY_SUPABASE_KEY = "supabase_anon_key"
@@ -884,8 +900,12 @@ class MainActivity : AppCompatActivity() {
                 .filter { !it.equals("la tola", ignoreCase = true) && !it.equals("tola", ignoreCase = true) }
                 .toSet()
             val goodZonesString = prefs.getString(KEY_GOOD_ZONES, null)
-            val parsedGoodZones = SafetySecurityGuard.parseGoodZones(goodZonesString) +
-                setOf("la tola", "tola", "la floresta", "floresta", "itchimbia", "ichimbia")
+            val parsedGoodZones = (SafetySecurityGuard.parseGoodZones(goodZonesString) +
+                setOf("la tola", "tola", "la floresta", "floresta", "itchimbia", "ichimbia"))
+                .filter { !it.equals("aeropuerto", ignoreCase = true) && !it.equals("tababela", ignoreCase = true) }
+                .toSet()
+            val noReturnZonesString = prefs.getString(KEY_NO_RETURN_ZONES, null)
+            val parsedNoReturnZones = SafetySecurityGuard.parseNoReturnZones(noReturnZonesString)
             val mountainZonesString = prefs.getString(KEY_MOUNTAIN_ZONES, null)
             val parsedMountainZones = SafetySecurityGuard.parseMountainZones(mountainZonesString)
                 .filter { !it.equals("la tola", ignoreCase = true) && !it.equals("itchimbia", ignoreCase = true) }
@@ -898,7 +918,8 @@ class MainActivity : AppCompatActivity() {
                 rejectMultipleStops = rejectMultiStops,
                 dangerZones = parsedZones,
                 goodZones = parsedGoodZones,
-                mountainZones = parsedMountainZones
+                mountainZones = parsedMountainZones,
+                noReturnZones = parsedNoReturnZones
             )
             cachedSafetyGuard = guard
             return guard

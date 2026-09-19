@@ -23,7 +23,7 @@ class TripProfitabilityCalculator(
         safety: SafetyEvaluation? = null
     ): TripEvaluation {
         val metrics = metricsEngine.computeMetrics(offer, config)
-        val category = categorizer.categorize(metrics, config)
+        val category = categorizer.categorize(metrics, config, safety)
         return TripEvaluation(
             offer = offer,
             metrics = metrics,

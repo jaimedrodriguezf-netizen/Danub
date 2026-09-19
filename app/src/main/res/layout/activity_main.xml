@@ -704,6 +704,53 @@
                 android:textSize="12.5sp"
                 android:textStyle="bold" />
 
+            <!-- Sectores Sin Retorno / Kilómetros Muertos 🟠 (Quito) -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="Sectores Sin Retorno / Kilómetros Muertos 🟠 (Quito):"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Sectores que pagan bien la ida pero no dejan viajes de vuelta (te quedás botado o volvés vacío):"
+                android:textColor="@color/text_muted"
+                android:textSize="12sp" />
+
+            <EditText
+                android:id="@+id/etNoReturnZones"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minLines="3"
+                android:maxLines="6"
+                android:gravity="top|start"
+                android:scrollbars="vertical"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_input_rounded"
+                android:hint="Aeropuerto, Tababela, Puembo, Pifo, Checa, El Quinche, Tambillo, Alóag, Mitad del Mundo..."
+                android:inputType="textMultiLine|textCapWords"
+                android:padding="12dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="13.5sp" />
+
+            <Button
+                android:id="@+id/btnResetNoReturnZones"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:backgroundTint="#475569"
+                android:padding="10dp"
+                android:text="🟠 Restablecer Sectores Sin Retorno (Quito)"
+                android:textColor="@color/white"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
+
             <!-- Sectores con Pendiente Pronunciada / Montaña ⛰️ (Quito) -->
             <TextView
                 android:layout_width="wrap_content"

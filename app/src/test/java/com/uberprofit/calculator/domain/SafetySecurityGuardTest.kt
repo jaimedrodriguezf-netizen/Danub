@@ -288,4 +288,42 @@ class SafetySecurityGuardTest {
         assertEquals("itchimbia", itchimbiaResult.matchedGoodZone)
         assertTrue(itchimbiaResult.isGoodDestination)
     }
+
+    @Test
+    fun testNoReturnZonesClassification() {
+        val guard = SafetySecurityGuard()
+
+        // Aeropuerto / Tababela must be detected as No-Return deadhead zone, NOT good zone
+        val airportText = "UberX $19.50 · 42 min (36.0 km) ★ 4.96 (210) · Destino: Aeropuerto Mariscal Sucre"
+        val airportResult = guard.evaluate(airportText)
+        assertTrue(airportResult.isSafe)
+        assertEquals("aeropuerto", airportResult.matchedNoReturnZone)
+        assertTrue(airportResult.isNoReturnZone)
+        assertNull(airportResult.matchedGoodZone)
+        assertFalse(airportResult.isGoodDestination)
+
+        // Puembo
+        val puemboText = "UberX $14.00 · 30 min (22.0 km) ★ 4.91 (80) · Destino Puembo Centro"
+        val puemboResult = guard.evaluate(puemboText)
+        assertEquals("puembo", puemboResult.matchedNoReturnZone)
+        assertTrue(puemboResult.isNoReturnZone)
+
+        // El Quinche
+        val quincheText = "UberX $22.00 · 50 min (40.0 km) ★ 4.90 (65) · Hacia El Quinche"
+        val quincheResult = guard.evaluate(quincheText)
+        assertEquals("el quinche", quincheResult.matchedNoReturnZone)
+        assertTrue(quincheResult.isNoReturnZone)
+    }
+
+    @Test
+    fun parseNoReturnZones_splitsInputProperly() {
+        val rawInput = "Aeropuerto, Tababela\nPuembo; Pifo, El Quinche"
+        val parsed = SafetySecurityGuard.parseNoReturnZones(rawInput)
+        assertTrue(parsed.contains("aeropuerto"))
+        assertTrue(parsed.contains("tababela"))
+        assertTrue(parsed.contains("puembo"))
+        assertTrue(parsed.contains("pifo"))
+        assertTrue(parsed.contains("el quinche"))
+    }
 }
+

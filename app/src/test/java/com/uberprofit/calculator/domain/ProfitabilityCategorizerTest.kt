@@ -168,4 +168,35 @@ class ProfitabilityCategorizerTest {
         val category = categorizer.categorize(metrics, config)
         assertEquals(Category.POOR, category)
     }
+
+    @Test
+    fun testCategorizeDowngradedToAcceptableWhenNoReturnZone() {
+        // High paying trip: base category is GREAT ($1.00/km net, $20.0/hr)
+        val metrics = createMetrics(netProfit = 10.0, netRatePerKm = 1.00, hourlyRate = 20.0)
+
+        val safeNoReturn = SafetyEvaluation(
+            isSafe = true,
+            flags = emptyList(),
+            matchedNoReturnZone = "aeropuerto"
+        )
+
+        val category = categorizer.categorize(metrics, config, safeNoReturn)
+        assertEquals(Category.ACCEPTABLE, category)
+    }
+
+    @Test
+    fun testCategorizeGoodDowngradedToAcceptableWhenNoReturnZone() {
+        // Base category is GOOD ($0.60/km net, $13.0/hr)
+        val metrics = createMetrics(netProfit = 6.0, netRatePerKm = 0.60, hourlyRate = 13.0)
+
+        val safeNoReturn = SafetyEvaluation(
+            isSafe = true,
+            flags = emptyList(),
+            matchedNoReturnZone = "puembo"
+        )
+
+        val category = categorizer.categorize(metrics, config, safeNoReturn)
+        assertEquals(Category.ACCEPTABLE, category)
+    }
 }
+

@@ -622,6 +622,10 @@ class OverlayManager(context: Context) {
                 safety.isCash -> "💵\nEFEC" to Color.parseColor("#D97706")
                 safety.hasMultipleStops -> "🛑\nPARAD" to Color.parseColor("#EA580C")
                 isUnsafe -> "⚠️\nRIESG" to Color.parseColor("#DC2626")
+                safety.matchedNoReturnZone != null -> {
+                    val ratingStr = safety.detectedRating?.let { String.format(Locale.US, "%.1f★", it) } ?: "S/RET"
+                    "🟠\n$ratingStr" to Color.parseColor("#D97706")
+                }
                 safety.matchedGoodZone != null -> {
                     val ratingStr = safety.detectedRating?.let { String.format(Locale.US, "%.1f★", it) } ?: "TOP"
                     "⭐\n$ratingStr" to Color.parseColor("#059669")
@@ -688,7 +692,7 @@ class OverlayManager(context: Context) {
             tvSafetyFullDetails?.text = "$ratingStr$tripsStr"
             tvSafetyFullDetails?.visibility = if (ratingStr.isNotEmpty() || tripsStr.isNotEmpty()) View.VISIBLE else View.GONE
 
-            // 3. Context alerts (Mountain / Long pickup / Pickup deadhead)
+            // 3. Context alerts (Mountain / Long pickup / Pickup deadhead / Return deadhead)
             val contextAlerts = mutableListOf<String>()
             if (!evaluation.metrics.pickupWarning.isNullOrEmpty()) {
                 contextAlerts.add(evaluation.metrics.pickupWarning)
@@ -707,10 +711,17 @@ class OverlayManager(context: Context) {
             if (safety?.matchedMountainZone != null) {
                 contextAlerts.add("⛰️ ${safety.matchedMountainZone.take(4).uppercase(Locale.US)}")
             }
+            if (safety?.matchedNoReturnZone != null) {
+                contextAlerts.add("🟠 S/RET: ${safety.matchedNoReturnZone.take(8).uppercase(Locale.US)}")
+            }
 
             if (contextAlerts.isNotEmpty()) {
                 tvContextBadge?.text = contextAlerts.joinToString("\n")
-                val tintColor = if (evaluation.metrics.isLongPickup) Color.parseColor("#DC2626") else Color.parseColor("#334155")
+                val tintColor = when {
+                    evaluation.metrics.isLongPickup -> Color.parseColor("#DC2626")
+                    safety?.matchedNoReturnZone != null -> Color.parseColor("#D97706")
+                    else -> Color.parseColor("#334155")
+                }
                 tvContextBadge?.background?.mutate()?.setTint(tintColor)
                 tvContextBadge?.visibility = View.VISIBLE
             } else {

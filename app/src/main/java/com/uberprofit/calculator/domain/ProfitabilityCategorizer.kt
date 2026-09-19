@@ -4,7 +4,8 @@ class ProfitabilityCategorizer {
 
     fun categorize(
         metrics: CalculationMetrics,
-        config: CostConfiguration = CostConfiguration()
+        config: CostConfiguration = CostConfiguration(),
+        safety: SafetyEvaluation? = null
     ): Category {
         if (metrics.totalDistanceKm <= 0.0 && metrics.totalDurationMinutes <= 0) {
             return Category.UNKNOWN
@@ -26,16 +27,25 @@ class ProfitabilityCategorizer {
         }
 
         // Deadhead penalty: excessive unpaid pickup distance or time degrades the verdict
-        if (metrics.isLongPickup) {
+        var finalCategory = if (metrics.isLongPickup) {
             val isSevereDeadhead = metrics.pickupRatio >= 0.40 || metrics.pickupDurationMinutes >= 12
-            return when (baseCategory) {
+            when (baseCategory) {
                 Category.GREAT -> if (isSevereDeadhead) Category.ACCEPTABLE else Category.GOOD
                 Category.GOOD -> if (isSevereDeadhead) Category.POOR else Category.ACCEPTABLE
                 Category.ACCEPTABLE -> if (isSevereDeadhead) Category.POOR else Category.ACCEPTABLE
                 Category.POOR, Category.UNKNOWN -> baseCategory
             }
+        } else {
+            baseCategory
         }
 
-        return baseCategory
+        // Return deadhead trap penalty: destinations with low/zero return trips degrade to ACCEPTABLE (Orange)
+        if (safety?.isNoReturnZone == true) {
+            if (finalCategory == Category.GREAT || finalCategory == Category.GOOD) {
+                finalCategory = Category.ACCEPTABLE
+            }
+        }
+
+        return finalCategory
     }
 }

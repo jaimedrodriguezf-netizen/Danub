@@ -22,8 +22,10 @@ data class SafetyEvaluation(
     val matchedDangerZone: String? = null,
     val matchedGoodZone: String? = null,
     val matchedMountainZone: String? = null,
-    val isGoodDestination: Boolean = matchedGoodZone != null,
-    val isMountainTerrain: Boolean = matchedMountainZone != null
+    val matchedNoReturnZone: String? = null,
+    val isGoodDestination: Boolean = matchedGoodZone != null && matchedNoReturnZone == null,
+    val isMountainTerrain: Boolean = matchedMountainZone != null,
+    val isNoReturnZone: Boolean = matchedNoReturnZone != null
 )
 
 /**
@@ -35,6 +37,7 @@ data class SafetyEvaluation(
  * 5. Dangerous sectors/zones (Quito blacklist ⚠️)
  * 6. Favorable destination zones (Quito whitelist ⭐)
  * 7. Mountain/steep slope topography zones (Quito high grades ⛰️)
+ * 8. No-return / deadhead risk zones (Quito suburbs 🟠)
  */
 class SafetySecurityGuard(
     val minPassengerRating: Double = DEFAULT_MIN_RATING,
@@ -43,7 +46,8 @@ class SafetySecurityGuard(
     val rejectMultipleStops: Boolean = true,
     val dangerZones: Set<String> = DEFAULT_QUITO_DANGER_ZONES,
     val goodZones: Set<String> = DEFAULT_QUITO_GOOD_ZONES,
-    val mountainZones: Set<String> = DEFAULT_QUITO_MOUNTAIN_ZONES
+    val mountainZones: Set<String> = DEFAULT_QUITO_MOUNTAIN_ZONES,
+    val noReturnZones: Set<String> = DEFAULT_QUITO_NO_RETURN_ZONES
 ) {
 
     private val ratingRegex = Regex("""(?:[★⭐*]\s*([4-5](?:[.,][0-9]{1,2})))\b|\b([4-5](?:[.,][0-9]{1,2}))\s*[★⭐*]""")
@@ -165,8 +169,22 @@ class SafetySecurityGuard(
             }
         }
 
+        // 7. Check No-Return / Deadhead Trap Zones (🟠 Sectores Sin Retorno / Kilómetros Muertos)
+        var matchedNoReturnZone: String? = null
+        for (zone in noReturnZones) {
+            val normalizedZone = normalize(zone)
+            if (normalizedZone.isNotBlank()) {
+                val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
+                if (pattern.containsMatchIn(normalizedText)) {
+                    matchedNoReturnZone = zone
+                    break
+                }
+            }
+        }
+
         val isSafe = flags.isEmpty()
         val warningMsg = if (warnings.isNotEmpty()) warnings.joinToString(" · ") else null
+        val effectiveGoodZone = if (matchedNoReturnZone != null) null else matchedGoodZone
 
         return SafetyEvaluation(
             isSafe = isSafe,
@@ -177,8 +195,9 @@ class SafetySecurityGuard(
             isCash = isCash,
             hasMultipleStops = hasMultipleStops,
             matchedDangerZone = matchedZone,
-            matchedGoodZone = matchedGoodZone,
-            matchedMountainZone = matchedMountainZone
+            matchedGoodZone = effectiveGoodZone,
+            matchedMountainZone = matchedMountainZone,
+            matchedNoReturnZone = matchedNoReturnZone
         )
     }
 
@@ -190,7 +209,8 @@ class SafetySecurityGuard(
             rejectMultipleStops = this.rejectMultipleStops,
             dangerZones = this.dangerZones + newZones.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotBlank() },
             goodZones = this.goodZones,
-            mountainZones = this.mountainZones
+            mountainZones = this.mountainZones,
+            noReturnZones = this.noReturnZones
         )
     }
 
@@ -232,10 +252,8 @@ class SafetySecurityGuard(
             "cumbaya",
             "el batan",
             "bellavista",
-            "mariscal",
+            "la mariscal",
             "plaza foch",
-            "aeropuerto",
-            "tababela",
             "quicentro norte",
             "el bosque",
             "granda centeno",
@@ -245,6 +263,24 @@ class SafetySecurityGuard(
             "floresta",
             "itchimbia",
             "ichimbia"
+        )
+
+        val DEFAULT_QUITO_NO_RETURN_ZONES = setOf(
+            "aeropuerto",
+            "tababela",
+            "puembo",
+            "pifo",
+            "checa",
+            "yaruqui",
+            "el quinche",
+            "quinche",
+            "amaguana",
+            "tambillo",
+            "aloag",
+            "machachi",
+            "mitad del mundo",
+            "calacali",
+            "san antonio de pichincha"
         )
 
         val DEFAULT_QUITO_MOUNTAIN_ZONES = setOf(
@@ -289,5 +325,15 @@ class SafetySecurityGuard(
                 .toSet()
             return if (parsed.isEmpty()) DEFAULT_QUITO_MOUNTAIN_ZONES else parsed
         }
+
+        fun parseNoReturnZones(input: String?): Set<String> {
+            if (input.isNullOrBlank()) return DEFAULT_QUITO_NO_RETURN_ZONES
+            val parsed = input.split(',', '\n', ';')
+                .map { it.trim().lowercase(Locale.ROOT) }
+                .filter { it.isNotBlank() }
+                .toSet()
+            return if (parsed.isEmpty()) DEFAULT_QUITO_NO_RETURN_ZONES else parsed
+        }
     }
 }
+
