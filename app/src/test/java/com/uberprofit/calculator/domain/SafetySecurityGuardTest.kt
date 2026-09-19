@@ -325,5 +325,37 @@ class SafetySecurityGuardTest {
         assertTrue(parsed.contains("pifo"))
         assertTrue(parsed.contains("el quinche"))
     }
+
+    @Test
+    fun testCarcelenBajoIsDangerAndNotConfusedWithCarcelenAltoOrCarcelen() {
+        val guard = SafetySecurityGuard()
+
+        // 1. Carcelen Bajo MUST be a danger zone and NEVER a good zone
+        val bajoText = "UberX $3.80 · 12 min (4.1 km) ★ 4.90 (80) · Destino: Carcelén Bajo, Calle Sabanilla"
+        val bajoResult = guard.evaluate(bajoText)
+        assertFalse("Carcelén Bajo debe ser marcado como inseguro", bajoResult.isSafe)
+        assertTrue(bajoResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals("carcelen bajo", bajoResult.matchedDangerZone)
+        assertNull("Carcelén Bajo no debe tener matchedGoodZone", bajoResult.matchedGoodZone)
+        assertFalse("Carcelén Bajo no debe ser considerado goodDestination", bajoResult.isGoodDestination)
+
+        // 2. Carcelen Alto MUST be safe and a good zone
+        val altoText = "UberX $4.50 · 15 min (5.0 km) ★ 4.95 (150) · Destino: Carcelén Alto, Colegio Einstein"
+        val altoResult = guard.evaluate(altoText)
+        assertTrue("Carcelén Alto debe ser seguro", altoResult.isSafe)
+        assertFalse(altoResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertNull(altoResult.matchedDangerZone)
+        assertEquals("carcelen alto", altoResult.matchedGoodZone)
+        assertTrue(altoResult.isGoodDestination)
+
+        // 3. Carcelen (central/residencial) MUST be safe and a good zone
+        val carcelenText = "UberX $4.00 · 14 min (4.8 km) ★ 4.92 (110) · Destino: Carcelén, Plaza Central"
+        val carcelenResult = guard.evaluate(carcelenText)
+        assertTrue("Carcelén central debe ser seguro", carcelenResult.isSafe)
+        assertFalse(carcelenResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertNull(carcelenResult.matchedDangerZone)
+        assertEquals("carcelen", carcelenResult.matchedGoodZone)
+        assertTrue(carcelenResult.isGoodDestination)
+    }
 }
 

@@ -23,7 +23,7 @@ data class SafetyEvaluation(
     val matchedGoodZone: String? = null,
     val matchedMountainZone: String? = null,
     val matchedNoReturnZone: String? = null,
-    val isGoodDestination: Boolean = matchedGoodZone != null && matchedNoReturnZone == null,
+    val isGoodDestination: Boolean = matchedGoodZone != null && matchedNoReturnZone == null && matchedDangerZone == null,
     val isMountainTerrain: Boolean = matchedMountainZone != null,
     val isNoReturnZone: Boolean = matchedNoReturnZone != null
 )
@@ -130,7 +130,7 @@ class SafetySecurityGuard(
         // 4. Check Danger Zones (Quito)
         val normalizedText = normalize(text)
         var matchedZone: String? = null
-        for (zone in dangerZones) {
+        for (zone in dangerZones.sortedByDescending { it.length }) {
             val normalizedZone = normalize(zone)
             if (normalizedZone.isNotBlank()) {
                 val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
@@ -145,20 +145,22 @@ class SafetySecurityGuard(
 
         // 5. Check Favorable / High-Demand Return Destination Zones (⭐ Destinos Buenos)
         var matchedGoodZone: String? = null
-        for (zone in goodZones) {
-            val normalizedZone = normalize(zone)
-            if (normalizedZone.isNotBlank()) {
-                val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
-                if (pattern.containsMatchIn(normalizedText)) {
-                    matchedGoodZone = zone
-                    break
+        if (matchedZone == null) {
+            for (zone in goodZones.sortedByDescending { it.length }) {
+                val normalizedZone = normalize(zone)
+                if (normalizedZone.isNotBlank()) {
+                    val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
+                    if (pattern.containsMatchIn(normalizedText)) {
+                        matchedGoodZone = zone
+                        break
+                    }
                 }
             }
         }
 
         // 6. Check Steep Mountain Incline Zones (⛰️ Pendientes de Quito para Groove 1.5L)
         var matchedMountainZone: String? = null
-        for (zone in mountainZones) {
+        for (zone in mountainZones.sortedByDescending { it.length }) {
             val normalizedZone = normalize(zone)
             if (normalizedZone.isNotBlank()) {
                 val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
@@ -171,7 +173,7 @@ class SafetySecurityGuard(
 
         // 7. Check No-Return / Deadhead Trap Zones (🟠 Sectores Sin Retorno / Kilómetros Muertos)
         var matchedNoReturnZone: String? = null
-        for (zone in noReturnZones) {
+        for (zone in noReturnZones.sortedByDescending { it.length }) {
             val normalizedZone = normalize(zone)
             if (normalizedZone.isNotBlank()) {
                 val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
@@ -184,7 +186,7 @@ class SafetySecurityGuard(
 
         val isSafe = flags.isEmpty()
         val warningMsg = if (warnings.isNotEmpty()) warnings.joinToString(" · ") else null
-        val effectiveGoodZone = if (matchedNoReturnZone != null) null else matchedGoodZone
+        val effectiveGoodZone = if (matchedZone != null || matchedNoReturnZone != null) null else matchedGoodZone
 
         return SafetyEvaluation(
             isSafe = isSafe,
@@ -233,6 +235,9 @@ class SafetySecurityGuard(
             "la argelia",
             "pisuli",
             "roldos",
+            "jaime roldos",
+            "carcelen bajo",
+            "san jose de moran",
             "guamani",
             "la ferroviaria",
             "solanda",
@@ -262,7 +267,14 @@ class SafetySecurityGuard(
             "la floresta",
             "floresta",
             "itchimbia",
-            "ichimbia"
+            "ichimbia",
+            "ponceano",
+            "ponceano alto",
+            "ponceano bajo",
+            "carcelen",
+            "carcelen alto",
+            "condado shopping",
+            "solca"
         )
 
         val DEFAULT_QUITO_NO_RETURN_ZONES = setOf(

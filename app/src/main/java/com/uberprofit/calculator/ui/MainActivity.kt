@@ -659,16 +659,21 @@ class MainActivity : AppCompatActivity() {
         switchRejectMultiStops.isChecked = prefs.getBoolean(KEY_REJECT_MULTI_STOPS, true)
         val defaultZones = SafetySecurityGuard.DEFAULT_QUITO_DANGER_ZONES.sorted().joinToString(", ")
         val rawDanger = prefs.getString(KEY_DANGER_ZONES, defaultZones) ?: defaultZones
-        val cleanedDanger = rawDanger.split(',').map { it.trim() }
-            .filter { !it.equals("la tola", ignoreCase = true) && !it.equals("tola", ignoreCase = true) }
-            .joinToString(", ")
-        etDangerZones.setText(cleanedDanger)
+        val dangerList = rawDanger.split(',').map { it.trim() }
+            .filter { !it.equals("la tola", ignoreCase = true) && !it.equals("tola", ignoreCase = true) && !it.equals("carcelen", ignoreCase = true) && !it.equals("carcelen alto", ignoreCase = true) }
+            .toMutableList()
+        listOf("carcelen bajo", "san jose de moran", "jaime roldos").forEach { zone ->
+            if (dangerList.none { it.equals(zone, ignoreCase = true) }) {
+                dangerList.add(zone)
+            }
+        }
+        etDangerZones.setText(dangerList.joinToString(", "))
 
         val defaultGoodZones = SafetySecurityGuard.DEFAULT_QUITO_GOOD_ZONES.sorted().joinToString(", ")
         val rawGood = prefs.getString(KEY_GOOD_ZONES, defaultGoodZones) ?: defaultGoodZones
         val goodList = rawGood.split(',').map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
-        goodList.removeAll { it.equals("aeropuerto", ignoreCase = true) || it.equals("tababela", ignoreCase = true) }
-        listOf("la tola", "la floresta", "itchimbia").forEach { zone ->
+        goodList.removeAll { it.equals("aeropuerto", ignoreCase = true) || it.equals("tababela", ignoreCase = true) || it.equals("carcelen bajo", ignoreCase = true) }
+        listOf("la tola", "la floresta", "itchimbia", "ponceano", "ponceano alto", "ponceano bajo", "carcelen", "carcelen alto", "condado shopping", "solca").forEach { zone ->
             if (goodList.none { it.equals(zone, ignoreCase = true) }) {
                 goodList.add(zone)
             }
@@ -896,13 +901,13 @@ class MainActivity : AppCompatActivity() {
             val rejectCash = prefs.getBoolean(KEY_REJECT_CASH, true)
             val rejectMultiStops = prefs.getBoolean(KEY_REJECT_MULTI_STOPS, true)
             val zonesString = prefs.getString(KEY_DANGER_ZONES, null)
-            val parsedZones = SafetySecurityGuard.parseZones(zonesString)
-                .filter { !it.equals("la tola", ignoreCase = true) && !it.equals("tola", ignoreCase = true) }
-                .toSet()
+            val parsedZones = (SafetySecurityGuard.parseZones(zonesString)
+                .filter { !it.equals("la tola", ignoreCase = true) && !it.equals("tola", ignoreCase = true) && !it.equals("carcelen", ignoreCase = true) && !it.equals("carcelen alto", ignoreCase = true) }
+                .toSet() + setOf("carcelen bajo", "san jose de moran", "jaime roldos"))
             val goodZonesString = prefs.getString(KEY_GOOD_ZONES, null)
             val parsedGoodZones = (SafetySecurityGuard.parseGoodZones(goodZonesString) +
-                setOf("la tola", "tola", "la floresta", "floresta", "itchimbia", "ichimbia"))
-                .filter { !it.equals("aeropuerto", ignoreCase = true) && !it.equals("tababela", ignoreCase = true) }
+                setOf("la tola", "tola", "la floresta", "floresta", "itchimbia", "ichimbia", "ponceano", "ponceano alto", "ponceano bajo", "carcelen", "carcelen alto", "condado shopping", "solca"))
+                .filter { !it.equals("aeropuerto", ignoreCase = true) && !it.equals("tababela", ignoreCase = true) && !it.equals("carcelen bajo", ignoreCase = true) }
                 .toSet()
             val noReturnZonesString = prefs.getString(KEY_NO_RETURN_ZONES, null)
             val parsedNoReturnZones = SafetySecurityGuard.parseNoReturnZones(noReturnZonesString)
