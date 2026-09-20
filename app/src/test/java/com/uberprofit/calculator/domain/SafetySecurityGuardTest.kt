@@ -357,5 +357,70 @@ class SafetySecurityGuardTest {
         assertEquals("carcelen", carcelenResult.matchedGoodZone)
         assertTrue(carcelenResult.isGoodDestination)
     }
+
+    @Test
+    fun testExclusiveZoneMode_whenDisabled_doesNotFlagOutsideZones() {
+        val guardDisabled = SafetySecurityGuard(exclusiveZoneEnabled = false)
+        val text = "UberX $6.00 · 18 min (7.0 km) ★ 4.90 (80) · Destino: La Carolina"
+        val result = guardDisabled.evaluate(text)
+
+        assertFalse(result.isExclusiveZoneActive)
+        assertFalse(result.isOutsideExclusiveZone)
+        assertNull(result.matchedExclusiveZone)
+        assertFalse(result.flags.contains(SafetyFlag.OUTSIDE_EXCLUSIVE_ZONE))
+    }
+
+    @Test
+    fun testExclusiveZoneMode_whenEnabled_detectsInsideZones() {
+        val guardEnabled = SafetySecurityGuard(exclusiveZoneEnabled = true)
+
+        // Destination inside exclusive zone (e.g. Ponceano Alto)
+        val insideText = "UberX $3.50 · 10 min (3.2 km) ★ 4.92 (95) · Destino: Ponceano Alto"
+        val insideResult = guardEnabled.evaluate(insideText)
+
+        assertTrue(insideResult.isExclusiveZoneActive)
+        assertFalse(insideResult.isOutsideExclusiveZone)
+        assertEquals("ponceano alto", insideResult.matchedExclusiveZone)
+        assertFalse(insideResult.flags.contains(SafetyFlag.OUTSIDE_EXCLUSIVE_ZONE))
+        assertTrue(insideResult.isSafe)
+    }
+
+    @Test
+    fun testExclusiveZoneMode_whenEnabled_flagsOutsideZones() {
+        val guardEnabled = SafetySecurityGuard(exclusiveZoneEnabled = true)
+
+        // Destination outside exclusive zone (e.g. La Floresta)
+        val outsideText = "UberX $8.00 · 25 min (12.0 km) ★ 4.95 (140) · Destino: La Floresta"
+        val outsideResult = guardEnabled.evaluate(outsideText)
+
+        assertTrue(outsideResult.isExclusiveZoneActive)
+        assertTrue(outsideResult.isOutsideExclusiveZone)
+        assertNull(outsideResult.matchedExclusiveZone)
+        assertTrue(outsideResult.flags.contains(SafetyFlag.OUTSIDE_EXCLUSIVE_ZONE))
+        assertTrue(outsideResult.warningMessage?.contains("FUERA DE ZONA TURBO") == true)
+    }
+
+    @Test
+    fun testExclusiveZoneMode_dangerZoneStillTriggersDanger() {
+        val guardEnabled = SafetySecurityGuard(exclusiveZoneEnabled = true)
+
+        // Even in exclusive mode, Carcelén Bajo must be flagged as DANGER_ZONE
+        val dangerText = "UberX $3.80 · 12 min (4.1 km) ★ 4.90 (80) · Destino: Carcelén Bajo"
+        val dangerResult = guardEnabled.evaluate(dangerText)
+
+        assertFalse("Debe ser marcado como inseguro", dangerResult.isSafe)
+        assertTrue(dangerResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals("carcelen bajo", dangerResult.matchedDangerZone)
+    }
+
+    @Test
+    fun parseExclusiveZones_splitsInputProperly() {
+        val rawInput = "Ponceano, Carcelén\nCotocollao; El Condado"
+        val parsed = SafetySecurityGuard.parseExclusiveZones(rawInput)
+        assertTrue(parsed.contains("ponceano"))
+        assertTrue(parsed.contains("carcelén") || parsed.contains("carcelen"))
+        assertTrue(parsed.contains("cotocollao"))
+        assertTrue(parsed.contains("el condado"))
+    }
 }
 

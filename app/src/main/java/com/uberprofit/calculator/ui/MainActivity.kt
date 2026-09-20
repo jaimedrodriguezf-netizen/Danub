@@ -71,6 +71,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnResetGoodZones: Button
     private lateinit var etNoReturnZones: EditText
     private lateinit var btnResetNoReturnZones: Button
+    private lateinit var switchExclusiveZoneMode: SwitchCompat
+    private lateinit var etExclusiveZones: EditText
+    private lateinit var btnResetExclusiveZones: Button
     private lateinit var etMountainZones: EditText
     private lateinit var btnResetMountainZones: Button
     private var btnSaveSecurityFilters: Button? = null
@@ -136,9 +139,24 @@ class MainActivity : AppCompatActivity() {
         btnResetGoodZones = findViewById(R.id.btnResetGoodZones)
         etNoReturnZones = findViewById(R.id.etNoReturnZones)
         btnResetNoReturnZones = findViewById(R.id.btnResetNoReturnZones)
+        switchExclusiveZoneMode = findViewById(R.id.switchExclusiveZoneMode)
+        etExclusiveZones = findViewById(R.id.etExclusiveZones)
+        btnResetExclusiveZones = findViewById(R.id.btnResetExclusiveZones)
         etMountainZones = findViewById(R.id.etMountainZones)
         btnResetMountainZones = findViewById(R.id.btnResetMountainZones)
         btnSaveSecurityFilters = findViewById(R.id.btnSaveSecurityFilters)
+
+        switchExclusiveZoneMode.setOnCheckedChangeListener { _, isChecked ->
+            saveConfig()
+            val msg = if (isChecked) "🎯 Modo Zona Exclusiva (Turbo+) ACTIVADO" else "Modo Zona Exclusiva DESACTIVADO"
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        }
+
+        btnResetExclusiveZones.setOnClickListener {
+            val defaults = SafetySecurityGuard.DEFAULT_QUITO_EXCLUSIVE_ZONES.sorted().joinToString(", ")
+            etExclusiveZones.setText(defaults)
+            Toast.makeText(this, "Polígono Turbo+ restablecido 🎯", Toast.LENGTH_SHORT).show()
+        }
 
         btnSaveOperatingCosts.setOnClickListener {
             saveConfig()
@@ -681,6 +699,9 @@ class MainActivity : AppCompatActivity() {
         etGoodZones.setText(goodList.joinToString(", "))
         val defaultNoReturnZones = SafetySecurityGuard.DEFAULT_QUITO_NO_RETURN_ZONES.sorted().joinToString(", ")
         etNoReturnZones.setText(prefs.getString(KEY_NO_RETURN_ZONES, defaultNoReturnZones))
+        switchExclusiveZoneMode.isChecked = prefs.getBoolean(KEY_EXCLUSIVE_ZONE_ENABLED, false)
+        val defaultExclusiveZones = SafetySecurityGuard.DEFAULT_QUITO_EXCLUSIVE_ZONES.sorted().joinToString(", ")
+        etExclusiveZones.setText(prefs.getString(KEY_EXCLUSIVE_ZONES, defaultExclusiveZones))
         val defaultMountainZones = SafetySecurityGuard.DEFAULT_QUITO_MOUNTAIN_ZONES.sorted().joinToString(", ")
         etMountainZones.setText(prefs.getString(KEY_MOUNTAIN_ZONES, defaultMountainZones))
         etSupabaseUrl.setText(prefs.getString(KEY_SUPABASE_URL, DEFAULT_SUPABASE_URL))
@@ -708,6 +729,8 @@ class MainActivity : AppCompatActivity() {
         val dangerZones = etDangerZones.text.toString().trim()
         val goodZones = etGoodZones.text.toString().trim()
         val noReturnZones = etNoReturnZones.text.toString().trim()
+        val exclusiveEnabled = switchExclusiveZoneMode.isChecked
+        val exclusiveZones = etExclusiveZones.text.toString().trim()
         val mountainZones = etMountainZones.text.toString().trim()
         val supabaseUrl = etSupabaseUrl.text.toString().trim()
         val supabaseKey = etSupabaseKey.text.toString().trim()
@@ -733,6 +756,8 @@ class MainActivity : AppCompatActivity() {
             putString(KEY_DANGER_ZONES, dangerZones)
             putString(KEY_GOOD_ZONES, goodZones)
             putString(KEY_NO_RETURN_ZONES, noReturnZones)
+            putBoolean(KEY_EXCLUSIVE_ZONE_ENABLED, exclusiveEnabled)
+            putString(KEY_EXCLUSIVE_ZONES, exclusiveZones)
             putString(KEY_MOUNTAIN_ZONES, mountainZones)
             putString(KEY_SUPABASE_URL, supabaseUrl)
             putString(KEY_SUPABASE_KEY, supabaseKey)
@@ -823,6 +848,8 @@ class MainActivity : AppCompatActivity() {
         const val KEY_DANGER_ZONES = "danger_zones"
         const val KEY_GOOD_ZONES = "good_zones"
         const val KEY_NO_RETURN_ZONES = "no_return_zones"
+        const val KEY_EXCLUSIVE_ZONE_ENABLED = "exclusive_zone_enabled"
+        const val KEY_EXCLUSIVE_ZONES = "exclusive_zones"
         const val KEY_MOUNTAIN_ZONES = "mountain_zones"
         const val KEY_SUPABASE_URL = "supabase_url"
         const val KEY_SUPABASE_KEY = "supabase_anon_key"
@@ -911,6 +938,9 @@ class MainActivity : AppCompatActivity() {
                 .toSet()
             val noReturnZonesString = prefs.getString(KEY_NO_RETURN_ZONES, null)
             val parsedNoReturnZones = SafetySecurityGuard.parseNoReturnZones(noReturnZonesString)
+            val exclusiveEnabled = prefs.getBoolean(KEY_EXCLUSIVE_ZONE_ENABLED, false)
+            val exclusiveZonesString = prefs.getString(KEY_EXCLUSIVE_ZONES, null)
+            val parsedExclusiveZones = SafetySecurityGuard.parseExclusiveZones(exclusiveZonesString)
             val mountainZonesString = prefs.getString(KEY_MOUNTAIN_ZONES, null)
             val parsedMountainZones = SafetySecurityGuard.parseMountainZones(mountainZonesString)
                 .filter { !it.equals("la tola", ignoreCase = true) && !it.equals("itchimbia", ignoreCase = true) }
@@ -924,7 +954,9 @@ class MainActivity : AppCompatActivity() {
                 dangerZones = parsedZones,
                 goodZones = parsedGoodZones,
                 mountainZones = parsedMountainZones,
-                noReturnZones = parsedNoReturnZones
+                noReturnZones = parsedNoReturnZones,
+                exclusiveZoneEnabled = exclusiveEnabled,
+                exclusiveZones = parsedExclusiveZones
             )
             cachedSafetyGuard = guard
             return guard

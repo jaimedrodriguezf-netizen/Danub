@@ -8,7 +8,8 @@ enum class SafetyFlag {
     LOW_TRIPS_COUNT,
     CASH_PAYMENT,
     MULTIPLE_STOPS,
-    DANGER_ZONE
+    DANGER_ZONE,
+    OUTSIDE_EXCLUSIVE_ZONE
 }
 
 data class SafetyEvaluation(
@@ -23,6 +24,9 @@ data class SafetyEvaluation(
     val matchedGoodZone: String? = null,
     val matchedMountainZone: String? = null,
     val matchedNoReturnZone: String? = null,
+    val matchedExclusiveZone: String? = null,
+    val isExclusiveZoneActive: Boolean = false,
+    val isOutsideExclusiveZone: Boolean = false,
     val isGoodDestination: Boolean = matchedGoodZone != null && matchedNoReturnZone == null && matchedDangerZone == null,
     val isMountainTerrain: Boolean = matchedMountainZone != null,
     val isNoReturnZone: Boolean = matchedNoReturnZone != null
@@ -38,6 +42,7 @@ data class SafetyEvaluation(
  * 6. Favorable destination zones (Quito whitelist ⭐)
  * 7. Mountain/steep slope topography zones (Quito high grades ⛰️)
  * 8. No-return / deadhead risk zones (Quito suburbs 🟠)
+ * 9. Exclusive target zone mode (Quito Turbo+ promo polygon 🎯)
  */
 class SafetySecurityGuard(
     val minPassengerRating: Double = DEFAULT_MIN_RATING,
@@ -47,7 +52,9 @@ class SafetySecurityGuard(
     val dangerZones: Set<String> = DEFAULT_QUITO_DANGER_ZONES,
     val goodZones: Set<String> = DEFAULT_QUITO_GOOD_ZONES,
     val mountainZones: Set<String> = DEFAULT_QUITO_MOUNTAIN_ZONES,
-    val noReturnZones: Set<String> = DEFAULT_QUITO_NO_RETURN_ZONES
+    val noReturnZones: Set<String> = DEFAULT_QUITO_NO_RETURN_ZONES,
+    val exclusiveZoneEnabled: Boolean = false,
+    val exclusiveZones: Set<String> = DEFAULT_QUITO_EXCLUSIVE_ZONES
 ) {
 
     private val ratingRegex = Regex("""(?:[★⭐*]\s*([4-5](?:[.,][0-9]{1,2})))\b|\b([4-5](?:[.,][0-9]{1,2}))\s*[★⭐*]""")
@@ -184,6 +191,27 @@ class SafetySecurityGuard(
             }
         }
 
+        // 8. Check Exclusive Target Zone Mode (🎯 Modo Zona Exclusiva / Turbo+)
+        var matchedExclusiveZone: String? = null
+        var isOutsideExclusiveZone = false
+        if (exclusiveZoneEnabled) {
+            for (zone in exclusiveZones.sortedByDescending { it.length }) {
+                val normalizedZone = normalize(zone)
+                if (normalizedZone.isNotBlank()) {
+                    val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
+                    if (pattern.containsMatchIn(normalizedText)) {
+                        matchedExclusiveZone = zone
+                        break
+                    }
+                }
+            }
+            if (matchedExclusiveZone == null) {
+                isOutsideExclusiveZone = true
+                flags.add(SafetyFlag.OUTSIDE_EXCLUSIVE_ZONE)
+                warnings.add("FUERA DE ZONA TURBO ⛔")
+            }
+        }
+
         val isSafe = flags.isEmpty()
         val warningMsg = if (warnings.isNotEmpty()) warnings.joinToString(" · ") else null
         val effectiveGoodZone = if (matchedZone != null || matchedNoReturnZone != null) null else matchedGoodZone
@@ -199,7 +227,10 @@ class SafetySecurityGuard(
             matchedDangerZone = matchedZone,
             matchedGoodZone = effectiveGoodZone,
             matchedMountainZone = matchedMountainZone,
-            matchedNoReturnZone = matchedNoReturnZone
+            matchedNoReturnZone = matchedNoReturnZone,
+            matchedExclusiveZone = matchedExclusiveZone,
+            isExclusiveZoneActive = exclusiveZoneEnabled,
+            isOutsideExclusiveZone = isOutsideExclusiveZone
         )
     }
 
@@ -212,7 +243,9 @@ class SafetySecurityGuard(
             dangerZones = this.dangerZones + newZones.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotBlank() },
             goodZones = this.goodZones,
             mountainZones = this.mountainZones,
-            noReturnZones = this.noReturnZones
+            noReturnZones = this.noReturnZones,
+            exclusiveZoneEnabled = this.exclusiveZoneEnabled,
+            exclusiveZones = this.exclusiveZones
         )
     }
 
@@ -345,6 +378,32 @@ class SafetySecurityGuard(
                 .filter { it.isNotBlank() }
                 .toSet()
             return if (parsed.isEmpty()) DEFAULT_QUITO_NO_RETURN_ZONES else parsed
+        }
+
+        val DEFAULT_QUITO_EXCLUSIVE_ZONES = setOf(
+            "ponceano",
+            "ponceano alto",
+            "ponceano bajo",
+            "carcelen",
+            "carcelen alto",
+            "cotocollao",
+            "el condado",
+            "condado",
+            "condado shopping",
+            "solca",
+            "parque ingles",
+            "bicentenario",
+            "san isidro del inca",
+            "la concepcion"
+        )
+
+        fun parseExclusiveZones(input: String?): Set<String> {
+            if (input.isNullOrBlank()) return DEFAULT_QUITO_EXCLUSIVE_ZONES
+            val parsed = input.split(',', '\n', ';')
+                .map { it.trim().lowercase(Locale.ROOT) }
+                .filter { it.isNotBlank() }
+                .toSet()
+            return if (parsed.isEmpty()) DEFAULT_QUITO_EXCLUSIVE_ZONES else parsed
         }
     }
 }

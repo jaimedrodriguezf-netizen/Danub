@@ -198,5 +198,54 @@ class ProfitabilityCategorizerTest {
         val category = categorizer.categorize(metrics, config, safeNoReturn)
         assertEquals(Category.ACCEPTABLE, category)
     }
+
+    @Test
+    fun testCategorizeDowngradedToAcceptableWhenOutsideExclusiveZone() {
+        // High paying trip: base category is GREAT ($1.00/km net, $20.0/hr)
+        val metrics = createMetrics(netProfit = 10.0, netRatePerKm = 1.00, hourlyRate = 20.0)
+
+        val outsideExclusive = SafetyEvaluation(
+            isSafe = false,
+            flags = listOf(SafetyFlag.OUTSIDE_EXCLUSIVE_ZONE),
+            isExclusiveZoneActive = true,
+            isOutsideExclusiveZone = true
+        )
+
+        val category = categorizer.categorize(metrics, config, outsideExclusive)
+        assertEquals(Category.ACCEPTABLE, category)
+    }
+
+    @Test
+    fun testCategorizeGoodDowngradedToAcceptableWhenOutsideExclusiveZone() {
+        // Base category is GOOD ($0.60/km net, $13.0/hr)
+        val metrics = createMetrics(netProfit = 6.0, netRatePerKm = 0.60, hourlyRate = 13.0)
+
+        val outsideExclusive = SafetyEvaluation(
+            isSafe = false,
+            flags = listOf(SafetyFlag.OUTSIDE_EXCLUSIVE_ZONE),
+            isExclusiveZoneActive = true,
+            isOutsideExclusiveZone = true
+        )
+
+        val category = categorizer.categorize(metrics, config, outsideExclusive)
+        assertEquals(Category.ACCEPTABLE, category)
+    }
+
+    @Test
+    fun testCategorizePreservedWhenInsideExclusiveZone() {
+        // High paying trip: base category is GREAT ($1.00/km net, $20.0/hr)
+        val metrics = createMetrics(netProfit = 10.0, netRatePerKm = 1.00, hourlyRate = 20.0)
+
+        val insideExclusive = SafetyEvaluation(
+            isSafe = true,
+            flags = emptyList(),
+            isExclusiveZoneActive = true,
+            isOutsideExclusiveZone = false,
+            matchedExclusiveZone = "ponceano alto"
+        )
+
+        val category = categorizer.categorize(metrics, config, insideExclusive)
+        assertEquals(Category.GREAT, category)
+    }
 }
 

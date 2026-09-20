@@ -46,6 +46,13 @@ class ProfitabilityCategorizer {
             }
         }
 
+        // Exclusive zone penalty: trips going outside user's active promotional zone degrade to ACCEPTABLE
+        if (safety?.isExclusiveZoneActive == true && safety.isOutsideExclusiveZone) {
+            if (finalCategory == Category.GREAT || finalCategory == Category.GOOD) {
+                finalCategory = Category.ACCEPTABLE
+            }
+        }
+
         return finalCategory
     }
 }

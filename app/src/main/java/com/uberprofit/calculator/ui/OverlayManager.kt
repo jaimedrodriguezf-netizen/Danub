@@ -621,6 +621,8 @@ class OverlayManager(context: Context) {
                 }
                 safety.isCash -> "💵\nEFEC" to Color.parseColor("#D97706")
                 safety.hasMultipleStops -> "🛑\nPARAD" to Color.parseColor("#EA580C")
+                safety.isExclusiveZoneActive && safety.isOutsideExclusiveZone -> "⛔\nFUERA" to Color.parseColor("#EA580C")
+                safety.isExclusiveZoneActive && safety.matchedExclusiveZone != null -> "🎯\nTURBO" to Color.parseColor("#0D9488")
                 isUnsafe -> "⚠️\nRIESG" to Color.parseColor("#DC2626")
                 safety.matchedNoReturnZone != null -> {
                     val ratingStr = safety.detectedRating?.let { String.format(Locale.US, "%.1f★", it) } ?: "S/RET"
@@ -692,7 +694,7 @@ class OverlayManager(context: Context) {
             tvSafetyFullDetails?.text = "$ratingStr$tripsStr"
             tvSafetyFullDetails?.visibility = if (ratingStr.isNotEmpty() || tripsStr.isNotEmpty()) View.VISIBLE else View.GONE
 
-            // 3. Context alerts (Mountain / Long pickup / Pickup deadhead / Return deadhead)
+            // 3. Context alerts (Mountain / Long pickup / Pickup deadhead / Return deadhead / Exclusive zone)
             val contextAlerts = mutableListOf<String>()
             if (!evaluation.metrics.pickupWarning.isNullOrEmpty()) {
                 contextAlerts.add(evaluation.metrics.pickupWarning)
@@ -714,11 +716,19 @@ class OverlayManager(context: Context) {
             if (safety?.matchedNoReturnZone != null) {
                 contextAlerts.add("🟠 S/RET: ${safety.matchedNoReturnZone.take(8).uppercase(Locale.US)}")
             }
+            if (safety?.isExclusiveZoneActive == true) {
+                if (safety.isOutsideExclusiveZone) {
+                    contextAlerts.add("⛔ FUERA DE ZONA TURBO")
+                } else if (safety.matchedExclusiveZone != null) {
+                    contextAlerts.add("🎯 EN ZONA: ${safety.matchedExclusiveZone.take(8).uppercase(Locale.US)}")
+                }
+            }
 
             if (contextAlerts.isNotEmpty()) {
                 tvContextBadge?.text = contextAlerts.joinToString("\n")
                 val tintColor = when {
                     evaluation.metrics.isLongPickup -> Color.parseColor("#DC2626")
+                    safety?.isExclusiveZoneActive == true && safety.isOutsideExclusiveZone -> Color.parseColor("#EA580C")
                     safety?.matchedNoReturnZone != null -> Color.parseColor("#D97706")
                     else -> Color.parseColor("#334155")
                 }
