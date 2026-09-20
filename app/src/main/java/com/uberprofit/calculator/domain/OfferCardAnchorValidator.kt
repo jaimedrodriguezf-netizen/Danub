@@ -52,6 +52,15 @@ class OfferCardAnchorValidator {
             return false
         }
 
+        // Reject map quest/challenge cards or idle searching screens without an explicit action button
+        val isQuestOrChallenge = lower.contains("desafío") || lower.contains("desafio") ||
+                                 lower.contains("adicionales por realizar")
+        val isIdleSearching = (lower.contains("buscando solicitud") || lower.contains("buscando viajes"))
+        val isZeroRadar = (lower.contains("radar de solicitud de viaje 0") || lower.contains("radar de solicitud de viaje o"))
+        if ((isQuestOrChallenge || isIdleSearching || isZeroRadar) && !actionButtonRegex.containsMatchIn(text)) {
+            return false
+        }
+
         // Clean out map surge bonuses so they don't trigger false currency anchors
         val cleanText = text.replace(mapSurgeRegex, " ")
 

@@ -49,14 +49,38 @@ class OcrThrottlePolicyTest {
     }
 
     @Test
-    fun shouldRemainDormantWhenUberInBackgroundToPreventThermalRunaway() {
+    fun shouldScanAtBackgroundCadenceWhenUberInBackground() {
         policy.isUberForeground = false
-        val shouldProcess = policy.shouldProcess(
-            currentTimeMs = 10000L,
+        policy.backgroundScanIntervalMs = 2500L
+        // At 1000ms elapsed (< 2500ms), should not process yet
+        val tooSoon = policy.shouldProcess(
+            currentTimeMs = 2000L,
             lastScanTimeMs = 1000L,
             isProcessing = false
         )
-        assertFalse("Con Uber en segundo plano (otra app en pantalla), el OCR debe permanecer 100% dormido", shouldProcess)
+        assertFalse("No debe procesar antes de cumplir el intervalo de segundo plano", tooSoon)
+
+        // At 3000ms elapsed (>= 2500ms), should process to catch floating offers/notifications
+        val onTime = policy.shouldProcess(
+            currentTimeMs = 4000L,
+            lastScanTimeMs = 1000L,
+            isProcessing = false
+        )
+        assertTrue("Debe procesar en segundo plano tras 2500ms para atrapar ofertas flotantes sobre navegación", onTime)
+    }
+
+    @Test
+    fun shouldScanInTripEvenIfUberInBackgroundDuringNavigation() {
+        policy.isInTrip = true
+        policy.isUberForeground = false
+        policy.inTripScanIntervalMs = 2000L
+
+        val onTime = policy.shouldProcess(
+            currentTimeMs = 3500L,
+            lastScanTimeMs = 1000L,
+            isProcessing = false
+        )
+        assertTrue("Durante viaje activo con navegación externa (Maps/Waze), debe procesar ofertas en cola", onTime)
     }
 
     @Test

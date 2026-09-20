@@ -156,4 +156,73 @@ class RealWorldOfferSimulationTest {
         // Effective rate per km is ~0.22/km ($5.76 / 26.7km)
         assertEquals(0.22, evaluation.offer.pay / evaluation.metrics.totalDistanceKm, 0.01)
     }
+
+    @Test
+    fun testRealWorldQuitoReport_de851857_1_81_Kennedy() {
+        val ocr = """
+            UberX Exclusivo
+            ${'$'}1.81
+            ${'$'}0.24/km (estimado)
+            Identidad digital verificada o Tarjeta
+            ★ 4.92 (622)
+            A 3 min (0.9 km)
+            Domingo Juan, Quito Norte, Cotocollao
+            Viaje: 17 min (6.4 km)
+            Av. Río Amazonas N45-96, Kennedy
+            Aceptar
+        """.trimIndent()
+
+        val evaluation = calculator.evaluateOfferText(ocr, driverConfig)
+
+        assertEquals(1.81, evaluation.offer.pay, 0.001)
+        assertEquals(7.3, evaluation.metrics.totalDistanceKm, 0.05)
+        assertEquals(20, evaluation.metrics.totalDurationMinutes)
+        assertEquals(Category.POOR, evaluation.category)
+    }
+
+    @Test
+    fun testRealWorldQuitoReport_d04e3980_1_22_Cochapamba() {
+        val ocr = """
+            UberX Exclusivo
+            ${'$'}1.22
+            ${'$'}0.29/km (estimado)
+            Identidad digital verificada o Tarjeta
+            ★ 4.91 (672)
+            A 3 min (0.5 km)
+            Hernando de Soto, Quito Norte, Cotocollao
+            Viaje: 8 min (3.7 km)
+            Manuel Valdiviezo 153, El Pinar Alto, Cochapamba
+            Aceptar
+        """.trimIndent()
+
+        val evaluation = calculator.evaluateOfferText(ocr, driverConfig)
+
+        assertEquals(1.22, evaluation.offer.pay, 0.001)
+        assertEquals(4.2, evaluation.metrics.totalDistanceKm, 0.05)
+        assertEquals(11, evaluation.metrics.totalDurationMinutes)
+        assertEquals(Category.POOR, evaluation.category)
+    }
+
+    @Test
+    fun testRealWorldQuitoReport_9846cd72_2_59_ElCondado() {
+        val ocr = """
+            UberX Exclusivo
+            ${'$'}2.59
+            ${'$'}0.27/km (estimado)
+            Identidad digital verificada o Tarjeta
+            ★ 4.93 (455)
+            A 3 min (0.7 km)
+            Ángel Ludeña, Quito Norte, Cotocollao
+            Viaje: 22 min (8.9 km)
+            N92, La Campiña, El Condado
+            Aceptar
+        """.trimIndent()
+
+        val evaluation = calculator.evaluateOfferText(ocr, driverConfig)
+
+        assertEquals(2.59, evaluation.offer.pay, 0.001)
+        assertEquals(9.6, evaluation.metrics.totalDistanceKm, 0.05)
+        assertEquals(25, evaluation.metrics.totalDurationMinutes)
+        assertEquals(Category.POOR, evaluation.category)
+    }
 }

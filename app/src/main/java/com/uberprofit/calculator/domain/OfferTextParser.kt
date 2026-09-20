@@ -16,6 +16,15 @@ class OfferTextParser {
         RegexOption.IGNORE_CASE
     )
 
+    // Regex to strip quest/challenge promo cards and points (e.g. "Desafío", "$31 adicionales por realizar 60 soli...", "30/60", "1010 puntos")
+    private val questChallengeRegex = Regex(
+        """\b(?:desaf[íi]o|adicionales\s+por\s+realizar|nivel\s+diamante|nivel\s+platino|nivel\s+oro|socio\s+de\s+la\s+app)\b[^\n]*|""" +
+        """\b[0-9]+\/[0-9]+\s*(?:solicitudes?|viajes?)?\b|""" +
+        """\b[0-9]+\s*puntos\b|""" +
+        """\b[${'$'}€£¥]\s*[0-9]+(?:\.[0-9]+)?\s*adicionales?\b[^\n]*""",
+        RegexOption.IGNORE_CASE
+    )
+
     // Regex for pay with explicit currency indicators (restricted to horizontal whitespace to avoid newline bridging)
     private val explicitPayRegex = Regex(
         """(?:$currencyPrefixPattern[ \t]*([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?))|""" +
@@ -126,6 +135,9 @@ class OfferTextParser {
 
         // Strip out driver daily earnings, balance, and stats so they never contaminate trip calculations
         cleanedText = cleanedText.replace(topBarStatsRegex, " ")
+
+        // Strip out quest/challenge promo cards (e.g. Desafío $31 por 60 viajes)
+        cleanedText = cleanedText.replace(questChallengeRegex, " ")
 
         // Strip out system status bar (clock, battery, VPN, etc.)
         cleanedText = cleanedText.replace(statusBarRegex, " ")

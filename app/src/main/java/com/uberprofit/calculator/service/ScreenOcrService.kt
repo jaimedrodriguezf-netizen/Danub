@@ -75,11 +75,14 @@ class ScreenOcrService : Service() {
 
     @Volatile
     private var isProcessingFrame = false
+    private var frameProcessingStartTime = 0L
+    private var ocrWatchdogJob: Job? = null
     private var lastScanTimestamp = 0L
     private val throttlePolicy = OcrThrottlePolicy(
         scanIntervalMs = SCAN_INTERVAL_IDLE_MS,
         activeOfferScanIntervalMs = SCAN_INTERVAL_ACTIVE_OFFER_MS,
-        inTripScanIntervalMs = SCAN_INTERVAL_IN_TRIP_MS
+        inTripScanIntervalMs = SCAN_INTERVAL_IN_TRIP_MS,
+        backgroundScanIntervalMs = SCAN_INTERVAL_BACKGROUND_MS
     )
     private var lastProcessedText = ""
     private var clearOfferJob: Job? = null
@@ -242,7 +245,7 @@ class ScreenOcrService : Service() {
             captureWidth,
             captureHeight,
             PixelFormat.RGBA_8888,
-            2
+            4
         )
 
         imageReader?.setOnImageAvailableListener({ reader ->
@@ -259,6 +262,30 @@ class ScreenOcrService : Service() {
             null,
             backgroundHandler
         )
+
+        ocrWatchdogJob?.cancel()
+        ocrWatchdogJob = serviceScope.launch {
+            while (isServiceRunning) {
+                delay(4000L)
+                val now = SystemClock.uptimeMillis()
+                if (!throttlePolicy.isDriverOffline) {
+                    val silenceElapsed = now - lastScanTimestamp
+                    if (silenceElapsed > 7000L) {
+                        if (isProcessingFrame && (now - frameProcessingStartTime > 3500L)) {
+                            AppLogger.w(TAG, "Watchdog OCR: liberando frame trabado tras ${now - frameProcessingStartTime}ms")
+                            isProcessingFrame = false
+                            frameProcessingStartTime = 0L
+                        }
+                        throttlePolicy.requestImmediate()
+                        backgroundHandler?.post {
+                            imageReader?.let { reader ->
+                                handleIncomingImage(reader)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private var totalFramesScanned: Long = 0L
@@ -271,6 +298,14 @@ class ScreenOcrService : Service() {
         } ?: return
 
         val now = SystemClock.uptimeMillis()
+
+        // Watchdog: If frame processing has been stuck for > 4000ms, force release lock
+        if (isProcessingFrame && (now - frameProcessingStartTime > 4000L)) {
+            AppLogger.w(TAG, "⚠️ Watchdog OCR: Frame anterior trabado por más de 4s. Forzando liberación.")
+            isProcessingFrame = false
+            frameProcessingStartTime = 0L
+        }
+
         val isImmediate = throttlePolicy.isImmediateRequested
 
         // Decoupled throttle evaluation via OcrThrottlePolicy
@@ -286,6 +321,7 @@ class ScreenOcrService : Service() {
         }
 
         isProcessingFrame = true
+        frameProcessingStartTime = now
         lastScanTimestamp = now
 
         try {
@@ -294,6 +330,7 @@ class ScreenOcrService : Service() {
 
             if (bitmap == null) {
                 isProcessingFrame = false
+                frameProcessingStartTime = 0L
                 return
             }
 
@@ -301,6 +338,7 @@ class ScreenOcrService : Service() {
             if (recognizer == null) {
                 bitmap.recycle()
                 isProcessingFrame = false
+                frameProcessingStartTime = 0L
                 return
             }
 
@@ -344,8 +382,8 @@ class ScreenOcrService : Service() {
                             AppLogger.i(TAG, "📸 OCR Frame #$totalFramesScanned: ${fullText.length} caracteres leídos: '$preview'")
                         }
 
-                        // Capture lightweight JPEG snapshot for feedback bug reports only when an offer is detected
-                        if (anchorValidator.isOfferCardPresent(fullText) && (now - lastJpegCacheTimestamp > 4000L)) {
+                        // Always keep a fresh JPEG snapshot for feedback bug reports (cached every 2.5s)
+                        if (now - lastJpegCacheTimestamp > 2500L) {
                             lastJpegCacheTimestamp = now
                             try {
                                 val out = java.io.ByteArrayOutputStream()
@@ -370,6 +408,7 @@ class ScreenOcrService : Service() {
                 .addOnCompleteListener {
                     bitmap.recycle()
                     isProcessingFrame = false
+                    frameProcessingStartTime = 0L
                     if (throttlePolicy.isImmediateRequested) {
                         imageReader?.let { reader ->
                             handleIncomingImage(reader)
@@ -381,6 +420,7 @@ class ScreenOcrService : Service() {
             AppLogger.e(TAG, "Error procesando frame: ${t.message}")
             try { image.close() } catch (_: Throwable) {}
             isProcessingFrame = false
+            frameProcessingStartTime = 0L
         }
     }
 
@@ -439,6 +479,11 @@ class ScreenOcrService : Service() {
                 // Oferta válida detectada en pantalla por OCR
                 clearOfferJob?.cancel()
                 throttlePolicy.isOfferActive = true
+                if (!throttlePolicy.isUberForeground) {
+                    throttlePolicy.isUberForeground = true
+                    setUberAppActive(true)
+                    overlayManager.setUberForeground(true)
+                }
                 stateMachine.onOfferDetected(evaluation)
                 val isNotif = anchorValidator.isNotificationOffer(text) || !throttlePolicy.isUberForeground
                 val sourceBadge = if (isNotif) "OCR (NOTIF)" else "OCR"
@@ -569,6 +614,7 @@ class ScreenOcrService : Service() {
         super.onDestroy()
         isServiceRunning = false
         clearOfferJob?.cancel()
+        ocrWatchdogJob?.cancel()
         serviceScope.cancel()
 
         try {
@@ -645,7 +691,8 @@ class ScreenOcrService : Service() {
 
         private const val SCAN_INTERVAL_IDLE_MS = 3500L
         private const val SCAN_INTERVAL_ACTIVE_OFFER_MS = 1200L
-        private const val SCAN_INTERVAL_IN_TRIP_MS = 4500L
+        private const val SCAN_INTERVAL_IN_TRIP_MS = 2000L
+        private const val SCAN_INTERVAL_BACKGROUND_MS = 2500L
         private const val DEDUPLICATION_WINDOW_MS = 30_000L
         private const val DISMISS_GRACE_PERIOD_MS = 6000L
 

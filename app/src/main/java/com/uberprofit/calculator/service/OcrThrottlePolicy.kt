@@ -7,8 +7,9 @@ package com.uberprofit.calculator.service
 class OcrThrottlePolicy(
     var scanIntervalMs: Long = 3500L,
     var activeOfferScanIntervalMs: Long = 1200L,
-    var inTripScanIntervalMs: Long = 4500L,
+    var inTripScanIntervalMs: Long = 2000L,
     var burstScanIntervalMs: Long = 300L,
+    var backgroundScanIntervalMs: Long = 2500L,
     var isDriverOffline: Boolean = false
 ) {
     @Volatile
@@ -52,14 +53,20 @@ class OcrThrottlePolicy(
         if (isOfferActive) {
             return (currentTimeMs - lastScanTimeMs) >= activeOfferScanIntervalMs
         }
-        // When driver is offline (DESCONECTADO) or Uber is in the background,
+        // When driver is explicitly offline (DESCONECTADO),
         // OCR remains 100% dormant (0% CPU usage, 0 heat, maximum battery preservation)
-        if (isDriverOffline || !isUberForeground) {
+        if (isDriverOffline) {
             return false
         }
-        // In trip: scan at relaxed cadence (default 4.5s) to detect stacked offers and trip completion
+        // In trip: scan at responsive cadence (2.0s) to detect stacked offers and trip completion,
+        // even when navigation (Google Maps / Waze) is on screen
         if (isInTrip) {
             return (currentTimeMs - lastScanTimeMs) >= inTripScanIntervalMs
+        }
+        // When Uber is in background (e.g. driver navigating with Google Maps/Waze or in other apps),
+        // scan at background cadence so floating offer bubbles and heads-up notifications are never missed
+        if (!isUberForeground) {
+            return (currentTimeMs - lastScanTimeMs) >= backgroundScanIntervalMs
         }
         // In Uber foreground idle: scan at relaxed cadence (default 3.5s) to catch offers without heating
         return (currentTimeMs - lastScanTimeMs) >= scanIntervalMs

@@ -85,6 +85,50 @@ class OfferCardAnchorValidatorTest {
     }
 
     @Test
+    fun testRejectsUberChallengeQuestAndIdleSearchingMapScreen() {
+        val ocrRaw = """
+            L
+            Coleaia
+            dos^ 1-9 min ONDADo
+            ge Eco
+            Quito
+            il Santa
+            Dcollao
+            Condac
+            HOY
+            Parque Inglés
+            Desafío
+            cOTOCOLI AO
+            Centro de Especialidades
+            Comité del Pueblo..
+            6% O
+            La Ofelia(
+            cOCHAPAMBA
+            Centro Con +$0.50
+            El Bosaue
+            ing
+            A 1-2 min
+            Socio de la App
+            nivel Diamante
+            A 1-2 min
+            Radar de solicitud de viaje o
+            Bicentenario
+            Hospital de Solca (H
+            Av. de la Prens
+            Estás conectado
+            ${'$'}31 adicionales por realizar 60 soli.
+            ensa
+            Más tarde hoy
+            DE
+            Universi
+            Amé
+            30/60
+            O1010 puntos
+        """.trimIndent()
+        assertFalse("Debe rechazar pantalla de mapa con Desafío promocional y radar 0", validator.isOfferCardPresent(ocrRaw))
+    }
+
+    @Test
     fun testValidRealWorldQuitoOfferCardWithoutActionButtonOrVehicleCategory() {
         val text = """
             $1.76 \
