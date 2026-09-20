@@ -208,7 +208,7 @@ class SafetySecurityGuard(
             if (matchedExclusiveZone == null) {
                 isOutsideExclusiveZone = true
                 flags.add(SafetyFlag.OUTSIDE_EXCLUSIVE_ZONE)
-                warnings.add("FUERA DE ZONA TURBO ⛔")
+                warnings.add("FUERA DE ZONA TURBO 🔵")
             }
         }
 

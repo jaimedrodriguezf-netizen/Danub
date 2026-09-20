@@ -621,7 +621,7 @@ class OverlayManager(context: Context) {
                 }
                 safety.isCash -> "💵\nEFEC" to Color.parseColor("#D97706")
                 safety.hasMultipleStops -> "🛑\nPARAD" to Color.parseColor("#EA580C")
-                safety.isExclusiveZoneActive && safety.isOutsideExclusiveZone -> "⛔\nFUERA" to Color.parseColor("#EA580C")
+                safety.isExclusiveZoneActive && safety.isOutsideExclusiveZone -> "🔵\nFUERA" to Color.parseColor("#2563EB")
                 safety.isExclusiveZoneActive && safety.matchedExclusiveZone != null -> "🎯\nTURBO" to Color.parseColor("#0D9488")
                 isUnsafe -> "⚠️\nRIESG" to Color.parseColor("#DC2626")
                 safety.matchedNoReturnZone != null -> {
@@ -634,7 +634,7 @@ class OverlayManager(context: Context) {
                 }
                 else -> {
                     val ratingStr = safety.detectedRating?.let { String.format(Locale.US, "%.1f★", it) } ?: "OK"
-                    "🛡️\n$ratingStr" to Color.parseColor("#2563EB")
+                    "🛡️\n$ratingStr" to Color.parseColor("#475569")
                 }
             }
 
@@ -718,7 +718,7 @@ class OverlayManager(context: Context) {
             }
             if (safety?.isExclusiveZoneActive == true) {
                 if (safety.isOutsideExclusiveZone) {
-                    contextAlerts.add("⛔ FUERA DE ZONA TURBO")
+                    contextAlerts.add("🔵 FUERA DE ZONA TURBO")
                 } else if (safety.matchedExclusiveZone != null) {
                     contextAlerts.add("🎯 EN ZONA: ${safety.matchedExclusiveZone.take(8).uppercase(Locale.US)}")
                 }
@@ -728,7 +728,7 @@ class OverlayManager(context: Context) {
                 tvContextBadge?.text = contextAlerts.joinToString("\n")
                 val tintColor = when {
                     evaluation.metrics.isLongPickup -> Color.parseColor("#DC2626")
-                    safety?.isExclusiveZoneActive == true && safety.isOutsideExclusiveZone -> Color.parseColor("#EA580C")
+                    safety?.isExclusiveZoneActive == true && safety.isOutsideExclusiveZone -> Color.parseColor("#2563EB")
                     safety?.matchedNoReturnZone != null -> Color.parseColor("#D97706")
                     else -> Color.parseColor("#334155")
                 }
