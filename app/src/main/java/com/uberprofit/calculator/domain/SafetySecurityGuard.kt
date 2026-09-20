@@ -220,7 +220,7 @@ class SafetySecurityGuard(
 
         val isSafe = flags.isEmpty()
         val warningMsg = if (warnings.isNotEmpty()) warnings.joinToString(" · ") else null
-        val effectiveGoodZone = if (matchedZone != null || matchedNoReturnZone != null) null else matchedGoodZone
+        val effectiveGoodZone = if (matchedZone != null || matchedNoReturnZone != null || isOutsideExclusiveZone) null else matchedGoodZone
 
         return SafetyEvaluation(
             isSafe = isSafe,
@@ -331,7 +331,16 @@ class SafetySecurityGuard(
             "machachi",
             "mitad del mundo",
             "calacali",
-            "san antonio de pichincha"
+            "san antonio de pichincha",
+            "valle de los chillos",
+            "los chillos",
+            "conocoto",
+            "sangolqui",
+            "san rafael",
+            "tumbaco",
+            "el tingo",
+            "alangasi",
+            "valle"
         )
 
         val DEFAULT_QUITO_MOUNTAIN_ZONES = setOf(

@@ -571,6 +571,43 @@ class SafetySecurityGuardTest {
     }
 
     @Test
+    fun testFloresta_whenExclusiveZoneActive_isNotGoodDestinationAndFlagsOutside() {
+        val guardExclusive = SafetySecurityGuard(exclusiveZoneEnabled = true)
+
+        val offerText = """
+            ★ 4.95 (120)
+            A 3 min (1.0 km)
+            Cotocollao, Av. de la Prensa
+            Viaje: 20 min (8.5 km)
+            La Floresta, Madrid y Toledo
+            Aceptar
+        """.trimIndent()
+
+        val result = guardExclusive.evaluate(offerText)
+
+        assertTrue(result.isExclusiveZoneActive)
+        assertTrue("La Floresta está fuera de la zona Turbo", result.isOutsideExclusiveZone)
+        assertNull("En modo Turbo, una zona fuera no debe considerarse destino bueno efectivo", result.matchedGoodZone)
+        assertFalse(result.isGoodDestination)
+        assertTrue(result.flags.contains(SafetyFlag.OUTSIDE_EXCLUSIVE_ZONE))
+    }
+
+    @Test
+    fun testValleDeLosChillosAndTumbaco_classifiedAsNoReturnZones() {
+        val guard = SafetySecurityGuard(exclusiveZoneEnabled = false)
+
+        val chillosText = "UberX $8.50 · 30 min (18.0 km) ★ 4.90 (80) · Destino: Valle de los Chillos, San Rafael"
+        val chillosResult = guard.evaluate(chillosText)
+        assertNotNull(chillosResult.matchedNoReturnZone)
+        assertTrue(chillosResult.isNoReturnZone)
+
+        val tumbacoText = "UberX $7.00 · 25 min (15.0 km) ★ 4.88 (60) · Destino: Tumbaco, Central"
+        val tumbacoResult = guard.evaluate(tumbacoText)
+        assertEquals("tumbaco", tumbacoResult.matchedNoReturnZone)
+        assertTrue(tumbacoResult.isNoReturnZone)
+    }
+
+    @Test
     fun parseExclusiveZones_splitsInputProperly() {
         val rawInput = "Ponceano, Carcelén\nCotocollao; El Condado"
         val parsed = SafetySecurityGuard.parseExclusiveZones(rawInput)

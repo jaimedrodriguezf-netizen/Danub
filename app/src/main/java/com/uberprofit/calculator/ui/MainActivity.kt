@@ -698,7 +698,14 @@ class MainActivity : AppCompatActivity() {
         }
         etGoodZones.setText(goodList.joinToString(", "))
         val defaultNoReturnZones = SafetySecurityGuard.DEFAULT_QUITO_NO_RETURN_ZONES.sorted().joinToString(", ")
-        etNoReturnZones.setText(prefs.getString(KEY_NO_RETURN_ZONES, defaultNoReturnZones))
+        val rawNoReturn = prefs.getString(KEY_NO_RETURN_ZONES, defaultNoReturnZones) ?: defaultNoReturnZones
+        val noReturnList = rawNoReturn.split(',', '\n', ';').map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
+        listOf("valle de los chillos", "los chillos", "conocoto", "sangolqui", "san rafael", "tumbaco", "el tingo", "alangasi", "valle").forEach { zone ->
+            if (noReturnList.none { it.equals(zone, ignoreCase = true) }) {
+                noReturnList.add(zone)
+            }
+        }
+        etNoReturnZones.setText(noReturnList.joinToString(", "))
         switchExclusiveZoneMode.isChecked = prefs.getBoolean(KEY_EXCLUSIVE_ZONE_ENABLED, false)
         val defaultExclusiveZones = SafetySecurityGuard.DEFAULT_QUITO_EXCLUSIVE_ZONES.sorted().joinToString(", ")
         val rawExclusive = prefs.getString(KEY_EXCLUSIVE_ZONES, defaultExclusiveZones) ?: defaultExclusiveZones
@@ -945,7 +952,9 @@ class MainActivity : AppCompatActivity() {
                 .filter { !it.equals("aeropuerto", ignoreCase = true) && !it.equals("tababela", ignoreCase = true) && !it.equals("carcelen bajo", ignoreCase = true) }
                 .toSet()
             val noReturnZonesString = prefs.getString(KEY_NO_RETURN_ZONES, null)
-            val parsedNoReturnZones = SafetySecurityGuard.parseNoReturnZones(noReturnZonesString)
+            val parsedNoReturnZones = (SafetySecurityGuard.parseNoReturnZones(noReturnZonesString) +
+                setOf("valle de los chillos", "los chillos", "conocoto", "sangolqui", "san rafael", "tumbaco", "el tingo", "alangasi", "valle"))
+                .toSet()
             val exclusiveEnabled = prefs.getBoolean(KEY_EXCLUSIVE_ZONE_ENABLED, false)
             val exclusiveZonesString = prefs.getString(KEY_EXCLUSIVE_ZONES, null)
             val parsedExclusiveZones = (SafetySecurityGuard.parseExclusiveZones(exclusiveZonesString) +

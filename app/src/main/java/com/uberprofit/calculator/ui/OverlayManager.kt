@@ -595,18 +595,21 @@ class OverlayManager(context: Context) {
             ensureHudAttached()
             hudView?.visibility = View.VISIBLE
 
+            val safety = evaluation.safety
+            val isUnsafe = safety?.isSafe == false
+            val isOutsideExclusive = safety?.isExclusiveZoneActive == true && safety.isOutsideExclusiveZone
+
             // 1. Rentabilidad Financiera (Veredicto y Ganancia Neta)
-            val profitBadgeBgColor = when (evaluation.category) {
-                Category.GREAT -> Color.parseColor("#059669")
-                Category.GOOD -> Color.parseColor("#10B981")
-                Category.ACCEPTABLE -> Color.parseColor("#D97706")
-                Category.POOR -> Color.parseColor("#DC2626")
-                Category.UNKNOWN -> Color.parseColor("#475569")
+            val profitBadgeBgColor = when {
+                isOutsideExclusive -> Color.parseColor("#2563EB")
+                evaluation.category == Category.GREAT -> Color.parseColor("#059669")
+                evaluation.category == Category.GOOD -> Color.parseColor("#10B981")
+                evaluation.category == Category.ACCEPTABLE -> Color.parseColor("#D97706")
+                evaluation.category == Category.POOR -> Color.parseColor("#DC2626")
+                else -> Color.parseColor("#475569")
             }
 
             // 2. Seguridad Física / Zonas / Pasajero (Píldora RDD)
-            val safety = evaluation.safety
-            val isUnsafe = safety?.isSafe == false
             val (safetyShortText, safetyBadgeBgColor) = when {
                 safety == null -> "🛡️\nOK" to Color.parseColor("#2563EB")
                 safety.matchedDangerZone != null -> "🚨\nROJA" to Color.parseColor("#DC2626")

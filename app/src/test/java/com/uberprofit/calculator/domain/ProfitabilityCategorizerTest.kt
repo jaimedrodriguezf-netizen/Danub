@@ -212,7 +212,7 @@ class ProfitabilityCategorizerTest {
         )
 
         val category = categorizer.categorize(metrics, config, outsideExclusive)
-        assertEquals(Category.ACCEPTABLE, category)
+        assertEquals(Category.POOR, category)
     }
 
     @Test
@@ -228,7 +228,7 @@ class ProfitabilityCategorizerTest {
         )
 
         val category = categorizer.categorize(metrics, config, outsideExclusive)
-        assertEquals(Category.ACCEPTABLE, category)
+        assertEquals(Category.POOR, category)
     }
 
     @Test
