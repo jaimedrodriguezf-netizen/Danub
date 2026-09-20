@@ -414,6 +414,114 @@ class SafetySecurityGuardTest {
     }
 
     @Test
+    fun testExclusiveZoneMode_whenPickupInExclusiveZone_butDestinationOutside_flagsOutside() {
+        val guardEnabled = SafetySecurityGuard(exclusiveZoneEnabled = true)
+
+        // Pickup is in Cotocollao (Turbo zone), but Dropoff after Viaje is in Kennedy (outside Turbo zone)
+        val offerText = """
+            ★ 4.95 (120)
+            A 4 min (1.2 km)
+            Cotocollao, Av. de la Prensa
+            Viaje: 18 min (7.5 km)
+            Kennedy, Av. 6 de Diciembre
+            Aceptar
+        """.trimIndent()
+
+        val result = guardEnabled.evaluate(offerText)
+
+        assertTrue(result.isExclusiveZoneActive)
+        assertTrue("Debe marcarse como FUERA de zona porque el destino Kennedy no está en la zona Turbo", result.isOutsideExclusiveZone)
+        assertNull(result.matchedExclusiveZone)
+        assertTrue(result.flags.contains(SafetyFlag.OUTSIDE_EXCLUSIVE_ZONE))
+        assertTrue(result.warningMessage?.contains("FUERA DE ZONA TURBO") == true)
+    }
+
+    @Test
+    fun testExclusiveZoneMode_whenBothPickupAndDestinationInExclusiveZone_isInside() {
+        val guardEnabled = SafetySecurityGuard(exclusiveZoneEnabled = true)
+
+        // Pickup in Cotocollao and Dropoff in Ponceano Alto (both inside Turbo zone)
+        val offerText = """
+            ★ 4.95 (120)
+            A 3 min (1.0 km)
+            Cotocollao, Av. de la Prensa
+            Viaje: 10 min (3.2 km)
+            Ponceano Alto, Real Audiencia
+            Aceptar
+        """.trimIndent()
+
+        val result = guardEnabled.evaluate(offerText)
+
+        assertTrue(result.isExclusiveZoneActive)
+        assertFalse("Debe considerarse DENTRO de la zona", result.isOutsideExclusiveZone)
+        assertEquals("ponceano alto", result.matchedExclusiveZone)
+        assertFalse(result.flags.contains(SafetyFlag.OUTSIDE_EXCLUSIVE_ZONE))
+    }
+
+    @Test
+    fun testExclusiveZoneMode_contiguousSectorsDetected() {
+        val guardEnabled = SafetySecurityGuard(exclusiveZoneEnabled = true)
+
+        val sanCarlosText = "UberX $3.50 · 8 min (2.5 km) ★ 4.92 (50) · Destino: San Carlos"
+        val sanCarlosResult = guardEnabled.evaluate(sanCarlosText)
+        assertFalse(sanCarlosResult.isOutsideExclusiveZone)
+        assertEquals("san carlos", sanCarlosResult.matchedExclusiveZone)
+
+        val pinarText = "UberX $4.20 · 12 min (3.8 km) ★ 4.90 (70) · Destino: El Pinar Alto"
+        val pinarResult = guardEnabled.evaluate(pinarText)
+        assertFalse(pinarResult.isOutsideExclusiveZone)
+        assertEquals("el pinar alto", pinarResult.matchedExclusiveZone)
+
+        val cochapambaText = "UberX $3.80 · 11 min (3.0 km) ★ 4.88 (40) · Destino: Cochapamba"
+        val cochapambaResult = guardEnabled.evaluate(cochapambaText)
+        assertFalse(cochapambaResult.isOutsideExclusiveZone)
+        assertEquals("cochapamba", cochapambaResult.matchedExclusiveZone)
+    }
+
+    @Test
+    fun testDangerZoneInPickup_stillFlagsDangerZoneEvenIfExclusiveEnabled() {
+        val guardEnabled = SafetySecurityGuard(
+            exclusiveZoneEnabled = true,
+            dangerZones = setOf("comite del pueblo", "carcelen bajo")
+        )
+
+        // Pickup in Comité del Pueblo (danger zone), destination in Cotocollao (exclusive zone)
+        val dangerPickupText = """
+            ★ 4.90 (80)
+            A 5 min (1.5 km)
+            Comité del Pueblo, Av. Jorge Garcés
+            Viaje: 15 min (5.0 km)
+            Cotocollao, Calle Bellavista
+            Aceptar
+        """.trimIndent()
+
+        val result = guardEnabled.evaluate(dangerPickupText)
+
+        assertFalse("Debe marcarse como inseguro aunque el destino esté en zona exclusiva", result.isSafe)
+        assertTrue(result.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals("comite del pueblo", result.matchedDangerZone)
+        assertTrue(result.warningMessage?.contains("ZONA DE RIESGO: COMITE DEL PUEBLO") == true)
+    }
+
+    @Test
+    fun testExtractDestinationText_variousFormats() {
+        val viajeText = "Cotocollao\nViaje: 12 min (4.5 km)\nPonceano Alto"
+        assertEquals("12 min (4.5 km)\nPonceano Alto", SafetySecurityGuard.extractDestinationText(viajeText))
+
+        val viajeColonSpace = "Cotocollao\nViaje : 12 min (4.5 km)\nSan Carlos"
+        assertEquals("12 min (4.5 km)\nSan Carlos", SafetySecurityGuard.extractDestinationText(viajeColonSpace))
+
+        val destinoText = "Cotocollao · Destino: El Pinar"
+        assertEquals("El Pinar", SafetySecurityGuard.extractDestinationText(destinoText))
+
+        val haciaText = "Recogida en Cotocollao hacia La Kennedy"
+        assertEquals("La Kennedy", SafetySecurityGuard.extractDestinationText(haciaText))
+
+        val noDelimiter = "UberX $5.00 · 10 min"
+        assertNull(SafetySecurityGuard.extractDestinationText(noDelimiter))
+    }
+
+    @Test
     fun parseExclusiveZones_splitsInputProperly() {
         val rawInput = "Ponceano, Carcelén\nCotocollao; El Condado"
         val parsed = SafetySecurityGuard.parseExclusiveZones(rawInput)

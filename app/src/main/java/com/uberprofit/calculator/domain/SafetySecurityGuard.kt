@@ -136,6 +136,9 @@ class SafetySecurityGuard(
 
         // 4. Check Danger Zones (Quito)
         val normalizedText = normalize(text)
+        val destinationText = extractDestinationText(text)
+        val normalizedDestination = destinationText?.let { normalize(it) }
+
         var matchedZone: String? = null
         for (zone in dangerZones.sortedByDescending { it.length }) {
             val normalizedZone = normalize(zone)
@@ -153,11 +156,12 @@ class SafetySecurityGuard(
         // 5. Check Favorable / High-Demand Return Destination Zones (⭐ Destinos Buenos)
         var matchedGoodZone: String? = null
         if (matchedZone == null) {
+            val targetGoodText = normalizedDestination ?: normalizedText
             for (zone in goodZones.sortedByDescending { it.length }) {
                 val normalizedZone = normalize(zone)
                 if (normalizedZone.isNotBlank()) {
                     val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
-                    if (pattern.containsMatchIn(normalizedText)) {
+                    if (pattern.containsMatchIn(targetGoodText)) {
                         matchedGoodZone = zone
                         break
                     }
@@ -180,11 +184,12 @@ class SafetySecurityGuard(
 
         // 7. Check No-Return / Deadhead Trap Zones (🟠 Sectores Sin Retorno / Kilómetros Muertos)
         var matchedNoReturnZone: String? = null
+        val targetNoReturnText = normalizedDestination ?: normalizedText
         for (zone in noReturnZones.sortedByDescending { it.length }) {
             val normalizedZone = normalize(zone)
             if (normalizedZone.isNotBlank()) {
                 val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
-                if (pattern.containsMatchIn(normalizedText)) {
+                if (pattern.containsMatchIn(targetNoReturnText)) {
                     matchedNoReturnZone = zone
                     break
                 }
@@ -195,11 +200,12 @@ class SafetySecurityGuard(
         var matchedExclusiveZone: String? = null
         var isOutsideExclusiveZone = false
         if (exclusiveZoneEnabled) {
+            val targetExclusiveText = normalizedDestination ?: normalizedText
             for (zone in exclusiveZones.sortedByDescending { it.length }) {
                 val normalizedZone = normalize(zone)
                 if (normalizedZone.isNotBlank()) {
                     val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
-                    if (pattern.containsMatchIn(normalizedText)) {
+                    if (pattern.containsMatchIn(targetExclusiveText)) {
                         matchedExclusiveZone = zone
                         break
                     }
@@ -394,8 +400,30 @@ class SafetySecurityGuard(
             "parque ingles",
             "bicentenario",
             "san isidro del inca",
-            "la concepcion"
+            "la concepcion",
+            "cochapamba",
+            "el pinar",
+            "el pinar alto",
+            "pinar alto",
+            "san carlos"
         )
+
+        fun extractDestinationText(text: String): String? {
+            val viajeIdx = text.indexOf("Viaje:", ignoreCase = true)
+            if (viajeIdx != -1) {
+                return text.substring(viajeIdx + 6).trim()
+            }
+            val viajeNoColon = text.indexOf("Viaje :", ignoreCase = true)
+            if (viajeNoColon != -1) {
+                return text.substring(viajeNoColon + 7).trim()
+            }
+            val destinoRegex = Regex("""\b(?:destino|hacia|dropoff)\s*[:·-]?\s*""", RegexOption.IGNORE_CASE)
+            val match = destinoRegex.find(text)
+            if (match != null) {
+                return text.substring(match.range.last + 1).trim()
+            }
+            return null
+        }
 
         fun parseExclusiveZones(input: String?): Set<String> {
             if (input.isNullOrBlank()) return DEFAULT_QUITO_EXCLUSIVE_ZONES

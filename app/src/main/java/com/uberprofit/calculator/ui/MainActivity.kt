@@ -701,7 +701,15 @@ class MainActivity : AppCompatActivity() {
         etNoReturnZones.setText(prefs.getString(KEY_NO_RETURN_ZONES, defaultNoReturnZones))
         switchExclusiveZoneMode.isChecked = prefs.getBoolean(KEY_EXCLUSIVE_ZONE_ENABLED, false)
         val defaultExclusiveZones = SafetySecurityGuard.DEFAULT_QUITO_EXCLUSIVE_ZONES.sorted().joinToString(", ")
-        etExclusiveZones.setText(prefs.getString(KEY_EXCLUSIVE_ZONES, defaultExclusiveZones))
+        val rawExclusive = prefs.getString(KEY_EXCLUSIVE_ZONES, defaultExclusiveZones) ?: defaultExclusiveZones
+        val exclusiveList = rawExclusive.split(',', '\n', ';').map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
+        exclusiveList.removeAll { it.equals("carcelen bajo", ignoreCase = true) || it.equals("comite del pueblo", ignoreCase = true) }
+        listOf("cochapamba", "el pinar", "el pinar alto", "pinar alto", "san carlos").forEach { zone ->
+            if (exclusiveList.none { it.equals(zone, ignoreCase = true) }) {
+                exclusiveList.add(zone)
+            }
+        }
+        etExclusiveZones.setText(exclusiveList.joinToString(", "))
         val defaultMountainZones = SafetySecurityGuard.DEFAULT_QUITO_MOUNTAIN_ZONES.sorted().joinToString(", ")
         etMountainZones.setText(prefs.getString(KEY_MOUNTAIN_ZONES, defaultMountainZones))
         etSupabaseUrl.setText(prefs.getString(KEY_SUPABASE_URL, DEFAULT_SUPABASE_URL))
@@ -940,7 +948,10 @@ class MainActivity : AppCompatActivity() {
             val parsedNoReturnZones = SafetySecurityGuard.parseNoReturnZones(noReturnZonesString)
             val exclusiveEnabled = prefs.getBoolean(KEY_EXCLUSIVE_ZONE_ENABLED, false)
             val exclusiveZonesString = prefs.getString(KEY_EXCLUSIVE_ZONES, null)
-            val parsedExclusiveZones = SafetySecurityGuard.parseExclusiveZones(exclusiveZonesString)
+            val parsedExclusiveZones = (SafetySecurityGuard.parseExclusiveZones(exclusiveZonesString) +
+                setOf("cochapamba", "el pinar", "el pinar alto", "pinar alto", "san carlos"))
+                .filter { !it.equals("carcelen bajo", ignoreCase = true) && !it.equals("comite del pueblo", ignoreCase = true) }
+                .toSet()
             val mountainZonesString = prefs.getString(KEY_MOUNTAIN_ZONES, null)
             val parsedMountainZones = SafetySecurityGuard.parseMountainZones(mountainZonesString)
                 .filter { !it.equals("la tola", ignoreCase = true) && !it.equals("itchimbia", ignoreCase = true) }
