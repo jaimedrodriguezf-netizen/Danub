@@ -522,6 +522,55 @@ class SafetySecurityGuardTest {
     }
 
     @Test
+    fun testRealWorldReport_6a9ee0d8_exclusiveZoneDoesNotMatchPickupLaConcepcion() {
+        val guardEnabled = SafetySecurityGuard(exclusiveZoneEnabled = true)
+
+        // Real OCR text from Supabase feedback report 6a9ee0d8
+        val rawOcrText = """
+            A
+            tro
+            Centro Comercial
+            El Bosque
+            Google
+            COCHAPAMBA
+            Battca del
+            Voto Nacional
+            $2.89
+            Parque
+            tenariO
+            * 4.92 (350)
+            Quicro
+            UberX Exclusivo
+            LA AROLINA
+            LA PR
+            $0.24/km (estimado)
+            EL INCA
+            delSur
+            LA FLSTA
+            A8 min (2.6 km)
+            ldentidad digital verificada o Tarjeta
+            PULO
+            Aucas, Andalucia, La Concepción
+            Viaje: 23 min (9.7 km)
+            Vizcaya 573, Mariscal Sucre
+            Aceptar
+            Universida
+            Las Améric
+            SAN RAFAEL
+            X
+            CUMBAY
+            ma
+        """.trimIndent()
+
+        val result = guardEnabled.evaluate(rawOcrText)
+
+        assertTrue(result.isExclusiveZoneActive)
+        assertTrue("Destino Vizcaya 573, Mariscal Sucre debe marcarse FUERA de zona Turbo aunque recogida esté en La Concepción", result.isOutsideExclusiveZone)
+        assertNull(result.matchedExclusiveZone)
+        assertTrue(result.flags.contains(SafetyFlag.OUTSIDE_EXCLUSIVE_ZONE))
+    }
+
+    @Test
     fun parseExclusiveZones_splitsInputProperly() {
         val rawInput = "Ponceano, Carcelén\nCotocollao; El Condado"
         val parsed = SafetySecurityGuard.parseExclusiveZones(rawInput)
