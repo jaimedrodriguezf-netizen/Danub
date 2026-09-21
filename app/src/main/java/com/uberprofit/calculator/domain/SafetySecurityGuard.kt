@@ -286,34 +286,26 @@ class SafetySecurityGuard(
             "san martin",
             "la ecuatoriana",
             "ecuatoriana",
-            "chillogallo"
+            "chillogallo",
+            "la libertad",
+            "cima de la libertad",
+            "libertad"
         )
 
         val DEFAULT_QUITO_GOOD_ZONES = setOf(
             "la carolina",
             "inaquito",
             "gonzalez suarez",
-            "cumbaya",
             "el batan",
             "bellavista",
             "la mariscal",
             "plaza foch",
             "quicentro norte",
-            "el bosque",
             "granda centeno",
             "monteserrin",
             "la tola",
-            "la floresta",
-            "floresta",
             "itchimbia",
-            "ichimbia",
-            "ponceano",
-            "ponceano alto",
-            "ponceano bajo",
-            "carcelen",
-            "carcelen alto",
-            "condado shopping",
-            "solca"
+            "ichimbia"
         )
 
         val DEFAULT_QUITO_NO_RETURN_ZONES = setOf(

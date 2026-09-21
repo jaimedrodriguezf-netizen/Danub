@@ -274,19 +274,32 @@ class SafetySecurityGuardTest {
         assertEquals("la tola", tolaResult.matchedGoodZone)
         assertTrue(tolaResult.isGoodDestination)
 
-        // Test La Floresta
-        val florestaText = "UberX $4.20 · 12 min (4.0 km) ★ 4.95 (120) · La Floresta"
-        val florestaResult = guard.evaluate(florestaText)
-        assertTrue("La Floresta debe ser segura", florestaResult.isSafe)
-        assertEquals("la floresta", florestaResult.matchedGoodZone)
-        assertTrue(florestaResult.isGoodDestination)
-
         // Test Itchimbia
         val itchimbiaText = "UberX $2.80 · 8 min (2.5 km) ★ 4.88 (45) · Parque Itchimbía"
         val itchimbiaResult = guard.evaluate(itchimbiaText)
         assertTrue("Itchimbía debe ser seguro", itchimbiaResult.isSafe)
         assertEquals("itchimbia", itchimbiaResult.matchedGoodZone)
         assertTrue(itchimbiaResult.isGoodDestination)
+    }
+
+    @Test
+    fun testLaLibertadIsDangerZoneAndNeverGoodZone() {
+        val guard = SafetySecurityGuard()
+
+        val libertadText = "UberX $4.00 · 12 min (4.5 km) ★ 4.90 (50) · Destino: La Libertad, Templo de la Patria"
+        val libertadResult = guard.evaluate(libertadText)
+        assertFalse("La Libertad debe ser marcada como zona de riesgo", libertadResult.isSafe)
+        assertTrue(libertadResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals("la libertad", libertadResult.matchedDangerZone)
+        assertNull(libertadResult.matchedGoodZone)
+        assertFalse(libertadResult.isGoodDestination)
+        assertTrue(libertadResult.warningMessage?.contains("ZONA DE RIESGO: LA LIBERTAD") == true)
+
+        val cimaText = "UberX $3.50 · 10 min (3.8 km) ★ 4.85 (30) · Destino: Cima de la Libertad"
+        val cimaResult = guard.evaluate(cimaText)
+        assertFalse(cimaResult.isSafe)
+        assertTrue(cimaResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals("cima de la libertad", cimaResult.matchedDangerZone)
     }
 
     @Test
@@ -339,23 +352,19 @@ class SafetySecurityGuardTest {
         assertNull("Carcelén Bajo no debe tener matchedGoodZone", bajoResult.matchedGoodZone)
         assertFalse("Carcelén Bajo no debe ser considerado goodDestination", bajoResult.isGoodDestination)
 
-        // 2. Carcelen Alto MUST be safe and a good zone
+        // 2. Carcelen Alto MUST be safe (not a danger zone)
         val altoText = "UberX $4.50 · 15 min (5.0 km) ★ 4.95 (150) · Destino: Carcelén Alto, Colegio Einstein"
         val altoResult = guard.evaluate(altoText)
         assertTrue("Carcelén Alto debe ser seguro", altoResult.isSafe)
         assertFalse(altoResult.flags.contains(SafetyFlag.DANGER_ZONE))
         assertNull(altoResult.matchedDangerZone)
-        assertEquals("carcelen alto", altoResult.matchedGoodZone)
-        assertTrue(altoResult.isGoodDestination)
 
-        // 3. Carcelen (central/residencial) MUST be safe and a good zone
+        // 3. Carcelen (central/residencial) MUST be safe (not a danger zone)
         val carcelenText = "UberX $4.00 · 14 min (4.8 km) ★ 4.92 (110) · Destino: Carcelén, Plaza Central"
         val carcelenResult = guard.evaluate(carcelenText)
         assertTrue("Carcelén central debe ser seguro", carcelenResult.isSafe)
         assertFalse(carcelenResult.flags.contains(SafetyFlag.DANGER_ZONE))
         assertNull(carcelenResult.matchedDangerZone)
-        assertEquals("carcelen", carcelenResult.matchedGoodZone)
-        assertTrue(carcelenResult.isGoodDestination)
     }
 
     @Test
