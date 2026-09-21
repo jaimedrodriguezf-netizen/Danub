@@ -296,6 +296,7 @@ class SafetySecurityGuard(
             "la carolina",
             "inaquito",
             "gonzalez suarez",
+            "cumbaya",
             "el batan",
             "bellavista",
             "la mariscal",
@@ -331,8 +332,7 @@ class SafetySecurityGuard(
             "san rafael",
             "tumbaco",
             "el tingo",
-            "alangasi",
-            "valle"
+            "alangasi"
         )
 
         val DEFAULT_QUITO_MOUNTAIN_ZONES = setOf(

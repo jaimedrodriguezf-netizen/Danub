@@ -702,13 +702,12 @@ class MainActivity : AppCompatActivity() {
             it.equals("condado shopping", ignoreCase = true) ||
             it.equals("solca", ignoreCase = true) ||
             it.equals("el bosque", ignoreCase = true) ||
-            it.equals("cumbaya", ignoreCase = true) ||
             it.equals("la floresta", ignoreCase = true) ||
             it.equals("floresta", ignoreCase = true) ||
             it.equals("la libertad", ignoreCase = true) ||
             it.equals("libertad", ignoreCase = true)
         }
-        listOf("la carolina", "inaquito", "gonzalez suarez", "el batan", "bellavista", "la mariscal", "plaza foch", "quicentro norte", "granda centeno", "monteserrin", "la tola", "itchimbia").forEach { zone ->
+        listOf("la carolina", "inaquito", "gonzalez suarez", "cumbaya", "el batan", "bellavista", "la mariscal", "plaza foch", "quicentro norte", "granda centeno", "monteserrin", "la tola", "itchimbia").forEach { zone ->
             if (goodList.none { it.equals(zone, ignoreCase = true) }) {
                 goodList.add(zone)
             }
@@ -717,7 +716,7 @@ class MainActivity : AppCompatActivity() {
         val defaultNoReturnZones = SafetySecurityGuard.DEFAULT_QUITO_NO_RETURN_ZONES.sorted().joinToString(", ")
         val rawNoReturn = prefs.getString(KEY_NO_RETURN_ZONES, defaultNoReturnZones) ?: defaultNoReturnZones
         val noReturnList = rawNoReturn.split(',', '\n', ';').map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
-        listOf("valle de los chillos", "los chillos", "conocoto", "sangolqui", "san rafael", "tumbaco", "el tingo", "alangasi", "valle").forEach { zone ->
+        listOf("valle de los chillos", "los chillos", "conocoto", "sangolqui", "san rafael", "tumbaco", "el tingo", "alangasi").forEach { zone ->
             if (noReturnList.none { it.equals(zone, ignoreCase = true) }) {
                 noReturnList.add(zone)
             }
@@ -965,7 +964,7 @@ class MainActivity : AppCompatActivity() {
                 .toSet() + setOf("carcelen bajo", "san jose de moran", "jaime roldos", "la libertad", "cima de la libertad", "libertad"))
             val goodZonesString = prefs.getString(KEY_GOOD_ZONES, null)
             val parsedGoodZones = (SafetySecurityGuard.parseGoodZones(goodZonesString) +
-                setOf("la tola", "tola", "itchimbia", "ichimbia", "la carolina", "inaquito", "gonzalez suarez", "el batan", "bellavista", "la mariscal", "plaza foch", "quicentro norte", "granda centeno", "monteserrin"))
+                setOf("la tola", "tola", "itchimbia", "ichimbia", "la carolina", "inaquito", "gonzalez suarez", "cumbaya", "el batan", "bellavista", "la mariscal", "plaza foch", "quicentro norte", "granda centeno", "monteserrin"))
                 .filter { 
                     !it.equals("aeropuerto", ignoreCase = true) && 
                     !it.equals("tababela", ignoreCase = true) && 
@@ -978,7 +977,6 @@ class MainActivity : AppCompatActivity() {
                     !it.equals("condado shopping", ignoreCase = true) &&
                     !it.equals("solca", ignoreCase = true) &&
                     !it.equals("el bosque", ignoreCase = true) &&
-                    !it.equals("cumbaya", ignoreCase = true) &&
                     !it.equals("la floresta", ignoreCase = true) &&
                     !it.equals("floresta", ignoreCase = true) &&
                     !it.equals("la libertad", ignoreCase = true) &&
@@ -987,7 +985,7 @@ class MainActivity : AppCompatActivity() {
                 .toSet()
             val noReturnZonesString = prefs.getString(KEY_NO_RETURN_ZONES, null)
             val parsedNoReturnZones = (SafetySecurityGuard.parseNoReturnZones(noReturnZonesString) +
-                setOf("valle de los chillos", "los chillos", "conocoto", "sangolqui", "san rafael", "tumbaco", "el tingo", "alangasi", "valle"))
+                setOf("valle de los chillos", "los chillos", "conocoto", "sangolqui", "san rafael", "tumbaco", "el tingo", "alangasi"))
                 .toSet()
             val exclusiveEnabled = prefs.getBoolean(KEY_EXCLUSIVE_ZONE_ENABLED, false)
             val exclusiveZonesString = prefs.getString(KEY_EXCLUSIVE_ZONES, null)
