@@ -45,10 +45,10 @@ class OfferTextParser {
     )
 
     // Unified regex for duration matching hours+minutes or minutes alone without double counting
-    // Uses negative lookbehind (?<![a-zA-Z0-9]) to prevent matching Ecuadorian street nomenclature (e.g. E2H, Oe4) as hours
+    // Uses negative lookbehind (?<![a-zA-Z0-9.,$]) to prevent matching Ecuadorian street nomenclature (e.g. E2H, Oe4) or currency cents (.17) as hours
     // Allows optional Spanish preposition 'A' for pickup times like 'A3 min' or 'A 3 min'
     private val unifiedDurationRegex = Regex(
-        """(?:(?<![a-zA-Z0-9])([0-9]+)\s*(?:h|hr|hrs|hora|horas)\b(?:\s*([0-9]+)\s*(?:min|mins|minutos|minutes)\b)?)|""" +
+        """(?:(?<![a-zA-Z0-9.,$])([0-9]+)\s*(?:h|hr|hrs|hora|horas)\b(?:\s*([0-9]+)\s*(?:min|mins|minutos|minutes)\b)?)|""" +
         """(?:(?:\b|[aA])([0-9]+)\s*(?:min|mins|minutos|minutes)\b)""",
         RegexOption.IGNORE_CASE
     )
@@ -228,6 +228,7 @@ class OfferTextParser {
             if (match.groupValues[1].isNotEmpty()) {
                 val hours = match.groupValues[1].toIntOrNull() ?: return@mapNotNull null
                 val mins = match.groupValues[2].toIntOrNull() ?: 0
+                if (hours > 8) return@mapNotNull null
                 hours * 60 + mins
             } else if (match.groupValues[3].isNotEmpty()) {
                 match.groupValues[3].toIntOrNull()

@@ -418,6 +418,35 @@ class SafetySecurityGuard(
         )
 
         fun extractDestinationText(text: String): String? {
+            val lines = text.lines().map { it.trim() }.filter { it.isNotBlank() }
+            val nonAddressKeywords = listOf(
+                "uber", "exclusivo", "tarjeta", "verificada", "identidad",
+                "inicio de viaje", "estimado", "aceptar", "rechazar", "desafío",
+                "radar", "solicitud", "conéctate", "ganancia", "viaje:", "viaje :"
+            )
+
+            // Look for explicit street address lines containing commas (e.g. "Bartolomé Sánchez, Ponceano", "Pichincha 2221, Llano Chico")
+            val addressLines = lines.filter { line ->
+                val lower = line.lowercase(Locale.ROOT)
+                line.contains(',') &&
+                !nonAddressKeywords.any { lower.contains(it) } &&
+                !lower.startsWith("$") &&
+                !lower.startsWith("★") &&
+                !lower.startsWith("*")
+            }
+
+            // In Uber offers with two comma-delimited addresses, the first is ALWAYS pickup, the second is ALWAYS destination
+            if (addressLines.size >= 2) {
+                return addressLines.last()
+            } else if (addressLines.size == 1) {
+                val viajeIdx = text.indexOf("Viaje:", ignoreCase = true)
+                val lineIdx = text.indexOf(addressLines[0])
+                if (viajeIdx != -1 && lineIdx > viajeIdx) {
+                    return addressLines[0]
+                }
+            }
+
+            // Fallback 1: substring after Viaje:
             val viajeIdx = text.indexOf("Viaje:", ignoreCase = true)
             if (viajeIdx != -1) {
                 return text.substring(viajeIdx + 6).trim()

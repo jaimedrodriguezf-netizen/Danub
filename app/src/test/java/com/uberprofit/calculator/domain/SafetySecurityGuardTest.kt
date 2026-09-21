@@ -608,6 +608,45 @@ class SafetySecurityGuardTest {
     }
 
     @Test
+    fun testRealWorldReport_24ced083_groupedAddresses_destinationIsLaMagdalenaNotPonceano() {
+        val guardExclusive = SafetySecurityGuard(exclusiveZoneEnabled = true)
+
+        // Exact OCR raw text from report 24ced083 where both addresses appear at bottom after Aceptar
+        val rawOcrText = """
+            Google
+            EL CONDADO
+            22
+            cOTOCOLLAO
+            $6.79
+            * 4.86
+            Comfort Exclusivo
+            LA CAROLINA
+            ito
+            $0.31/kmn (estimado)
+            N
+            A7min (2.5 km)
+            28B
+            ldentidad digital verificadao Tarjeta
+            Viaje: 30 min (19.5 km)
+            CUMBAYÁ
+            Boost+ de $1.12
+            Lumbisi
+            Aceptar
+            Bartolomé Sánchez, Ponceano
+            Pedro Dorado 169, La Magdalena
+            X
+            LA
+        """.trimIndent()
+
+        val result = guardExclusive.evaluate(rawOcrText)
+
+        assertTrue(result.isExclusiveZoneActive)
+        assertTrue("Destino La Magdalena debe marcarse FUERA de zona Turbo aunque recogida esté en Ponceano", result.isOutsideExclusiveZone)
+        assertNull(result.matchedExclusiveZone)
+        assertTrue(result.flags.contains(SafetyFlag.OUTSIDE_EXCLUSIVE_ZONE))
+    }
+
+    @Test
     fun parseExclusiveZones_splitsInputProperly() {
         val rawInput = "Ponceano, Carcelén\nCotocollao; El Condado"
         val parsed = SafetySecurityGuard.parseExclusiveZones(rawInput)

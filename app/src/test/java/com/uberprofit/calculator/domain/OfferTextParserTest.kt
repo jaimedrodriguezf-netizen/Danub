@@ -823,7 +823,6 @@ class OfferTextParserTest {
             LULUNCOTO
             Aceptar
             X
-            Centro de Rehabi
         """.trimIndent()
         val result = parser.parse(input)
         assertEquals(1.85, result.pay, 0.001)
@@ -833,5 +832,54 @@ class OfferTextParserTest {
         assertEquals(4.4, result.pickupDistanceKm, 0.01)
         assertEquals(9, result.tripDurationMinutes)
         assertEquals(3.4, result.tripDistanceKm, 0.01)
+    }
+
+    @Test
+    fun testParseReportCda82528_centsBeforeHospitalLetterHNotParsedAsHours() {
+        // Exact ocr_raw_text from Supabase report cda82528-cbaa-4584-87fa-8b253d59c6ed
+        val input = """
+            :HAPAMBA
+            jercial
+            osque
+            (+
+            Parque
+            Bicentenario
+            EL INCA
+            Quicentro
+            GoogleA CA
+            2 Uber Priority
+            ${'$'}3.17
+            H Hospita eSolca
+            * 4.88 (153)
+            Parque
+            Metropolitano
+            Guangüiltagua
+            ${'$'}0.31/km (estimado)
+            Exclusivo
+            Universidad de
+            Las Américas...
+            ldentidad digital verificada o Tarjeta
+            +${'$'}0.46 por inicio de viaje
+            A4 min (0.9 km)
+            Finlandia, Iñaquito
+            Viaje: 20 min (9.2 km)
+            Pichincha 2221, Llano Chico
+            Aceptar
+            X
+            s
+            brie
+            Con
+            Cris
+            Unverseo
+        """.trimIndent()
+
+        val result = parser.parse(input)
+        assertEquals(3.17, result.pay, 0.001)
+        assertEquals(4, result.pickupDurationMinutes)
+        assertEquals(0.9, result.pickupDistanceKm, 0.01)
+        assertEquals(20, result.tripDurationMinutes)
+        assertEquals(9.2, result.tripDistanceKm, 0.01)
+        assertEquals(24, result.totalDurationMinutes)
+        assertEquals(10.1, result.totalDistanceKm, 0.01)
     }
 }
