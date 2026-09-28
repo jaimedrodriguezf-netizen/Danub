@@ -247,5 +247,20 @@ class ProfitabilityCategorizerTest {
         val category = categorizer.categorize(metrics, config, insideExclusive)
         assertEquals(Category.GREAT, category)
     }
+
+    @Test
+    fun testSafetyCircuitBreaker_vetoesHighPayingHazardousTripsToPoor() {
+        // Massive payout trip ($50/hr, $2.00/km) but in cash / danger zone
+        val richMetrics = createMetrics(netProfit = 25.0, netRatePerKm = 2.00, hourlyRate = 50.0)
+
+        val unsafeDangerZone = SafetyEvaluation(
+            isSafe = false,
+            flags = listOf(SafetyFlag.DANGER_ZONE),
+            matchedDangerZone = "san roque"
+        )
+
+        val category = categorizer.categorize(richMetrics, config, unsafeDangerZone)
+        assertEquals("Un viaje peligroso debe ser vetado a POOR sin importar la ganancia", Category.POOR, category)
+    }
 }
 

@@ -1,0 +1,66 @@
+# Three-Pill HUD System & Safety Circuit Breaker Guide
+
+## Overview
+
+The floating HUD (Heads-Up Display) is designed for automotive ergonomics and rapid driver decision-making in Quito. To minimize cognitive load while driving, offer evaluation is distilled into three distinct visual pills accompanied by a Master Safety Circuit Breaker.
+
+---
+
+## 1. Master Safety Circuit Breaker (Candado de Seguridad 🔒)
+
+Safety takes absolute precedence over financial profitability. The safety guard monitors critical risk conditions on every incoming offer:
+
+- **Passenger Rating:** Below configured threshold (e.g. `< 4.80★`).
+- **Trip History:** Account with fewer than minimum required trips (e.g. `< 25 viajes`).
+- **Payment Method:** Cash payment detected when cash trips are disabled.
+- **Multiple Stops:** Route includes intermediate stops (hijack/delay hazard).
+- **Danger Zone:** Destination or route traverses known high-risk sectors (Red Zones).
+
+### Circuit Breaker Behavior
+When any safety condition is violated:
+- **Financial calculations are suppressed:** The system will not calculate or display $/hour or profit metrics to prevent drivers from accepting hazardous trips for money.
+- **Visual Alert:** All three pills turn into a high-visibility **Red Lock (`🔒`)** displaying the exact rejection reason:
+  - `Pill 1`: `🔒` with zone risk warning (`PELIGRO` / `ZONA ROJA`).
+  - `Pill 2`: `🔒` with passenger/trip flag (`BAJA NOTA` / `EFECTIVO` / `PARADAS`).
+  - `Pill 3`: `🔒` rejection indicator (`BLOQUEADO`).
+
+---
+
+## 2. The 3-Pill Architecture
+
+When all safety criteria pass, the HUD displays three specialized pills:
+
+### Pill 1: Destination Zone & Return Demand (Geografía / Zonas)
+Categorizes the destination into three strategic operating tiers:
+1. **🟢 Green (Commercial / Bars / High Demand):**
+   - High customer rotation areas (La Carolina, Iñaquito, González Suárez, La Mariscal / Plaza Foch, Cumbayá commercial sector, shopping malls).
+   - Driver can immediately chain another trip without unpaid deadhead driving.
+2. **🟠 Orange (Residential / Moderate or Slow Return):**
+   - Safe residential neighborhoods and suburban corridors (Monteserrín, Ponceano, San Carlos, El Bosque, Conocoto, valley sectors).
+   - Driver will likely wait longer or drive 2–5 km empty to reconnect with high-demand trips.
+3. **🔴 Red (High Risk / Danger Zone):**
+   - High-crime sectors in Quito (La Libertad, San Roque, Carcelén Bajo, Guamaní, Comité del Pueblo periferia, etc.).
+   - Triggers the Master Safety Circuit Breaker.
+
+### Pill 2: Time Feasibility & Hourly Rate (Tiempo — $/h)
+Evaluates whether the trip justifies the driver's invested time:
+- Calculates **effective hourly rate ($/h)**: `(Fare / Total Trip Time in hours)`.
+- Includes both **pickup time** and **trip duration**.
+- Color thresholds based on driver's hourly target (e.g., Target: $6.00/h):
+  - 🟢 **Green:** $\ge \$6.00/h$ (Profitable time use).
+  - 🟠 **Orange:** Between $\$4.50/h$ and $\$5.99/h$ (Acceptable / marginal).
+  - 🔴 **Red:** $< \$4.50/h$ (Time-sink trip).
+
+### Pill 3: Gross Profit & Trip Earnings (Ganancia del Viaje — $)
+Evaluates financial return:
+- Displays trip earnings / gross fare in dollars (e.g., `$4.20`).
+- Color coding based on profitability benchmarks:
+  - 🟢 **Green:** Excellent payout covering fuel and maintenance with strong profit margin.
+  - 🟠 **Orange:** Acceptable fare.
+  - 🔴 **Red:** Low pay or unfavorable $/km ratio.
+
+---
+
+## 3. Quick Feedback Button (Reportar Error 👎)
+- Stays permanently accessible below the 3 pills.
+- Drivers can tap 👎 with 1 touch to send ML Kit OCR discrepancies and screenshots directly to Supabase for analysis.

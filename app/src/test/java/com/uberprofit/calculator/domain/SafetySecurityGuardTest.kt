@@ -664,5 +664,74 @@ class SafetySecurityGuardTest {
         assertTrue(parsed.contains("cotocollao"))
         assertTrue(parsed.contains("el condado"))
     }
+
+    @Test
+    fun testThreePillZoneClassification_commercialGreen_residentialOrange_dangerRed() {
+        val guard = SafetySecurityGuard()
+
+        // 1. Commercial / Bars (Green 🟢)
+        val commercialOffer = "UberX $4.50 · 12 min (4.0 km) ★ 4.90 (100) · Destino: La Carolina, República de El Salvador"
+        val commResult = guard.evaluate(commercialOffer)
+        assertEquals(ZoneTier.COMMERCIAL_BARS, commResult.zoneTier)
+        assertFalse(commResult.safetyLock.isLocked)
+
+        // 2. Residential / Valley (Orange 🟠)
+        val residentialOffer = "UberX $5.00 · 15 min (5.5 km) ★ 4.92 (80) · Destino: Urbanización El Bosque"
+        val resResult = guard.evaluate(residentialOffer)
+        assertEquals(ZoneTier.RESIDENTIAL, resResult.zoneTier)
+        assertFalse(resResult.safetyLock.isLocked)
+
+        // 3. Danger Zone (Red 🔴)
+        val dangerOffer = "UberX $3.50 · 10 min (3.0 km) ★ 4.90 (50) · Destino: San Roque, Mercado Central"
+        val dangerResult = guard.evaluate(dangerOffer)
+        assertEquals(ZoneTier.DANGER, dangerResult.zoneTier)
+        assertTrue(dangerResult.safetyLock.isLocked)
+        assertEquals("DANGER_ZONE", dangerResult.safetyLock.reasonCode)
+        assertTrue(dangerResult.safetyLock.pill1Text.startsWith("🔒"))
+        assertTrue(dangerResult.safetyLock.pill2Text.startsWith("🔒"))
+        assertTrue(dangerResult.safetyLock.pill3Text.startsWith("🔒"))
+    }
+
+    @Test
+    fun testSafetyLockCircuitBreaker_triggersForAllRiskTypes() {
+        val guard = SafetySecurityGuard()
+
+        // Cash payment lock
+        val cashOffer = "UberX $4.00 · 10 min (3.0 km) ★ 4.90 (50) · Pago en Efectivo · Destino: La Carolina"
+        val cashResult = guard.evaluate(cashOffer)
+        assertTrue(cashResult.safetyLock.isLocked)
+        assertEquals("CASH_PAYMENT", cashResult.safetyLock.reasonCode)
+        assertEquals("🔒\nEFEC", cashResult.safetyLock.pill1Text)
+        assertEquals("🔒\nTIVO", cashResult.safetyLock.pill2Text)
+        assertEquals("🔒\nBLOQ", cashResult.safetyLock.pill3Text)
+
+        // Low rating lock
+        val lowRatingOffer = "UberX $4.00 · 10 min (3.0 km) ★ 4.40 (50) · Destino: La Carolina"
+        val lowRatingResult = guard.evaluate(lowRatingOffer)
+        assertTrue(lowRatingResult.safetyLock.isLocked)
+        assertEquals("LOW_RATING", lowRatingResult.safetyLock.reasonCode)
+        assertEquals("🔒\nNOTA", lowRatingResult.safetyLock.pill1Text)
+        assertEquals("🔒\n4.4★", lowRatingResult.safetyLock.pill2Text)
+        assertEquals("🔒\nBAJA", lowRatingResult.safetyLock.pill3Text)
+
+        // Multiple stops lock
+        val multiStopOffer = "UberX $6.00 · 20 min (8.0 km) ★ 4.95 (100) · 2 paradas múltiples · Destino: Cumbayá"
+        val multiStopResult = guard.evaluate(multiStopOffer)
+        assertTrue(multiStopResult.safetyLock.isLocked)
+        assertEquals("MULTIPLE_STOPS", multiStopResult.safetyLock.reasonCode)
+        assertEquals("🔒\nMULT", multiStopResult.safetyLock.pill1Text)
+        assertEquals("🔒\nPARA", multiStopResult.safetyLock.pill2Text)
+        assertEquals("🔒\nDAS", multiStopResult.safetyLock.pill3Text)
+
+        // Low trips count lock
+        val lowTripsGuard = SafetySecurityGuard(minPassengerTrips = 25)
+        val lowTripsOffer = "UberX $3.50 · 8 min (2.5 km) ★ 4.90 (8) · Destino: La Carolina"
+        val lowTripsResult = lowTripsGuard.evaluate(lowTripsOffer)
+        assertTrue(lowTripsResult.safetyLock.isLocked)
+        assertEquals("LOW_TRIPS_COUNT", lowTripsResult.safetyLock.reasonCode)
+        assertEquals("🔒\nCUEN", lowTripsResult.safetyLock.pill1Text)
+        assertEquals("🔒\nNUEV", lowTripsResult.safetyLock.pill2Text)
+        assertEquals("🔒\n8v", lowTripsResult.safetyLock.pill3Text)
+    }
 }
 

@@ -183,6 +183,146 @@
 
         </LinearLayout>
 
+        <!-- Card: Guía del HUD (Sistema de 3 Píldoras y Candado) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/bg_card_rounded"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="📖 Guía del HUD: Sistema de 3 Píldoras"
+                android:textColor="@color/text_primary"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="El visor flotante resume cada viaje en 3 estímulos visuales rápidos para decidir en 2 segundos:"
+                android:textColor="@color/text_secondary"
+                android:textSize="12.5sp" />
+
+            <!-- Bloque Candado de Seguridad -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="#2E1010"
+                android:orientation="vertical"
+                android:padding="10dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🔒 Candado de Seguridad (Circuit Breaker)"
+                    android:textColor="#FCA5A5"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="Si el viaje viola filtros de seguridad (pasajero con baja nota &lt;4.80★, pocos viajes &lt;25, efectivo rechazado, paradas múltiples o zona roja), los cálculos se anulan y las 3 píldoras se bloquean con candado rojo y motivo de alerta. ¡Rechazá el viaje!"
+                    android:textColor="#FECACA"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
+
+            <!-- Píldora 1 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="#162032"
+                android:orientation="vertical"
+                android:padding="10dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🟢 Píldora 1: Zona y Demanda de Retorno"
+                    android:textColor="#38BDF8"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="• 🟢 Verde (Comercial / Bares / Comida): La Carolina, Iñaquito, Mariscal, Cumbayá comercial. Alta demanda y viaje de retorno inmediato.\n• 🟠 Naranja (Residencial / Retorno lento): Monteserrín, Ponceano, Conocoto, valles. Sector seguro pero retorno sin pasajero.\n• 🔴 Rojo (Peligro): Activa el candado de seguridad total."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
+
+            <!-- Píldora 2 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="#162032"
+                android:orientation="vertical"
+                android:padding="10dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="⏱️ Píldora 2: Tiempo y Tarifa Horaria ($/h)"
+                    android:textColor="#38BDF8"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="Mide la factibilidad del viaje en el tiempo ($/hora efectivo, sumando recogida y trayecto). Compara directo contra tu meta horaria configurada."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
+
+            <!-- Píldora 3 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="#162032"
+                android:orientation="vertical"
+                android:padding="10dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="💵 Píldora 3: Ganancia Bruta y Rentabilidad ($)"
+                    android:textColor="#38BDF8"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="Muestra la ganancia en dólares generada por el viaje y evalúa si cubre holgadamente los kilómetros recorridos y costos de combustible."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
+
+            <!-- Botón 👎 Feedback permanente -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="👎 Botón permanente de reporte: Ubicado al pie del visor para enviar capturas de discrepancias en 1 toque directo a Supabase."
+                android:textColor="@color/text_muted"
+                android:textSize="11sp" />
+
+        </LinearLayout>
+
         <!-- Card 2: Costos Operativos del Auto (Chevrolet Groove - Ecuador) -->
         <LinearLayout
             android:layout_width="match_parent"

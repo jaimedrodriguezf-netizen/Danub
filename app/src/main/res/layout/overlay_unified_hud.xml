@@ -68,11 +68,11 @@
         android:orientation="vertical"
         android:visibility="visible">
 
-        <!-- Pill 1: Hourly Rate (Neutral gray placeholder in idle, traffic-light in active offer) -->
+        <!-- Pill 1: Destination Zone (Green = Commercial/Bars, Orange = Residential, Red = Danger) -->
         <TextView
-            android:id="@+id/tvVerdictBadge"
+            android:id="@+id/tvZonePill"
             android:layout_width="match_parent"
-            android:layout_height="38dp"
+            android:layout_height="36dp"
             android:background="@drawable/bg_overlay_badge"
             android:gravity="center"
             android:includeFontPadding="false"
@@ -81,14 +81,14 @@
             android:paddingTop="2dp"
             android:paddingEnd="1dp"
             android:paddingBottom="2dp"
-            android:text="--\n/h"
+            android:text="🟢\nZONA"
             android:textColor="#94A3B8"
-            android:textSize="11.5sp"
+            android:textSize="10.5sp"
             android:textStyle="bold" />
 
-        <!-- Pill 2: Safety Indicator & Passenger Rating (Neutral gray in idle) -->
+        <!-- Pill 2: Time Feasibility & Hourly Rate ($/h) -->
         <TextView
-            android:id="@+id/tvSafetyBadge"
+            android:id="@+id/tvTimePill"
             android:layout_width="match_parent"
             android:layout_height="36dp"
             android:layout_marginTop="3dp"
@@ -100,12 +100,31 @@
             android:paddingTop="2dp"
             android:paddingEnd="1dp"
             android:paddingBottom="2dp"
-            android:text="🛡️\nOK"
+            android:text="--\n/h"
             android:textColor="#94A3B8"
-            android:textSize="10sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
-        <!-- Pill 3: 1-Tap Quick Negative Feedback / Error Report (Permanent 👎 button) -->
+        <!-- Pill 3: Gross Profit & Trip Earnings ($) -->
+        <TextView
+            android:id="@+id/tvProfitPill"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:layout_marginTop="3dp"
+            android:background="@drawable/bg_overlay_badge"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="2"
+            android:paddingStart="1dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="1dp"
+            android:paddingBottom="2dp"
+            android:text="$--\nBRUTO"
+            android:textColor="#94A3B8"
+            android:textSize="10.5sp"
+            android:textStyle="bold" />
+
+        <!-- Quick Negative Feedback / Error Report (Permanent 👎 button) -->
         <TextView
             android:id="@+id/btnVoteNegative"
             android:layout_width="match_parent"

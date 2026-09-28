@@ -8,6 +8,7 @@ build/
 .externalNativeBuild
 .cxx
 *.apk
+!dist/*.apk
 dist/uploads/*
 !dist/uploads/.gitkeep
 .agents/plugins/**/mcp_config.json
@@ -16,3 +17,5 @@ dist/uploads/*
 scratch/
 .mcp.json
 .pi/
+.codegraph/
+

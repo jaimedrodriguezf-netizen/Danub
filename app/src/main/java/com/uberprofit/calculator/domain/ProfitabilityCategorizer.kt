@@ -11,6 +11,11 @@ class ProfitabilityCategorizer {
             return Category.UNKNOWN
         }
 
+        // Master Safety Circuit Breaker: Hazardous trips always veto profitability
+        if (safety?.isSafe == false || safety?.safetyLock?.isLocked == true) {
+            return Category.POOR
+        }
+
         val netPerKm = metrics.netRatePerKm
         val hourly = metrics.effectiveHourlyRate
         val netProfit = metrics.netProfit

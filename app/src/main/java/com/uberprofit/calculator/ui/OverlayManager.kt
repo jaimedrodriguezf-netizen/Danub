@@ -26,6 +26,7 @@ import com.uberprofit.calculator.domain.Category
 import com.uberprofit.calculator.domain.CompletedTripRecord
 import com.uberprofit.calculator.domain.SafetyFlag
 import com.uberprofit.calculator.domain.TripEvaluation
+import com.uberprofit.calculator.domain.ZoneTier
 import com.uberprofit.calculator.service.ScreenOcrService
 import com.uberprofit.calculator.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
@@ -56,8 +57,9 @@ class OverlayManager(context: Context) {
     private var btnQuickFeedback: TextView? = null
     private var btnToggleCollapse: TextView? = null
     private var layoutOfferSection: View? = null
-    private var tvVerdictBadge: TextView? = null
-    private var tvSafetyBadge: TextView? = null
+    private var tvZonePill: TextView? = null
+    private var tvTimePill: TextView? = null
+    private var tvProfitPill: TextView? = null
     private var tvNetProfit: TextView? = null
     private var tvRateDetails: TextView? = null
     private var tvContextBadge: TextView? = null
@@ -133,8 +135,9 @@ class OverlayManager(context: Context) {
         tvSourceBadge = hudView?.findViewById(R.id.tvSourceBadge)
         btnToggleCollapse = hudView?.findViewById(R.id.btnToggleCollapse)
         layoutOfferSection = hudView?.findViewById(R.id.layoutOfferSection)
-        tvVerdictBadge = hudView?.findViewById(R.id.tvVerdictBadge)
-        tvSafetyBadge = hudView?.findViewById(R.id.tvSafetyBadge)
+        tvZonePill = hudView?.findViewById(R.id.tvZonePill)
+        tvTimePill = hudView?.findViewById(R.id.tvTimePill)
+        tvProfitPill = hudView?.findViewById(R.id.tvProfitPill)
         tvNetProfit = hudView?.findViewById(R.id.tvNetProfit)
         tvRateDetails = hudView?.findViewById(R.id.tvRateDetails)
         tvContextBadge = hudView?.findViewById(R.id.tvContextBadge)
@@ -157,8 +160,9 @@ class OverlayManager(context: Context) {
         attachDragAndClick(hudView)
         attachDragAndClick(tvStatusBadge) { toggleCollapse() }
         attachDragAndClick(btnToggleCollapse) { toggleCollapse() }
-        attachDragAndClick(tvVerdictBadge, toggleDetailsAction)
-        attachDragAndClick(tvSafetyBadge, toggleDetailsAction)
+        attachDragAndClick(tvZonePill, toggleDetailsAction)
+        attachDragAndClick(tvTimePill, toggleDetailsAction)
+        attachDragAndClick(tvProfitPill, toggleDetailsAction)
         attachDragAndClick(btnVoteNegative) {
             sendQuickFeedback(
                 isPositive = false,
@@ -190,13 +194,15 @@ class OverlayManager(context: Context) {
         btnQuickFeedback?.setOnLongClickListener(openFeedbackDialog)
 
         // Permanent Vertical Dock: Initial idle neutral gray appearance
-        tvVerdictBadge?.text = "--\n/h"
-        tvVerdictBadge?.background?.mutate()?.setTint(Color.parseColor("#334155"))
-        tvVerdictBadge?.setTextColor(Color.parseColor("#94A3B8"))
-        tvSafetyBadge?.text = "🛡️\nOK"
-        tvSafetyBadge?.background?.mutate()?.setTint(Color.parseColor("#334155"))
-        tvSafetyBadge?.setTextColor(Color.parseColor("#94A3B8"))
-        tvSafetyBadge?.visibility = View.VISIBLE
+        tvZonePill?.text = "🟢\nZONA"
+        tvZonePill?.background?.mutate()?.setTint(Color.parseColor("#334155"))
+        tvZonePill?.setTextColor(Color.parseColor("#94A3B8"))
+        tvTimePill?.text = "--\n/h"
+        tvTimePill?.background?.mutate()?.setTint(Color.parseColor("#334155"))
+        tvTimePill?.setTextColor(Color.parseColor("#94A3B8"))
+        tvProfitPill?.text = "$--\nBRUTO"
+        tvProfitPill?.background?.mutate()?.setTint(Color.parseColor("#334155"))
+        tvProfitPill?.setTextColor(Color.parseColor("#94A3B8"))
         layoutOfferSection?.visibility = View.VISIBLE
         btnQuickFeedback?.visibility = View.GONE
 
@@ -397,13 +403,15 @@ class OverlayManager(context: Context) {
             btnToggleCollapse?.text = "—"
             layoutOfferSection?.visibility = View.VISIBLE
             if (!isOfferActive) {
-                tvVerdictBadge?.text = "--\n/h"
-                tvVerdictBadge?.background?.mutate()?.setTint(Color.parseColor("#334155"))
-                tvVerdictBadge?.setTextColor(Color.parseColor("#94A3B8"))
-                tvSafetyBadge?.text = "🛡️\nOK"
-                tvSafetyBadge?.background?.mutate()?.setTint(Color.parseColor("#334155"))
-                tvSafetyBadge?.setTextColor(Color.parseColor("#94A3B8"))
-                tvSafetyBadge?.visibility = View.VISIBLE
+                tvZonePill?.text = "🟢\nZONA"
+                tvZonePill?.background?.mutate()?.setTint(Color.parseColor("#334155"))
+                tvZonePill?.setTextColor(Color.parseColor("#94A3B8"))
+                tvTimePill?.text = "--\n/h"
+                tvTimePill?.background?.mutate()?.setTint(Color.parseColor("#334155"))
+                tvTimePill?.setTextColor(Color.parseColor("#94A3B8"))
+                tvProfitPill?.text = "$--\nBRUTO"
+                tvProfitPill?.background?.mutate()?.setTint(Color.parseColor("#334155"))
+                tvProfitPill?.setTextColor(Color.parseColor("#94A3B8"))
             }
             if (isAlertActive) {
                 btnOpenUberAction?.visibility = View.VISIBLE
@@ -541,16 +549,20 @@ class OverlayManager(context: Context) {
     }
 
     private fun resetIdleBadgesIfNecessary() {
-        if (tvVerdictBadge?.text != "--\n/h") {
-            tvVerdictBadge?.text = "--\n/h"
-            tvVerdictBadge?.background?.mutate()?.setTint(Color.parseColor("#334155"))
-            tvVerdictBadge?.setTextColor(Color.parseColor("#94A3B8"))
+        if (tvZonePill?.text != "🟢\nZONA") {
+            tvZonePill?.text = "🟢\nZONA"
+            tvZonePill?.background?.mutate()?.setTint(Color.parseColor("#334155"))
+            tvZonePill?.setTextColor(Color.parseColor("#94A3B8"))
         }
-        if (tvSafetyBadge?.text != "🛡️\nOK" || tvSafetyBadge?.visibility != View.VISIBLE) {
-            tvSafetyBadge?.text = "🛡️\nOK"
-            tvSafetyBadge?.background?.mutate()?.setTint(Color.parseColor("#334155"))
-            tvSafetyBadge?.setTextColor(Color.parseColor("#94A3B8"))
-            tvSafetyBadge?.visibility = View.VISIBLE
+        if (tvTimePill?.text != "--\n/h") {
+            tvTimePill?.text = "--\n/h"
+            tvTimePill?.background?.mutate()?.setTint(Color.parseColor("#334155"))
+            tvTimePill?.setTextColor(Color.parseColor("#94A3B8"))
+        }
+        if (tvProfitPill?.text != "$--\nBRUTO") {
+            tvProfitPill?.text = "$--\nBRUTO"
+            tvProfitPill?.background?.mutate()?.setTint(Color.parseColor("#334155"))
+            tvProfitPill?.setTextColor(Color.parseColor("#94A3B8"))
         }
     }
 
@@ -596,50 +608,7 @@ class OverlayManager(context: Context) {
             hudView?.visibility = View.VISIBLE
 
             val safety = evaluation.safety
-            val isUnsafe = safety?.isSafe == false
-            val isOutsideExclusive = safety?.isExclusiveZoneActive == true && safety.isOutsideExclusiveZone
-
-            // 1. Rentabilidad Financiera (Veredicto y Ganancia Neta)
-            val profitBadgeBgColor = when {
-                isOutsideExclusive -> Color.parseColor("#2563EB")
-                evaluation.category == Category.GREAT -> Color.parseColor("#059669")
-                evaluation.category == Category.GOOD -> Color.parseColor("#10B981")
-                evaluation.category == Category.ACCEPTABLE -> Color.parseColor("#D97706")
-                evaluation.category == Category.POOR -> Color.parseColor("#DC2626")
-                else -> Color.parseColor("#475569")
-            }
-
-            // 2. Seguridad Física / Zonas / Pasajero (Píldora RDD)
-            val (safetyShortText, safetyBadgeBgColor) = when {
-                safety == null -> "🛡️\nOK" to Color.parseColor("#2563EB")
-                safety.matchedDangerZone != null -> "🚨\nROJA" to Color.parseColor("#DC2626")
-                safety.flags.contains(SafetyFlag.LOW_TRIPS_COUNT) && safety.isCash -> "🚨\nEFEC" to Color.parseColor("#DC2626")
-                safety.flags.contains(SafetyFlag.LOW_TRIPS_COUNT) -> {
-                    val trips = safety.detectedTripsCount ?: 0
-                    "⚠️\n${trips}v" to Color.parseColor("#D97706")
-                }
-                safety.flags.contains(SafetyFlag.LOW_RATING) -> {
-                    val rStr = safety.detectedRating?.let { String.format(Locale.US, "%.1f★", it) } ?: "BAJA"
-                    "⚠️\n$rStr" to Color.parseColor("#D97706")
-                }
-                safety.isCash -> "💵\nEFEC" to Color.parseColor("#D97706")
-                safety.hasMultipleStops -> "🛑\nPARAD" to Color.parseColor("#EA580C")
-                safety.isExclusiveZoneActive && safety.isOutsideExclusiveZone -> "🔵\nFUERA" to Color.parseColor("#2563EB")
-                safety.isExclusiveZoneActive && safety.matchedExclusiveZone != null -> "🎯\nTURBO" to Color.parseColor("#0D9488")
-                isUnsafe -> "⚠️\nRIESG" to Color.parseColor("#DC2626")
-                safety.matchedNoReturnZone != null -> {
-                    val ratingStr = safety.detectedRating?.let { String.format(Locale.US, "%.1f★", it) } ?: "S/RET"
-                    "🟠\n$ratingStr" to Color.parseColor("#D97706")
-                }
-                safety.matchedGoodZone != null -> {
-                    val ratingStr = safety.detectedRating?.let { String.format(Locale.US, "%.1f★", it) } ?: "TOP"
-                    "⭐\n$ratingStr" to Color.parseColor("#059669")
-                }
-                else -> {
-                    val ratingStr = safety.detectedRating?.let { String.format(Locale.US, "%.1f★", it) } ?: "OK"
-                    "🛡️\n$ratingStr" to Color.parseColor("#475569")
-                }
-            }
+            val isLocked = safety?.safetyLock?.isLocked == true || safety?.isSafe == false
 
             // Ensure HUD is expanded so offer is visible
             if (isCollapsed) {
@@ -656,40 +625,97 @@ class OverlayManager(context: Context) {
             // Show Offer Section
             layoutOfferSection?.visibility = View.VISIBLE
 
-            // Render 3-Pill Glance Mode (Automotive Ergonomics)
-            // Pill 1: Hourly Rate with Dynamic Traffic-Light Color (2-line dock format)
-            tvVerdictBadge?.text = String.format(Locale.US, "$%.1f\n/h", evaluation.metrics.effectiveHourlyRate)
-            tvVerdictBadge?.background?.mutate()?.setTint(profitBadgeBgColor)
-            tvVerdictBadge?.setTextColor(Color.WHITE)
+            if (isLocked && safety != null) {
+                // 🔒 MASTER SAFETY CIRCUIT BREAKER: Hazardous trips trigger red lock across all 3 pills and suppress calculations
+                val lock = safety.safetyLock
+                val redLockColor = Color.parseColor("#DC2626")
 
-            // Pill 2: Safety Indicator & Passenger Rating
-            tvSafetyBadge?.text = safetyShortText
-            tvSafetyBadge?.background?.mutate()?.setTint(safetyBadgeBgColor)
-            tvSafetyBadge?.setTextColor(Color.WHITE)
-            tvSafetyBadge?.visibility = View.VISIBLE
+                tvZonePill?.text = lock.pill1Text
+                tvZonePill?.background?.mutate()?.setTint(redLockColor)
+                tvZonePill?.setTextColor(Color.WHITE)
 
-            // Collapsed secondary details setup (compact format for 52dp dock)
-            val sign = if (evaluation.metrics.netProfit >= 0) "+" else ""
-            tvNetProfit?.text = String.format(
-                Locale.US,
-                "%s$%.1f",
-                sign,
-                evaluation.metrics.netProfit
-            )
-            tvNetProfit?.setTextColor(if (evaluation.metrics.netProfit >= 0) Color.parseColor("#34D399") else Color.parseColor("#F87171"))
+                tvTimePill?.text = lock.pill2Text
+                tvTimePill?.background?.mutate()?.setTint(redLockColor)
+                tvTimePill?.setTextColor(Color.WHITE)
 
-            tvRateDetails?.text = String.format(
-                Locale.US,
-                "$%.2f/k",
-                evaluation.metrics.netRatePerKm
-            )
+                tvProfitPill?.text = lock.pill3Text
+                tvProfitPill?.background?.mutate()?.setTint(redLockColor)
+                tvProfitPill?.setTextColor(Color.WHITE)
 
-            tvOfferSummary?.text = String.format(
-                Locale.US,
-                "%.1fk\n%dm",
-                evaluation.offer.totalDistanceKm,
-                evaluation.offer.totalDurationMinutes
-            )
+                tvNetProfit?.text = "🔒 VETO"
+                tvNetProfit?.setTextColor(Color.parseColor("#F87171"))
+                tvRateDetails?.text = lock.shortReason ?: "INSEGURO"
+                tvOfferSummary?.text = safety.warningMessage ?: "PELIGRO"
+            } else {
+                // PASSES SAFETY: Render the 3 Specialized Pills
+
+                // 🟢 Pill 1: Destination Zone (Green = Commercial/Bars, Orange = Residential, Red = Danger)
+                val (zoneText, zoneColor) = when (safety?.zoneTier) {
+                    ZoneTier.COMMERCIAL_BARS -> {
+                        val zName = safety.matchedGoodZone?.take(5)?.uppercase(Locale.US) ?: "COMER"
+                        "🟢\n$zName" to Color.parseColor("#059669")
+                    }
+                    ZoneTier.RESIDENTIAL -> {
+                        val zName = (safety.matchedResidentialZone ?: safety.matchedNoReturnZone)?.take(5)?.uppercase(Locale.US) ?: "RESID"
+                        "🟠\n$zName" to Color.parseColor("#D97706")
+                    }
+                    ZoneTier.DANGER -> {
+                        val zName = safety.matchedDangerZone?.take(5)?.uppercase(Locale.US) ?: "ROJA"
+                        "🔴\n$zName" to Color.parseColor("#DC2626")
+                    }
+                    null -> "🟢\nZONA" to Color.parseColor("#059669")
+                }
+                tvZonePill?.text = zoneText
+                tvZonePill?.background?.mutate()?.setTint(zoneColor)
+                tvZonePill?.setTextColor(Color.WHITE)
+
+                // ⏱️ Pill 2: Time Feasibility & Hourly Rate ($/h)
+                val hourlyRate = evaluation.metrics.effectiveHourlyRate
+                val timeColor = when {
+                    hourlyRate >= 6.0 -> Color.parseColor("#059669") // Green
+                    hourlyRate >= 4.5 -> Color.parseColor("#D97706") // Orange
+                    else -> Color.parseColor("#DC2626")              // Red
+                }
+                tvTimePill?.text = String.format(Locale.US, "$%.1f\n/h", hourlyRate)
+                tvTimePill?.background?.mutate()?.setTint(timeColor)
+                tvTimePill?.setTextColor(Color.WHITE)
+
+                // 💵 Pill 3: Gross Profit & Earnings ($)
+                val grossFare = evaluation.offer.pay
+                val profitColor = when (evaluation.category) {
+                    Category.GREAT -> Color.parseColor("#059669")
+                    Category.GOOD -> Color.parseColor("#10B981")
+                    Category.ACCEPTABLE -> Color.parseColor("#D97706")
+                    Category.POOR -> Color.parseColor("#DC2626")
+                    else -> Color.parseColor("#475569")
+                }
+                tvProfitPill?.text = String.format(Locale.US, "$%.2f\nBRUT", grossFare)
+                tvProfitPill?.background?.mutate()?.setTint(profitColor)
+                tvProfitPill?.setTextColor(Color.WHITE)
+
+                // Collapsed secondary details setup (compact format for 52dp dock)
+                val sign = if (evaluation.metrics.netProfit >= 0) "+" else ""
+                tvNetProfit?.text = String.format(
+                    Locale.US,
+                    "%s$%.1f",
+                    sign,
+                    evaluation.metrics.netProfit
+                )
+                tvNetProfit?.setTextColor(if (evaluation.metrics.netProfit >= 0) Color.parseColor("#34D399") else Color.parseColor("#F87171"))
+
+                tvRateDetails?.text = String.format(
+                    Locale.US,
+                    "$%.2f/k",
+                    evaluation.metrics.netRatePerKm
+                )
+
+                tvOfferSummary?.text = String.format(
+                    Locale.US,
+                    "%.1fk\n%dm",
+                    evaluation.offer.totalDistanceKm,
+                    evaluation.offer.totalDurationMinutes
+                )
+            }
             tvLiveStatusMessage?.visibility = View.GONE
 
             val ratingStr = safety?.detectedRating?.let { String.format(Locale.US, "%.1f★", it) } ?: ""
