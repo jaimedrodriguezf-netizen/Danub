@@ -51,13 +51,13 @@ Evaluates whether the trip justifies the driver's invested time:
   - 🟠 **Orange:** Between $\$4.50/h$ and $\$5.99/h$ (Acceptable / marginal).
   - 🔴 **Red:** $< \$4.50/h$ (Time-sink trip).
 
-### Pill 3: Gross Profit & Trip Earnings (Ganancia del Viaje — $)
-Evaluates financial return:
-- Displays trip earnings / gross fare in dollars (e.g., `$4.20`).
+### Pill 3: Net Profit (Ganancia Neta Limpia en Mano — $ NETO)
+Evaluates real take-home earnings:
+- Displays take-home net profit in dollars (e.g., `+$2.8 NETO`), subtracting fuel consumption (Extra gasoline at $2.40/gal in Quito) and vehicle maintenance/depreciation per kilometer.
 - Color coding based on profitability benchmarks:
-  - 🟢 **Green:** Excellent payout covering fuel and maintenance with strong profit margin.
+  - 🟢 **Green:** Excellent net profit margin.
   - 🟠 **Orange:** Acceptable fare.
-  - 🔴 **Red:** Low pay or unfavorable $/km ratio.
+  - 🔴 **Red:** Zero/negative net profit or below operational floor.
 
 ---
 

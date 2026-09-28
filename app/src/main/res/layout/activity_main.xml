@@ -298,7 +298,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="💵 Píldora 3: Ganancia Bruta y Rentabilidad ($)"
+                    android:text="💵 Píldora 3: Ganancia Neta Limpia ($ NETO)"
                     android:textColor="#38BDF8"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -307,7 +307,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
-                    android:text="Muestra la ganancia en dólares generada por el viaje y evalúa si cubre holgadamente los kilómetros recorridos y costos de combustible."
+                    android:text="Muestra la plata limpia que te queda en el bolsillo, ya descontado el gasto de gasolina y desgaste del vehículo por kilómetro recorrido."
                     android:textColor="@color/text_secondary"
                     android:textSize="11.5sp" />
             </LinearLayout>

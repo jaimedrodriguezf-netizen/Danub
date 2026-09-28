@@ -200,7 +200,7 @@ class OverlayManager(context: Context) {
         tvTimePill?.text = "--\n/h"
         tvTimePill?.background?.mutate()?.setTint(Color.parseColor("#334155"))
         tvTimePill?.setTextColor(Color.parseColor("#94A3B8"))
-        tvProfitPill?.text = "$--\nBRUTO"
+        tvProfitPill?.text = "$--\nNETO"
         tvProfitPill?.background?.mutate()?.setTint(Color.parseColor("#334155"))
         tvProfitPill?.setTextColor(Color.parseColor("#94A3B8"))
         layoutOfferSection?.visibility = View.VISIBLE
@@ -409,7 +409,7 @@ class OverlayManager(context: Context) {
                 tvTimePill?.text = "--\n/h"
                 tvTimePill?.background?.mutate()?.setTint(Color.parseColor("#334155"))
                 tvTimePill?.setTextColor(Color.parseColor("#94A3B8"))
-                tvProfitPill?.text = "$--\nBRUTO"
+                tvProfitPill?.text = "$--\nNETO"
                 tvProfitPill?.background?.mutate()?.setTint(Color.parseColor("#334155"))
                 tvProfitPill?.setTextColor(Color.parseColor("#94A3B8"))
             }
@@ -559,8 +559,8 @@ class OverlayManager(context: Context) {
             tvTimePill?.background?.mutate()?.setTint(Color.parseColor("#334155"))
             tvTimePill?.setTextColor(Color.parseColor("#94A3B8"))
         }
-        if (tvProfitPill?.text != "$--\nBRUTO") {
-            tvProfitPill?.text = "$--\nBRUTO"
+        if (tvProfitPill?.text != "$--\nNETO") {
+            tvProfitPill?.text = "$--\nNETO"
             tvProfitPill?.background?.mutate()?.setTint(Color.parseColor("#334155"))
             tvProfitPill?.setTextColor(Color.parseColor("#94A3B8"))
         }
@@ -680,8 +680,8 @@ class OverlayManager(context: Context) {
                 tvTimePill?.background?.mutate()?.setTint(timeColor)
                 tvTimePill?.setTextColor(Color.WHITE)
 
-                // 💵 Pill 3: Gross Profit & Earnings ($)
-                val grossFare = evaluation.offer.pay
+                // 💵 Pill 3: Net Profit (Ganancia Neta Limpia en Mano - Descontando Gasolina y Desgaste)
+                val net = evaluation.metrics.netProfit
                 val profitColor = when (evaluation.category) {
                     Category.GREAT -> Color.parseColor("#059669")
                     Category.GOOD -> Color.parseColor("#10B981")
@@ -689,12 +689,12 @@ class OverlayManager(context: Context) {
                     Category.POOR -> Color.parseColor("#DC2626")
                     else -> Color.parseColor("#475569")
                 }
-                tvProfitPill?.text = String.format(Locale.US, "$%.2f\nBRUT", grossFare)
+                val sign = if (net >= 0) "+" else ""
+                tvProfitPill?.text = String.format(Locale.US, "%s$%.1f\nNETO", sign, net)
                 tvProfitPill?.background?.mutate()?.setTint(profitColor)
                 tvProfitPill?.setTextColor(Color.WHITE)
 
                 // Collapsed secondary details setup (compact format for 52dp dock)
-                val sign = if (evaluation.metrics.netProfit >= 0) "+" else ""
                 tvNetProfit?.text = String.format(
                     Locale.US,
                     "%s$%.1f",
