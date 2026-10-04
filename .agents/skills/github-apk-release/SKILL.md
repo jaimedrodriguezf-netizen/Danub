@@ -7,7 +7,7 @@ metadata:
   version: "1.0"
 ---
 
-# GitHub APK Release Runbook (Danub / UberDan)
+# GitHub APK Release Runbook (Danub)
 
 This skill defines the standardized procedure for packaging, tagging, committing, and publishing APK releases directly to GitHub Releases so drivers can always download the latest APK from GitHub.
 
@@ -22,7 +22,7 @@ export PATH=$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/
 ./gradlew testDebugUnitTest
 ./gradlew assembleDebug
 ```
-`assembleDebug` automatically increments `PATCH` and `VERSION_CODE` in `version.properties` and triggers `copyToDist` to update `dist/uber-profit-analyzer.apk` and `dist/index.html`.
+`assembleDebug` automatically increments `PATCH` and `VERSION_CODE` in `version.properties` and triggers `copyToDist` to update `dist/danub.apk` and `dist/index.html`.
 
 ### 2. Extract Version Metadata
 Read `version.properties`:
@@ -37,7 +37,7 @@ TAG="v${MAJOR}.${MINOR}.${PATCH}"
 ### 3. Stage & Commit
 ```bash
 git add app/ dist/ version.properties odd/ .agents/skills/
-git commit -m "fix(sync): direct trip persistence and parser fixes ($TAG)"
+git commit -m "feat(release): update Danub ($TAG)"
 ```
 
 ### 4. Create and Push Git Tag
@@ -47,18 +47,15 @@ git push origin main --tags
 ```
 
 ### 5. Publish to GitHub Releases
-Create named APK and upload both assets:
+Upload ONLY `danub.apk` as a single, clean asset:
 ```bash
-cp dist/uber-profit-analyzer.apk "dist/UberDan-${TAG}.apk"
-
 gh release create "$TAG" \
-  dist/uber-profit-analyzer.apk \
-  "dist/UberDan-${TAG}.apk" \
-  --title "UberDan $TAG (Build $VERSION_CODE) - <Summary>" \
+  dist/danub.apk \
+  --title "Danub $TAG (Build $VERSION_CODE) - <Summary>" \
   --notes "<Changelog bullet points in Spanish>"
 ```
 
 ### 6. Deliver Direct Links
 Always provide:
 - Latest release page: `https://github.com/jaimedrodriguezf-netizen/Danub/releases/latest`
-- Direct APK download URL: `https://github.com/jaimedrodriguezf-netizen/Danub/releases/download/$TAG/uber-profit-analyzer.apk`
+- Direct APK download URL: `https://github.com/jaimedrodriguezf-netizen/Danub/releases/download/$TAG/danub.apk`

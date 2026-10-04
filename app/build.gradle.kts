@@ -123,13 +123,11 @@ dependencies {
 tasks.register("copyToDist") {
     doLast {
         val apk = file("build/outputs/apk/debug/app-debug.apk")
-        val distApk = rootProject.file("dist/uber-profit-analyzer.apk")
         val danubApk = rootProject.file("dist/danub.apk")
         val distHtml = rootProject.file("dist/index.html")
         if (apk.exists()) {
-            apk.copyTo(distApk, overwrite = true)
             apk.copyTo(danubApk, overwrite = true)
-            println("📦 [Dist] Copied updated APK (v$appVersionName) to dist/danub.apk and dist/uber-profit-analyzer.apk")
+            println("📦 [Dist] Copied updated APK (v$appVersionName) to dist/danub.apk")
 
             if (distHtml.exists()) {
                 val htmlContent = distHtml.readText()
