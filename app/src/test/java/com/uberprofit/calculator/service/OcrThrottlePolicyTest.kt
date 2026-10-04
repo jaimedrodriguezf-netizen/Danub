@@ -170,7 +170,7 @@ class OcrThrottlePolicyTest {
     @Test
     fun shouldProcessRapidlyInBurstModeWhenTriggered() {
         policy.scanIntervalMs = 2400L
-        policy.burstScanIntervalMs = 300L
+        policy.burstScanIntervalMs = 150L
 
         // Trigger burst mode for 3500ms at t=1000ms
         policy.triggerBurst(currentTimeMs = 1000L, durationMs = 3500L)
@@ -179,13 +179,13 @@ class OcrThrottlePolicyTest {
         val firstCheck = policy.shouldProcess(currentTimeMs = 1050L, lastScanTimeMs = 1000L, isProcessing = false)
         assertTrue("En el primer ciclo de burst debe procesar de inmediato", firstCheck)
 
-        // Second check: at t=1350ms (350ms elapsed since lastScan at 1000, >= burstScanIntervalMs of 300ms)
-        val secondCheck = policy.shouldProcess(currentTimeMs = 1350L, lastScanTimeMs = 1000L, isProcessing = false)
-        assertTrue("Durante la ráfaga (burst) debe procesar cada 300ms", secondCheck)
+        // Second check: at t=1160ms (160ms elapsed since lastScan at 1000, >= burstScanIntervalMs of 150ms)
+        val secondCheck = policy.shouldProcess(currentTimeMs = 1160L, lastScanTimeMs = 1000L, isProcessing = false)
+        assertTrue("Durante la ráfaga (burst) debe procesar cada 150ms", secondCheck)
 
-        // Third check: at t=1200ms (only 200ms elapsed since lastScan at 1000, < 300ms)
-        val tooFastCheck = policy.shouldProcess(currentTimeMs = 1200L, lastScanTimeMs = 1000L, isProcessing = false)
-        assertFalse("Dentro del burst debe respetar los 300ms mínimos", tooFastCheck)
+        // Third check: at t=1100ms (only 100ms elapsed since lastScan at 1000, < 150ms)
+        val tooFastCheck = policy.shouldProcess(currentTimeMs = 1100L, lastScanTimeMs = 1000L, isProcessing = false)
+        assertFalse("Dentro del burst debe respetar los 150ms mínimos", tooFastCheck)
 
         // Fourth check: after burst expires at t=5000ms (1000 + 3500 = 4500ms is expiry)
         assertFalse("El burst ya no debe estar activo tras expirar el tiempo", policy.isBurstActive(5000L))
