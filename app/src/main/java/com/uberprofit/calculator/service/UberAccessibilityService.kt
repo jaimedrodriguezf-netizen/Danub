@@ -140,10 +140,21 @@ class UberAccessibilityService : AccessibilityService() {
                                                    (lower.contains("iniciar") && (lower.contains("viaje") || lower.contains("uber"))) ||
                                                    (lower.contains("navegar") && lower.contains("destino"))
 
+                                val isCompletedTrip = lower.contains("calificar al usuario") ||
+                                                      (lower.contains("calificar") && (lower.contains("viaje") || lower.contains("usuario"))) ||
+                                                      lower.contains("recibiste") ||
+                                                      lower.contains("cómo te fue con") ||
+                                                      lower.contains("como te fue con") ||
+                                                      lower.contains("cobro al usuario") ||
+                                                      lower.contains("cobro en efectivo")
+
                                 if (hasOffer) {
                                     ScreenOcrService.requestImmediateScan()
                                     processExtractedOfferText(fullText, "PANTALLA (ROOT)")
+                                } else if (isCompletedTrip) {
+                                    ScreenOcrService.notifyTripCompletedDetected()
                                 } else if (isActiveTrip) {
+                                    ScreenOcrService.notifyInTripDetected()
                                     overlayManager.updateStatus(
                                         status = "🚗 EN VIAJE",
                                         pillColor = Color.parseColor("#2563EB"),
@@ -206,6 +217,7 @@ class UberAccessibilityService : AccessibilityService() {
                                             )
                                         }
                                         isOnline -> {
+                                            ScreenOcrService.notifySearchingDetected()
                                             ScreenOcrService.setDriverOffline(false)
                                             overlayManager.updateStatus(
                                                 status = "🟢 EN LÍNEA",
@@ -215,6 +227,7 @@ class UberAccessibilityService : AccessibilityService() {
                                             )
                                         }
                                         isOffline -> {
+                                            ScreenOcrService.notifyOfflineDetected()
                                             ScreenOcrService.setDriverOffline(true)
                                             overlayManager.updateStatus(
                                                 status = "🔴 DESCONECTADO",
@@ -527,6 +540,17 @@ class UberAccessibilityService : AccessibilityService() {
             ScreenOcrService.requestImmediateScan()
         }
 
+        val isCompletedTrip = combined.contains("calificar al usuario") ||
+                              (combined.contains("calificar") && (combined.contains("viaje") || combined.contains("usuario"))) ||
+                              combined.contains("recibiste") ||
+                              combined.contains("cómo te fue con") ||
+                              combined.contains("como te fue con") ||
+                              combined.contains("cobro al usuario") ||
+                              combined.contains("cobro en efectivo")
+        if (isCompletedTrip) {
+            ScreenOcrService.notifyTripCompletedDetected()
+        }
+
         val isActiveTrip = combined.contains("llegando al destino") ||
                            combined.contains("en camino al") ||
                            combined.contains("último destino") ||
@@ -536,6 +560,7 @@ class UberAccessibilityService : AccessibilityService() {
                            combined.contains("completar uber") ||
                            combined.contains("completar viaje")
         if (isActiveTrip) {
+            ScreenOcrService.notifyInTripDetected()
             overlayManager.updateStatus(
                 status = "🚗 EN VIAJE",
                 pillColor = Color.parseColor("#2563EB"),
@@ -574,6 +599,7 @@ class UberAccessibilityService : AccessibilityService() {
                        combined.contains("online")
 
         if (isOnline) {
+            ScreenOcrService.notifySearchingDetected()
             ScreenOcrService.setDriverOffline(false)
             overlayManager.updateStatus(
                 status = "🟢 EN LÍNEA",
@@ -599,6 +625,7 @@ class UberAccessibilityService : AccessibilityService() {
         )
 
         if (isOffline) {
+            ScreenOcrService.notifyOfflineDetected()
             ScreenOcrService.setDriverOffline(true)
             overlayManager.updateStatus(
                 status = "🔴 DESCONECTADO",

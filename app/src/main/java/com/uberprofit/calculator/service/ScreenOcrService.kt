@@ -532,55 +532,70 @@ class ScreenOcrService : Service() {
                                    lower.contains("último destino") ||
                                    lower.contains("hacia el destino") ||
                                    lower.contains("recogiendo a") ||
+                                   lower.contains("dejar a") ||
                                    lower.contains("detener las solicitudes") ||
-                                   (lower.contains("navegar") && (lower.contains("destino") || lower.contains("llegando")))
+                                   lower.contains("código pin") ||
+                                   lower.contains("codigo pin") ||
+                                   lower.contains("iniciar viaje") ||
+                                   lower.contains("iniciar uber") ||
+                                   lower.contains("desliza para") ||
+                                   (lower.contains("navegar") && (lower.contains("destino") || lower.contains("llegando") || lower.contains("viaje") || lower.contains("pasajero")))
 
                 val isCompletedScreen = lower.contains("calificar al usuario") ||
                                         (lower.contains("calificar") && (lower.contains("viaje") || lower.contains("usuario"))) ||
                                         lower.contains("recibiste") ||
                                         lower.contains("cómo te fue con") ||
+                                        lower.contains("como te fue con") ||
                                         lower.contains("cobro al usuario") ||
                                         lower.contains("cobro en efectivo") ||
-                                        lower.contains("completar uberx")
+                                        lower.contains("completar uberx") ||
+                                        lower.contains("completar viaje")
 
                 if (hasTripMarker) {
                     val snippet = if (text.length > 100) text.take(100) + "..." else text
                     AppLogger.w(TAG, "Posible oferta en pantalla leída por OCR sin números completos: '$snippet'")
                 } else if (isCompletedScreen) {
                     stateMachine.onTripCompletedDetected()
-                } else if (!UberAccessibilityService.isAccessibilityRunning) {
-                    // Fallback to OCR status determination ONLY when Accessibility Service is disabled
+                } else {
+                    // Update stateMachine UNCONDITIONALLY regardless of whether Accessibility Service is running
                     if (isActiveTrip) {
                         stateMachine.onInTripDetected()
-                        overlayManager.updateStatus(
-                            status = "🚗 EN VIAJE",
-                            pillColor = Color.parseColor("#2563EB"),
-                            source = "OCR",
-                            message = "Viaje en curso con pasajero"
-                        )
-                    } else if (isConnecting) {
-                        overlayManager.updateStatus(
-                            status = "🟡 CONECTANDO",
-                            pillColor = Color.parseColor("#F59E0B"),
-                            source = "OCR",
-                            message = "Conectando a Uber..."
-                        )
                     } else if (isOffline) {
                         stateMachine.onOfflineDetected()
-                        overlayManager.updateStatus(
-                            status = "🔴 DESCONECTADO",
-                            pillColor = Color.parseColor("#EF4444"),
-                            source = "OCR",
-                            message = "Estás fuera de línea en Uber. Conéctate para recibir viajes."
-                        )
                     } else if (isOnline) {
                         stateMachine.onSearchingDetected()
-                        overlayManager.updateStatus(
-                            status = "🟢 EN LÍNEA",
-                            pillColor = Color.parseColor("#10B981"),
-                            source = "OCR",
-                            message = "Buscando viajes... Monitoreando ofertas."
-                        )
+                    }
+
+                    if (!UberAccessibilityService.isAccessibilityRunning) {
+                        if (isActiveTrip) {
+                            overlayManager.updateStatus(
+                                status = "🚗 EN VIAJE",
+                                pillColor = Color.parseColor("#2563EB"),
+                                source = "OCR",
+                                message = "Viaje en curso con pasajero"
+                            )
+                        } else if (isConnecting) {
+                            overlayManager.updateStatus(
+                                status = "🟡 CONECTANDO",
+                                pillColor = Color.parseColor("#F59E0B"),
+                                source = "OCR",
+                                message = "Conectando a Uber..."
+                            )
+                        } else if (isOffline) {
+                            overlayManager.updateStatus(
+                                status = "🔴 DESCONECTADO",
+                                pillColor = Color.parseColor("#EF4444"),
+                                source = "OCR",
+                                message = "Estás fuera de línea en Uber. Conéctate para recibir viajes."
+                            )
+                        } else if (isOnline) {
+                            overlayManager.updateStatus(
+                                status = "🟢 EN LÍNEA",
+                                pillColor = Color.parseColor("#10B981"),
+                                source = "OCR",
+                                message = "Buscando viajes... Monitoreando ofertas."
+                            )
+                        }
                     }
                 }
 
@@ -708,6 +723,38 @@ class ScreenOcrService : Service() {
 
         @Volatile
         private var activeInstance: ScreenOcrService? = null
+
+        fun notifyInTripDetected() {
+            activeInstance?.let { service ->
+                service.serviceScope.launch(Dispatchers.Default) {
+                    service.stateMachine.onInTripDetected()
+                }
+            }
+        }
+
+        fun notifyTripCompletedDetected(actualPay: Double? = null, notes: String? = null) {
+            activeInstance?.let { service ->
+                service.serviceScope.launch(Dispatchers.Default) {
+                    service.stateMachine.onTripCompletedDetected(actualPay, notes)
+                }
+            }
+        }
+
+        fun notifySearchingDetected() {
+            activeInstance?.let { service ->
+                service.serviceScope.launch(Dispatchers.Default) {
+                    service.stateMachine.onSearchingDetected()
+                }
+            }
+        }
+
+        fun notifyOfflineDetected() {
+            activeInstance?.let { service ->
+                service.serviceScope.launch(Dispatchers.Default) {
+                    service.stateMachine.onOfflineDetected()
+                }
+            }
+        }
 
         val isImmediateScanRequested: Boolean
             get() = activeInstance?.throttlePolicy?.isImmediateRequested ?: false

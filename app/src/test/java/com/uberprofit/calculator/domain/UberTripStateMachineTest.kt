@@ -165,4 +165,23 @@ class UberTripStateMachineTest {
         assertNotNull(record)
         assertTrue("Duration must be >= 1 min even for immediate completion", record!!.actualDurationMin >= 1)
     }
+
+    @Test
+    fun testInTripWithoutPriorOfferDetectedStillGeneratesCompletedRecord() {
+        var record: CompletedTripRecord? = null
+        val sm = UberTripStateMachine(
+            onTripCompleted = { record = it }
+        )
+
+        // Trip starts directly (e.g. driver was already assigned or accepted from notification)
+        sm.onInTripDetected()
+        assertEquals(UberDriverState.IN_TRIP, sm.currentState)
+
+        sm.onTripCompletedDetected(actualPay = 4.50, notes = "Viaje directo asignado")
+        assertEquals(UberDriverState.TRIP_COMPLETED, sm.currentState)
+        assertNotNull(record)
+        assertEquals(4.50, record!!.actualPay, 0.001)
+        assertEquals("Viaje directo asignado", record!!.driverNotes)
+        assertEquals("UNKNOWN", record!!.profitCategory)
+    }
 }
