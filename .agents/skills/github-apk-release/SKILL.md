@@ -47,15 +47,19 @@ git push origin main --tags
 ```
 
 ### 5. Publish to GitHub Releases
-Upload ONLY `danub.apk` as a single, clean asset:
+Upload ONLY `danub-$TAG.apk` as a single, clean asset clearly showing the version:
 ```bash
+cp dist/danub.apk "dist/danub-${TAG}.apk"
+
 gh release create "$TAG" \
-  dist/danub.apk \
+  "dist/danub-${TAG}.apk" \
   --title "Danub $TAG (Build $VERSION_CODE) - <Summary>" \
   --notes "<Changelog bullet points in Spanish>"
+
+rm "dist/danub-${TAG}.apk"
 ```
 
 ### 6. Deliver Direct Links
 Always provide:
 - Latest release page: `https://github.com/jaimedrodriguezf-netizen/Danub/releases/latest`
-- Direct APK download URL: `https://github.com/jaimedrodriguezf-netizen/Danub/releases/download/$TAG/danub.apk`
+- Direct APK download URL: `https://github.com/jaimedrodriguezf-netizen/Danub/releases/download/$TAG/danub-$TAG.apk`
