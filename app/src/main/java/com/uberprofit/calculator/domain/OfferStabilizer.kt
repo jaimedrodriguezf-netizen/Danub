@@ -1,0 +1,147 @@
+package com.uberprofit.calculator.domain
+
+import kotlin.math.abs
+
+sealed class StabilizationResult {
+    data class Publish(val evaluation: TripEvaluation, val isUpgrade: Boolean) : StabilizationResult()
+    data class Retain(val currentEvaluation: TripEvaluation) : StabilizationResult()
+    data class Discrepancy(val current: TripEvaluation, val candidate: TripEvaluation) : StabilizationResult()
+}
+
+/**
+ * Domain stabilizer that compares multi-frame OCR readings over an active trip offer,
+ * eliminates HUD flicker/jitter, enforces completeness consensus, and flags discrepancies.
+ */
+class OfferStabilizer(
+    private val offerWindowMs: Long = DEFAULT_OFFER_WINDOW_MS,
+    private val consensusThresholdScore: Int = MIN_COMPLETENESS_SCORE
+) {
+
+    @Volatile
+    var currentBestEvaluation: TripEvaluation? = null
+        private set
+
+    @Volatile
+    var currentOfferFirstSeenMs: Long = 0L
+        private set
+
+    @Volatile
+    var currentOfferLastSeenMs: Long = 0L
+        private set
+
+    @Volatile
+    var consecutiveDiscrepancyCount: Int = 0
+        private set
+
+    private var pendingCandidate: TripEvaluation? = null
+
+    /**
+     * Calculates the information completeness score of an offer reading.
+     * Higher score indicates higher visual fidelity and completeness of the card.
+     */
+    fun scoreCompleteness(evaluation: TripEvaluation): Int {
+        var score = 0
+        val offer = evaluation.offer
+
+        if (offer.pay > 0.0) score += 10
+        if (offer.totalDistanceKm > 0.0) score += 5
+        if (offer.totalDurationMinutes > 0) score += 5
+        if (offer.pickupDistanceKm > 0.0 && offer.tripDistanceKm > 0.0) score += 5
+        if (offer.pickupDurationMinutes > 0 && offer.tripDurationMinutes > 0) score += 5
+        if (evaluation.safety != null) score += 5
+        if (evaluation.category != Category.UNKNOWN) score += 5
+
+        return score
+    }
+
+    /**
+     * Determines whether two evaluations likely represent the exact same offer card
+     * subject to OCR jitter or animation variance.
+     */
+    fun isSameOfferCard(a: TripEvaluation, b: TripEvaluation): Boolean {
+        val payDiff = abs(a.offer.pay - b.offer.pay)
+        val distDiff = abs(a.offer.totalDistanceKm - b.offer.totalDistanceKm)
+        val durDiff = abs(a.offer.totalDurationMinutes - b.offer.totalDurationMinutes)
+
+        // Close match within OCR tolerances (e.g. $1.94 vs $1.95, or small distance difference)
+        val payClose = payDiff < 0.25 || (a.offer.pay > 0.0 && payDiff / a.offer.pay < 0.15)
+        val distClose = distDiff < 0.8 || (a.offer.totalDistanceKm > 0.0 && distDiff / a.offer.totalDistanceKm < 0.20)
+        val durClose = durDiff <= 3
+
+        return payClose && (distClose || durClose)
+    }
+
+    /**
+     * Processes an incoming frame evaluation and determines whether the HUD should publish,
+     * retain the stable reading, or record a discrepancy.
+     */
+    @Synchronized
+    fun process(evaluation: TripEvaluation, nowMs: Long = System.currentTimeMillis()): StabilizationResult {
+        val current = currentBestEvaluation
+
+        // Case 1: No current active offer, or previous offer window has expired
+        if (current == null || (nowMs - currentOfferLastSeenMs > offerWindowMs)) {
+            currentBestEvaluation = evaluation
+            currentOfferFirstSeenMs = nowMs
+            currentOfferLastSeenMs = nowMs
+            consecutiveDiscrepancyCount = 0
+            pendingCandidate = null
+            return StabilizationResult.Publish(evaluation, isUpgrade = false)
+        }
+
+        // We are within the active offer window
+        currentOfferLastSeenMs = nowMs
+
+        // Case 2: Same offer card with minor OCR variation
+        if (isSameOfferCard(current, evaluation)) {
+            val currentScore = scoreCompleteness(current)
+            val newScore = scoreCompleteness(evaluation)
+
+            // If the new frame has strictly more information (e.g. captured pickup leg after animation), upgrade it
+            if (newScore > currentScore) {
+                currentBestEvaluation = evaluation
+                consecutiveDiscrepancyCount = 0
+                pendingCandidate = null
+                return StabilizationResult.Publish(evaluation, isUpgrade = true)
+            }
+
+            // Otherwise, keep the stable reading to prevent HUD flickering
+            consecutiveDiscrepancyCount = 0
+            pendingCandidate = null
+            return StabilizationResult.Retain(current)
+        }
+
+        // Case 3: Conflicting reading on screen
+        val pending = pendingCandidate
+        if (pending != null && isSameOfferCard(pending, evaluation)) {
+            // Second consecutive frame confirms the new reading (genuine new stacked offer or radical change)
+            currentBestEvaluation = evaluation
+            currentOfferFirstSeenMs = nowMs
+            consecutiveDiscrepancyCount = 0
+            pendingCandidate = null
+            return StabilizationResult.Publish(evaluation, isUpgrade = false)
+        }
+
+        // First conflicting frame: record as discrepancy, hold previous stable reading
+        pendingCandidate = evaluation
+        consecutiveDiscrepancyCount++
+        return StabilizationResult.Discrepancy(current = current, candidate = evaluation)
+    }
+
+    /**
+     * Clears the active offer state when the offer is accepted, declined, or dismissed.
+     */
+    @Synchronized
+    fun clear() {
+        currentBestEvaluation = null
+        currentOfferFirstSeenMs = 0L
+        currentOfferLastSeenMs = 0L
+        consecutiveDiscrepancyCount = 0
+        pendingCandidate = null
+    }
+
+    companion object {
+        const val DEFAULT_OFFER_WINDOW_MS = 14_000L
+        const val MIN_COMPLETENESS_SCORE = 15
+    }
+}

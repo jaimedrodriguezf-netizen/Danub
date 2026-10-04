@@ -36,6 +36,8 @@ import com.uberprofit.calculator.data.remote.SupabaseCompletedTripPayload
 import com.uberprofit.calculator.data.repository.TripRepository
 import com.uberprofit.calculator.domain.CompletedTripRecord
 import com.uberprofit.calculator.domain.OfferCardAnchorValidator
+import com.uberprofit.calculator.domain.OfferStabilizer
+import com.uberprofit.calculator.domain.StabilizationResult
 import com.uberprofit.calculator.domain.TripProfitabilityCalculator
 import com.uberprofit.calculator.domain.UberDriverState
 import com.uberprofit.calculator.domain.UberTripStateMachine
@@ -88,6 +90,7 @@ class ScreenOcrService : Service() {
     private var lastProcessedText = ""
     private var clearOfferJob: Job? = null
     private var lastJpegCacheTimestamp = 0L
+    private val offerStabilizer = OfferStabilizer(offerWindowMs = 12_000L)
 
     private val stateMachine = UberTripStateMachine(
         onStateChanged = { _, newState ->
@@ -475,28 +478,49 @@ class ScreenOcrService : Service() {
                 }
                 val costConfig = MainActivity.getCostConfig(this@ScreenOcrService)
                 val safetyGuard = MainActivity.getSafetyGuard(this@ScreenOcrService)
-                val evaluation = calculator.evaluateOfferText(text, costConfig, safetyGuard)
+                val rawEvaluation = calculator.evaluateOfferText(text, costConfig, safetyGuard)
 
-                // Oferta válida detectada en pantalla por OCR
-                clearOfferJob?.cancel()
-                throttlePolicy.isOfferActive = true
-                if (!throttlePolicy.isUberForeground) {
-                    throttlePolicy.isUberForeground = true
-                    setUberAppActive(true)
-                    overlayManager.setUberForeground(true)
+                // Pass through OfferStabilizer for multi-frame consensus & anti-flicker
+                val now = SystemClock.uptimeMillis()
+                val stabilization = offerStabilizer.process(rawEvaluation, now)
+
+                when (stabilization) {
+                    is StabilizationResult.Publish -> {
+                        val evaluation = stabilization.evaluation
+                        clearOfferJob?.cancel()
+                        throttlePolicy.isOfferActive = true
+                        if (!throttlePolicy.isUberForeground) {
+                            throttlePolicy.isUberForeground = true
+                            setUberAppActive(true)
+                            overlayManager.setUberForeground(true)
+                        }
+                        stateMachine.onOfferDetected(evaluation)
+                        val isNotif = anchorValidator.isNotificationOffer(text) || !throttlePolicy.isUberForeground
+                        val sourceBadge = if (isNotif) "OCR (NOTIF)" else "OCR"
+                        val autoDismiss = if (isNotif) 12_000L else null
+                        overlayManager.showOfferEvaluation(evaluation, sourceBadge, autoDismissMs = autoDismiss)
+
+                        val actionStr = if (stabilization.isUpgrade) "Mejora de datos" else "Nueva oferta"
+                        AppLogger.i(
+                            TAG,
+                            "✅ Oferta estabilizada ($actionStr): Tarifa=$${String.format(java.util.Locale.US, "%.2f", evaluation.offer.pay)}, Dist=${evaluation.offer.totalDistanceKm}km, Dur=${evaluation.offer.totalDurationMinutes}min -> Veredicto=${evaluation.category}"
+                        )
+
+                        tripRepository.saveEvaluation(evaluation)
+                    }
+                    is StabilizationResult.Retain -> {
+                        // Keep HUD stable with current best reading, do not flicker!
+                        clearOfferJob?.cancel()
+                        throttlePolicy.isOfferActive = true
+                        AppLogger.d(TAG, "🔒 Oferta estable en pantalla: reteniendo lectura actual para evitar parpadeo")
+                    }
+                    is StabilizationResult.Discrepancy -> {
+                        AppLogger.w(
+                            TAG,
+                            "⚠️ Discrepancia OCR en misma tarjeta: actual=$${stabilization.current.offer.pay}, candidata=$${stabilization.candidate.offer.pay}. Esperando confirmación..."
+                        )
+                    }
                 }
-                stateMachine.onOfferDetected(evaluation)
-                val isNotif = anchorValidator.isNotificationOffer(text) || !throttlePolicy.isUberForeground
-                val sourceBadge = if (isNotif) "OCR (NOTIF)" else "OCR"
-                val autoDismiss = if (isNotif) 12_000L else null
-                overlayManager.showOfferEvaluation(evaluation, sourceBadge, autoDismissMs = autoDismiss)
-
-                AppLogger.i(
-                    TAG,
-                    "✅ Oferta detectada por OCR: Tarifa=$${String.format(java.util.Locale.US, "%.2f", evaluation.offer.pay)}, Dist=${evaluation.offer.totalDistanceKm}km, Dur=${evaluation.offer.totalDurationMinutes}min -> Veredicto=${evaluation.category}"
-                )
-
-                tripRepository.saveEvaluation(evaluation)
             } catch (e: IllegalArgumentException) {
                 // No es una oferta completa: clasificar estado de la pantalla
                 val lower = text.lowercase()
@@ -606,6 +630,7 @@ class ScreenOcrService : Service() {
                         overlayManager.clearOfferEvaluation()
                         lastProcessedText = ""
                         throttlePolicy.isOfferActive = false
+                        offerStabilizer.clear()
                     }
                 }
             }
@@ -631,6 +656,7 @@ class ScreenOcrService : Service() {
         isServiceRunning = false
         clearOfferJob?.cancel()
         ocrWatchdogJob?.cancel()
+        offerStabilizer.clear()
         serviceScope.cancel()
 
         try {

@@ -1,0 +1,169 @@
+package com.uberprofit.calculator.domain
+
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+
+class OfferStabilizerTest {
+
+    private lateinit var stabilizer: OfferStabilizer
+
+    private fun createEvaluation(
+        pay: Double = 3.50,
+        totalDist: Double = 5.0,
+        totalDur: Int = 15,
+        pickupDist: Double = 1.0,
+        tripDist: Double = 4.0,
+        pickupDur: Int = 4,
+        tripDur: Int = 11,
+        category: Category = Category.GOOD
+    ): TripEvaluation {
+        val offer = OfferData(
+            pay = pay,
+            distanceKm = totalDist,
+            estimatedDurationMinutes = totalDur,
+            pickupDistanceKm = pickupDist,
+            tripDistanceKm = tripDist,
+            pickupDurationMinutes = pickupDur,
+            tripDurationMinutes = tripDur,
+            rawText = "Offer for $$pay"
+        )
+        val metrics = CalculationMetrics(
+            pay = pay,
+            totalDistanceKm = totalDist,
+            totalDurationMinutes = totalDur,
+            operatingCost = totalDist * 0.15,
+            netProfit = pay - (totalDist * 0.15),
+            profitMarginPercentage = 60.0,
+            grossRatePerKm = pay / totalDist,
+            netRatePerKm = (pay - (totalDist * 0.15)) / totalDist,
+            effectiveHourlyRate = (pay / totalDur) * 60.0
+        )
+        val safety = SafetyEvaluation(
+            isSafe = true,
+            flags = emptyList(),
+            matchedGoodZone = "Sector Central"
+        )
+        return TripEvaluation(
+            offer = offer,
+            metrics = metrics,
+            category = category,
+            safety = safety
+        )
+    }
+
+    @Before
+    fun setUp() {
+        stabilizer = OfferStabilizer(offerWindowMs = 12_000L)
+    }
+
+    @Test
+    fun testFirstOfferPublishesImmediately() {
+        val eval = createEvaluation(pay = 4.00, totalDist = 6.0, totalDur = 18)
+        val result = stabilizer.process(eval, nowMs = 1000L)
+
+        assertTrue(result is StabilizationResult.Publish)
+        val publish = result as StabilizationResult.Publish
+        assertFalse("Primer frame no debe ser considerado upgrade", publish.isUpgrade)
+        assertEquals(4.00, publish.evaluation.offer.pay, 0.001)
+        assertEquals(eval, stabilizer.currentBestEvaluation)
+    }
+
+    @Test
+    fun testMinorOcrJitterRetainsWithoutFlicker() {
+        val eval1 = createEvaluation(pay = 3.98, totalDist = 11.2, totalDur = 38)
+        stabilizer.process(eval1, nowMs = 1000L)
+
+        // Frame 2 at +150ms: OCR slightly misreads pay as 3.97 and dist as 11.1
+        val eval2 = createEvaluation(pay = 3.97, totalDist = 11.1, totalDur = 38)
+        val result = stabilizer.process(eval2, nowMs = 1150L)
+
+        assertTrue("Pequeña variación de OCR debe retener la lectura anterior para evitar parpadeo", result is StabilizationResult.Retain)
+        val retain = result as StabilizationResult.Retain
+        assertEquals(3.98, retain.currentEvaluation.offer.pay, 0.001)
+        assertEquals(eval1, stabilizer.currentBestEvaluation)
+    }
+
+    @Test
+    fun testUpgradeWhenSubsequentFrameHasMoreCompleteData() {
+        // Frame 1: Partial initial frame without split pickup/dropoff legs
+        val partialEval = createEvaluation(
+            pay = 5.00, totalDist = 8.0, totalDur = 20,
+            pickupDist = 0.0, tripDist = 0.0, pickupDur = 0, tripDur = 0
+        )
+        stabilizer.process(partialEval, nowMs = 1000L)
+
+        // Frame 2: Animation finished, full card with pickup and trip legs visible
+        val completeEval = createEvaluation(
+            pay = 5.00, totalDist = 8.0, totalDur = 20,
+            pickupDist = 1.5, tripDist = 6.5, pickupDur = 4, tripDur = 16
+        )
+        val result = stabilizer.process(completeEval, nowMs = 1200L)
+
+        assertTrue("Frame más completo debe generar una actualización (Upgrade)", result is StabilizationResult.Publish)
+        val publish = result as StabilizationResult.Publish
+        assertTrue(publish.isUpgrade)
+        assertEquals(completeEval, stabilizer.currentBestEvaluation)
+    }
+
+    @Test
+    fun testSingleConflictingFrameGeneratesDiscrepancyAndRetainsStableReading() {
+        val stableEval = createEvaluation(pay = 2.50, totalDist = 4.0, totalDur = 12)
+        stabilizer.process(stableEval, nowMs = 1000L)
+
+        // Sudden conflicting reading (e.g. background noise parsed as $18.00)
+        val noisyEval = createEvaluation(pay = 18.00, totalDist = 25.0, totalDur = 60)
+        val result = stabilizer.process(noisyEval, nowMs = 1300L)
+
+        assertTrue("Lectura conflictiva aislada debe reportar Discrepancy", result is StabilizationResult.Discrepancy)
+        val disc = result as StabilizationResult.Discrepancy
+        assertEquals(2.50, disc.current.offer.pay, 0.001)
+        assertEquals(18.00, disc.candidate.offer.pay, 0.001)
+        assertEquals("Debe mantener el valor estable en memoria", stableEval, stabilizer.currentBestEvaluation)
+    }
+
+    @Test
+    fun testTwoConsecutiveConflictingFramesConfirmsNewOffer() {
+        val firstOffer = createEvaluation(pay = 2.00, totalDist = 3.0, totalDur = 10)
+        stabilizer.process(firstOffer, nowMs = 1000L)
+
+        // New genuine stacked offer arrives: Frame 1
+        val newOffer1 = createEvaluation(pay = 7.50, totalDist = 12.0, totalDur = 30)
+        val res1 = stabilizer.process(newOffer1, nowMs = 1500L)
+        assertTrue(res1 is StabilizationResult.Discrepancy)
+
+        // New genuine stacked offer: Frame 2 confirms it
+        val newOffer2 = createEvaluation(pay = 7.50, totalDist = 12.0, totalDur = 30)
+        val res2 = stabilizer.process(newOffer2, nowMs = 1650L)
+        assertTrue("Dos frames consecutivos confirmando el cambio deben publicar la nueva oferta", res2 is StabilizationResult.Publish)
+        val publish = res2 as StabilizationResult.Publish
+        assertEquals(7.50, publish.evaluation.offer.pay, 0.001)
+    }
+
+    @Test
+    fun testOfferWindowExpirationResetsStabilizerForNextOffer() {
+        val eval1 = createEvaluation(pay = 3.00, totalDist = 5.0, totalDur = 15)
+        stabilizer.process(eval1, nowMs = 1000L)
+
+        // 15 seconds later (window was 12_000ms), a completely different offer arrives
+        val eval2 = createEvaluation(pay = 9.00, totalDist = 18.0, totalDur = 45)
+        val result = stabilizer.process(eval2, nowMs = 17_000L)
+
+        assertTrue("Tras expirar la ventana de la oferta, una nueva oferta se publica de inmediato", result is StabilizationResult.Publish)
+        val publish = result as StabilizationResult.Publish
+        assertFalse(publish.isUpgrade)
+        assertEquals(9.00, publish.evaluation.offer.pay, 0.001)
+    }
+
+    @Test
+    fun testClearResetsAllState() {
+        val eval = createEvaluation(pay = 4.50)
+        stabilizer.process(eval, nowMs = 1000L)
+        assertNotNull(stabilizer.currentBestEvaluation)
+
+        stabilizer.clear()
+        assertNull(stabilizer.currentBestEvaluation)
+        assertEquals(0L, stabilizer.currentOfferFirstSeenMs)
+        assertEquals(0L, stabilizer.currentOfferLastSeenMs)
+    }
+}
