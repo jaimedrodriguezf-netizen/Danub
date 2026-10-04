@@ -481,7 +481,7 @@ class OverlayManager(context: Context) {
     fun updateStatus(
         status: String,
         pillColor: Int = Color.parseColor("#10B981"),
-        source: String = "UBER",
+        source: String = "DANUB",
         message: String = "Buscando viajes..."
     ) {
         if (!status.contains("AVISO", ignoreCase = true) && !status.contains("DETECTADO", ignoreCase = true)) {
@@ -820,7 +820,7 @@ class OverlayManager(context: Context) {
                         status = lastKnownDriverStatus,
                         pillColor = lastKnownDriverColor,
                         source = if (isUberForeground) "ASISTENTE" else "ESPERA",
-                        message = "Monitoreando solicitudes de Uber..."
+                        message = "Monitoreando solicitudes..."
                     )
                 }
             }

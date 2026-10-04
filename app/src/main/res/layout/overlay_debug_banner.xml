@@ -61,7 +61,7 @@
         android:ellipsize="end"
         android:lineSpacingExtra="2dp"
         android:maxLines="3"
-        android:text="Iniciando monitor... Esperando eventos de Uber Driver."
+        android:text="Iniciando monitor... Esperando eventos de viajes."
         android:textColor="#F8FAFC"
         android:textSize="12sp" />
 

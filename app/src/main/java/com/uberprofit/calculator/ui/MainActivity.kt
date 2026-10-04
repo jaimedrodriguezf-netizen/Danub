@@ -262,7 +262,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 AlertDialog.Builder(this)
                     .setTitle("Permiso Ventana Flotante (Xiaomi / HyperOS)")
-                    .setMessage("En dispositivos Xiaomi / HyperOS se necesitan DOS permisos:\n\n1. 'Mostrar sobre otras aplicaciones' (Concedido ✅)\n\n2. 'Ventanas emergentes en segundo plano':\nAjustes > Aplicaciones > Administrar aplicaciones > UberDan > Otros permisos > Activá 'Mostrar ventanas emergentes mientras se ejecuta en segundo plano' (Permitir siempre).")
+                    .setMessage("En dispositivos Xiaomi / HyperOS se necesitan DOS permisos:\n\n1. 'Mostrar sobre otras aplicaciones' (Concedido ✅)\n\n2. 'Ventanas emergentes en segundo plano':\nAjustes > Aplicaciones > Administrar aplicaciones > Danub > Otros permisos > Activá 'Mostrar ventanas emergentes mientras se ejecuta en segundo plano' (Permitir siempre).")
                     .setPositiveButton("Abrir Permisos de la App") { _, _ ->
                         openXiaomiPermissionsOrDetails()
                     }
@@ -297,7 +297,7 @@ class MainActivity : AppCompatActivity() {
             if (!ScreenOcrService.isServiceRunning) {
                 AlertDialog.Builder(this)
                     .setTitle("Lector OCR no está activo")
-                    .setMessage("Para probar el reconocimiento OCR en pantalla, primero activá el botón:\n\n'4. Activar Lector OCR (Inmune a Uber)'\n\ny aceptá la captura de pantalla de Android.")
+                    .setMessage("Para probar el reconocimiento OCR en pantalla, primero activá el botón:\n\n'3. Activar Lector OCR'\n\ny aceptá la captura de pantalla de Android.")
                     .setPositiveButton("Entendido", null)
                     .show()
             } else {
@@ -316,7 +316,7 @@ class MainActivity : AppCompatActivity() {
                                     "• Caracteres detectados: $charCount\n" +
                                     "• Texto leído de tu pantalla actual:\n\n$preview"
                                 } else {
-                                    "⚠️ Escaneo completado, pero la pantalla no contenía texto legible en este frame. Probá abrir Uber y volver a tocar este botón."
+                                    "⚠️ Escaneo completado, pero la pantalla no contenía texto legible en este frame. Probá abrir la app de viajes y volver a tocar este botón."
                                 }
                             )
                             .setPositiveButton("Aceptar", null)
@@ -524,7 +524,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             tvOcrStatus.text = "Lector OCR Pantalla: Inactivo ⭕"
             tvOcrStatus.setTextColor(Color.parseColor("#F59E0B"))
-            btnOcrPermission.text = "3. Activar Lector OCR (Inmune a Uber)"
+            btnOcrPermission.text = "3. Activar Lector OCR"
             btnOcrPermission.setBackgroundColor(Color.parseColor("#059669"))
         }
     }
@@ -551,10 +551,10 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Cómo activar el servicio")
             .setMessage(
-                "Seguí estos pasos para activar el monitor de Uber:\n\n" +
+                "Seguí estos pasos para activar el monitor de Danub:\n\n" +
                 "1. Tocá 'Abrir Accesibilidad' abajo.\n" +
                 "2. Buscá 'Apps instaladas' o 'Servicios descargados'.\n" +
-                "3. Seleccioná 'Uber Profit Monitor Service'.\n" +
+                "3. Seleccioná 'Danub Monitor Service'.\n" +
                 "4. Encendé el interruptor y aceptá los permisos.\n\n" +
                 "⚠️ ¿Aparece en gris o dice 'Ajuste restringido'?\n" +
                 "En Android 13/14 tocá 'Info de la App' > tocá los 3 puntos (⋮) arriba a la derecha > 'Permitir ajustes restringidos' y volvé acá."

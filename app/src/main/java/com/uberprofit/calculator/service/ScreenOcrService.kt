@@ -204,8 +204,8 @@ class ScreenOcrService : Service() {
         )
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("UberDan · OCR Activo")
-            .setContentText("Monitoreando ofertas de Uber en pantalla con visión artificial")
+            .setContentTitle("Danub · Monitor Activo")
+            .setContentText("Monitoreando ofertas de viajes en pantalla en tiempo real")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
@@ -600,10 +600,10 @@ class ScreenOcrService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Lector OCR de Pantalla",
+                "Lector OCR Danub",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Notificación persistente para el lector OCR de ofertas de Uber"
+                description = "Notificación persistente para el lector OCR de ofertas de viajes"
             }
             val manager = getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(channel)
