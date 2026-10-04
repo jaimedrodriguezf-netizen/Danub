@@ -33,8 +33,9 @@ class OfferTextParser {
     )
 
     // Regex for contextual pay (e.g., "Tarifa estimada 15.50", "Gana 12.00", "Total: 18.00")
+    // Enforces word boundary and rejects numbers followed by duration or distance units so ") Total: 24 min (4.3 km)" is not parsed as $24.0 pay
     private val contextualPayRegex = Regex(
-        """(?:tarifa(?:\s+estimada|\s+total)?|fare|gana(?:ncia)?(?:\s+estimada)?|ganarás|precio|pago(?:\s+estimado)?|total|estimad[oa]|est\.?|monto|cobro|ingreso|valor)\s*:?[ \t]*(?:$currencyPrefixPattern[ \t]*)?([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)""",
+        """(?:tarifa(?:\s+estimada|\s+total)?|fare|gana(?:ncia)?(?:\s+estimada)?|ganarás|precio|pago(?:\s+estimado)?|total|estimad[oa]|est\.?|monto|cobro|ingreso|valor)\s*:?[ \t]*(?:$currencyPrefixPattern[ \t]*)?([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\b(?![\t ]*(?:min|mins|minutos|minutes|h|hr|hrs|hora|horas|km|kms|mi|mis|miles|millas|m\b|metros?))""",
         RegexOption.IGNORE_CASE
     )
 
@@ -154,6 +155,11 @@ class OfferTextParser {
         cleanedText = cleanedText.replace(Regex("""\b[aA]\s*[l|I!i]\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE), "A 1 ")
         cleanedText = cleanedText.replace(Regex("""\b[aA]([0-9]+)\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE), "A $1 ")
 
+        // Digit '1' misrecognized as 'l', 'I', '|', or '!' before hours:
+        // e.g. "Viaje:l h", "Viaje: l h", "l h", "I h", "| h", "lh" -> "1 h"
+        cleanedText = cleanedText.replace(Regex("""(?<=[:\s]|^)[lI!|]\s*(?=(?:h|hr|hrs|hora|horas)\b)""", RegexOption.IGNORE_CASE), "1 ")
+        cleanedText = cleanedText.replace(Regex("""\b([0-9]+)\s*(?=(?:h|hr|hrs|hora|horas)\b)""", RegexOption.IGNORE_CASE), "$1 ")
+
         // Multi-digit numbers with misrecognized '1' before duration units:
         // e.g. "1l min" -> "11 min", "2l min" -> "21 min", "ll min" -> "11 min", "l5 min" -> "15 min"
         cleanedText = cleanedText.replace(Regex("""\b([0-9]+)[l|I!i]\b(?=\s*(?:min|mins|minutos|minutes))""", RegexOption.IGNORE_CASE), "$11")
@@ -183,22 +189,21 @@ class OfferTextParser {
             .replace(ratingTripCountRegex, " ")
             .replace(addressRegex, " ")
 
-        // 1. Extract contextual pay first (e.g. "Tarifa estimada 15.50", "Gana 12.00", "Total 18.00")
-        val contextualPayValues = contextualPayRegex.findAll(paySearchText).mapNotNull { match ->
-            parseAmount(match.groupValues[1])
-        }.filter { it > 0.0 }.toList()
-
-        // 2. Extract explicit currency pay (e.g. "$ 14.50", "S/. 18.20")
+        // 1. Extract explicit currency pay (e.g. "$ 14.50", "S/. 18.20") - most authoritative
         val explicitPayValues = explicitPayRegex.findAll(paySearchText).mapNotNull { match ->
             val rawNum = match.groupValues[1].ifEmpty { match.groupValues[2] }
             parseAmount(rawNum)
         }.filter { it > 0.0 }.toList()
 
-        var pay = if (contextualPayValues.isNotEmpty()) {
-            contextualPayValues.first()
-        } else if (explicitPayValues.isNotEmpty()) {
-            // The primary trip fare is always the first one displayed on the card (under vehicle category)
+        // 2. Extract contextual pay (e.g. "Tarifa estimada 15.50", "Gana 12.00") when currency symbol was missing in OCR
+        val contextualPayValues = contextualPayRegex.findAll(paySearchText).mapNotNull { match ->
+            parseAmount(match.groupValues[1])
+        }.filter { it > 0.0 }.toList()
+
+        var pay = if (explicitPayValues.isNotEmpty()) {
             explicitPayValues.first()
+        } else if (contextualPayValues.isNotEmpty()) {
+            contextualPayValues.first()
         } else {
             0.0
         }

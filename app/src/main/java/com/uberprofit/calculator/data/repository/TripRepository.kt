@@ -8,9 +8,13 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.uberprofit.calculator.data.local.AppDatabase
 import com.uberprofit.calculator.data.local.TripEntity
+import com.uberprofit.calculator.data.remote.SupabaseClient
+import com.uberprofit.calculator.data.remote.SupabaseConfig
+import com.uberprofit.calculator.data.remote.SupabaseTripPayload
 import com.uberprofit.calculator.data.sync.SupabaseSyncWorker
 import com.uberprofit.calculator.domain.TripEvaluation
 import com.uberprofit.calculator.domain.TripPersistencePolicy
+import com.uberprofit.calculator.ui.MainActivity
 import com.uberprofit.calculator.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -41,8 +45,42 @@ class TripRepository(
         val entity = TripEntity.fromEvaluation(evaluation)
         val insertedId = dao.insertTrip(entity)
         AppLogger.i(TAG, "💾 Viaje persistido en base de datos: ID=$insertedId, Tarifa=$${evaluation.offer.pay}, Cat=${evaluation.category}")
-        scheduleCloudSync()
+        
+        // Attempt immediate direct cloud sync so offers are never lost to background OS throttling
+        val syncedDirectly = tryDirectCloudSync(insertedId, entity)
+        if (!syncedDirectly) {
+            scheduleCloudSync()
+        }
         insertedId
+    }
+
+    private suspend fun tryDirectCloudSync(insertedId: Long, entity: TripEntity): Boolean {
+        return try {
+            val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            val supabaseUrl = prefs.getString(MainActivity.KEY_SUPABASE_URL, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_URL
+            val supabaseKey = prefs.getString(MainActivity.KEY_SUPABASE_KEY, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_KEY
+            val config = SupabaseConfig(supabaseUrl, supabaseKey)
+
+            if (!config.isConfigured) {
+                AppLogger.d(TAG, "Supabase no configurado para sync directo")
+                return false
+            }
+
+            val client = SupabaseClient(config)
+            val payload = SupabaseTripPayload.fromEntity(entity.copy(id = insertedId))
+            val result = client.syncTrips(listOf(payload))
+            if (result.isSuccess) {
+                dao.markTripsAsSynced(listOf(insertedId))
+                AppLogger.i(TAG, "☁️ Oferta sincronizada directamente con Supabase: ID=$insertedId, Tarifa=$${entity.fare}")
+                true
+            } else {
+                AppLogger.w(TAG, "⚠️ Falló sync directo de oferta (ID=$insertedId): ${result.exceptionOrNull()?.message}")
+                false
+            }
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "Excepción en sync directo de oferta: ${e.message}")
+            false
+        }
     }
 
     fun scheduleCloudSync() {
@@ -56,7 +94,7 @@ class TripRepository(
 
         WorkManager.getInstance(context).enqueueUniqueWork(
             SYNC_WORK_NAME,
-            ExistingWorkPolicy.KEEP,
+            ExistingWorkPolicy.REPLACE,
             syncRequest
         )
     }

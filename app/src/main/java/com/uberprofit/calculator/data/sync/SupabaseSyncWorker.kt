@@ -24,8 +24,8 @@ class SupabaseSyncWorker(
         }
 
         val prefs = applicationContext.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        val supabaseUrl = prefs.getString(MainActivity.KEY_SUPABASE_URL, MainActivity.DEFAULT_SUPABASE_URL) ?: MainActivity.DEFAULT_SUPABASE_URL
-        val supabaseKey = prefs.getString(MainActivity.KEY_SUPABASE_KEY, MainActivity.DEFAULT_SUPABASE_KEY) ?: MainActivity.DEFAULT_SUPABASE_KEY
+        val supabaseUrl = prefs.getString(MainActivity.KEY_SUPABASE_URL, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_URL
+        val supabaseKey = prefs.getString(MainActivity.KEY_SUPABASE_KEY, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_KEY
 
         val config = SupabaseConfig(supabaseUrl, supabaseKey)
         if (!config.isConfigured) {

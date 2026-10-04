@@ -882,4 +882,83 @@ class OfferTextParserTest {
         assertEquals(24, result.totalDurationMinutes)
         assertEquals(10.1, result.totalDistanceKm, 0.01)
     }
+
+    @Test
+    fun testParseReportF8381f82_totalDurationNotParsedAsPay() {
+        // Exact ocr_raw_text from Supabase report f8381f82-c821-409c-b426-31c947d410d3
+        // Notice ") Total: 24 min (4.3 km)" where 24 was misidentified as $24.0 pay instead of $1.94
+        val input = """
+            a Alegre
+            MARIANA
+            DE JESUS
+            Av. América
+            e ArtGoogle
+            Doráneo de Quito
+            0 de Agosto
+            A)Mall EI Jardín
+            LA PRADERA
+            Av. Cristóbal Colón
+            ${'$'}1.94
+            Quito
+            Mercado Artesanal
+            La Mariscal
+            Y? Entrega Exclusivo
+            dana
+            LA FLORESTA
+            Coliseo General
+            Shawarma Persa
+            ) Total: 24 min (4.3 km)
+            Aceptar
+            X
+            Avenida González Suárez & N30,
+            GUÁPUL
+        """.trimIndent()
+
+        val result = parser.parse(input)
+        assertEquals(1.94, result.pay, 0.001)
+        assertEquals(24, result.totalDurationMinutes)
+        assertEquals(4.3, result.totalDistanceKm, 0.01)
+    }
+
+    @Test
+    fun testParseReportF902c6c2_ocrLetterBeforeHoursRecognized() {
+        // Exact ocr_raw_text from Supabase report f902c6c2-902c-4157-9f32-98be77ecdb6c
+        // Notice "Viaje:l h 19 min (42.4 km)" where 'l h' is OCR for '1 h'
+        val input = """
+            San Juan
+            Lloa
+            Google
+            Quito
+            28A
+            ${'$'}9.82
+            & UberX (2) Exclusivo
+            4.84 * 4.91
+            A2 min (0.3 km)
+            E35)
+            Av. América, San Juan
+            Sangolquí
+            Lumbisi
+            S Conjunto de viajes
+            Viaje:l h 19 min (42.4 km)
+            La Joya, Cutuglahua
+            l destino, 1 Inicio de viaje (4 min)
+            Aceptar 2 viajes
+            F35
+            (28c
+            LA TOLA
+            UNCOTUC
+            X
+            E35
+            Pintag
+            jalit
+            da
+        """.trimIndent()
+
+        val result = parser.parse(input)
+        assertEquals(9.82, result.pay, 0.001)
+        // Pickup 2 min + trip 1h 19min (79 min) + extra stop (4 min) = 83 min trip, 85 min total
+        assertEquals(83, result.tripDurationMinutes)
+        assertEquals(85, result.totalDurationMinutes)
+        assertEquals(42.7, result.totalDistanceKm, 0.1)
+    }
 }
