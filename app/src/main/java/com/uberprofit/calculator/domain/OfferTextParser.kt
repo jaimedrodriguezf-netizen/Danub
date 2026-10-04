@@ -140,6 +140,11 @@ class OfferTextParser {
         // Strip out quest/challenge promo cards (e.g. Desafío $31 por 60 viajes)
         cleanedText = cleanedText.replace(questChallengeRegex, " ")
 
+        // Strip out background map traffic range bubbles and ETA surge chips:
+        // e.g. "a 1-18 min", "G1-6 min", "1-10 min", "1-6 min", "^ 1-9 min", "a 1-7min", "1-12 min"
+        // Uses negative lookbehind (?<![.,0-9$]) so standard hyphenated formats like "$18.50 - 25 min" are never touched
+        cleanedText = cleanedText.replace(Regex("""(?<![.,0-9$])(?:[a-zA-Z^~]\s*)?[0-9]{1,2}\s*[-–—]\s*[0-9]{1,2}\s*(?:min|mins|minutos|m)\b""", RegexOption.IGNORE_CASE), " ")
+
         // Strip out system status bar (clock, battery, VPN, etc.)
         cleanedText = cleanedText.replace(statusBarRegex, " ")
 

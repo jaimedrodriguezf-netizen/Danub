@@ -496,6 +496,14 @@ class UberAccessibilityService : AccessibilityService() {
                lower == "accept" ||
                lower.contains("toca para aceptar") ||
                lower.contains("me interesa") ||
+               lower.contains("radar de solicitud") ||
+               lower.contains("radar") ||
+               lower.contains("solicitud de viaje") ||
+               lower.contains("solicitudes de viaje") ||
+               lower.contains("nueva solicitud") ||
+               lower.contains("nuevo viaje") ||
+               lower.contains("nueva oferta") ||
+               lower.contains("oferta de viaje") ||
                lower.contains("uberx") ||
                lower.contains("flash") ||
                lower.contains("comfort") ||
@@ -503,6 +511,7 @@ class UberAccessibilityService : AccessibilityService() {
                lower.contains("black") ||
                lower.contains("exclusivo") ||
                lower.contains("prioritario") ||
+               lower.contains("priority") ||
                (lower.contains("$") && (lower.contains("km") || lower.contains("min")))
     }
 

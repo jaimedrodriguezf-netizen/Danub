@@ -921,11 +921,84 @@ class OfferTextParserTest {
     }
 
     @Test
-    fun testParseReportF902c6c2_ocrLetterBeforeHoursRecognized() {
-        // Exact ocr_raw_text from Supabase report f902c6c2-902c-4157-9f32-98be77ecdb6c
-        // Notice "Viaje:l h 19 min (42.4 km)" where 'l h' is OCR for '1 h'
+    fun testParseReportId70_mapTrafficRangeBubblesStrippedFromDuration() {
+        // Exact raw OCR text from Supabase trip #70
+        // Notice background map traffic bubbles: "a 1-18 min", "G1-6 min", "1-10 m^ 1-9 min"
+        // These must be stripped so the trip parses in 27 min (8 + 19) instead of 60 min.
         val input = """
-            San Juan
+            Lloa
+            Db
+            np
+            ro!
+            Hospital del Sur
+            Enrique Garcés
+            a 1-18 min
+            G1-6 min
+            2 UberX
+            ${'$'}3.04
+            ${'$'}0.30/km (estimado)
+            SOLANDA
+            4.79 (935)
+            A8 min (2.0 km)
+            ldentidad digital verificada o Tarjeta
+            1-10 m^ 1-9 min
+            Viaje: 19 min (8.1 km)
+            Lentro Cor
+            El Recreo
+            Av. Pedro Vicente Maldonado, Valle
+            del Sur, Quitumbe
+            Av Rodrigo de Chávez &, La
+            Magdalena
+            X
+            Me interesa
+            K Haz3 viajes para obtener más de
+            Simón Bolia
+            cON
+            hag
+        """.trimIndent()
+
+        val result = parser.parse(input)
+        assertEquals(3.04, result.pay, 0.001)
+        assertEquals(8, result.pickupDurationMinutes)
+        assertEquals(2.0, result.pickupDistanceKm, 0.01)
+        assertEquals(19, result.tripDurationMinutes)
+        assertEquals(8.1, result.tripDistanceKm, 0.01)
+        assertEquals(27, result.totalDurationMinutes)
+        assertEquals(10.1, result.totalDistanceKm, 0.01)
+    }
+
+    @Test
+    fun testParseReport425b6888_inspectParsedValues() {
+        val input = """
+            Lloa
+            CHILLOGALLO
+            Google
+            2 UberX
+            ${'$'}3.04
+            ${'$'}0.30/km (estimado)
+            * 4.79 (935)
+            ldentidad digital verificada o Tarjeta
+            A8 min (2.0 km)
+            Viaje: 19 min (8.1 km)
+            cONOCOTO
+            Av. Pedro Vicente Maldonado, Valle
+            del Sur, Quitumbe
+            Ü Av Rodrigo de Chávez &, La
+            Magdalena
+            X
+            Me interesa
+            K Haz3 viajes para obtener más de
+            URB. EL
+            PORVENIR
+            LA AI
+        """.trimIndent()
+        val result = parser.parse(input)
+        println("PARSED 425B6888: pay=${result.pay}, dist=${result.totalDistanceKm}, dur=${result.totalDurationMinutes}, pickupDur=${result.pickupDurationMinutes}, tripDur=${result.tripDurationMinutes}, pickupDist=${result.pickupDistanceKm}, tripDist=${result.tripDistanceKm}")
+    }
+
+    @Test
+    fun testParseReportF902c6c2_ocrLetterBeforeHoursRecognized() {
+        val input = """
             Lloa
             Google
             Quito
