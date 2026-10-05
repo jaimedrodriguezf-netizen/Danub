@@ -292,6 +292,10 @@ class MainActivity : AppCompatActivity() {
             showHudHelpDialog()
         }
 
+        tvAssistantStatusChip.setOnClickListener {
+            btnOcrPermission.performClick()
+        }
+
         btnToggleDiagnostics.setOnClickListener {
             val isExpanded = layoutDiagnosticsContent.visibility == View.VISIBLE
             layoutDiagnosticsContent.visibility = if (isExpanded) View.GONE else View.VISIBLE
@@ -830,15 +834,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (ScreenOcrService.isServiceRunning) {
-            tvOcrStatus.text = "Lector OCR Pantalla: Activo y Escaneando ✅"
+            tvOcrStatus.text = "Lector OCR: Activo y Escaneando ✅"
             tvOcrStatus.setTextColor(Color.parseColor("#10B981"))
-            btnOcrPermission.text = "🛑 Detener Lector OCR"
-            btnOcrPermission.setBackgroundColor(Color.parseColor("#EF4444"))
+            btnOcrPermission.text = "🛑 DETENER"
+            btnOcrPermission.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#EF4444"))
         } else {
-            tvOcrStatus.text = "Lector OCR Pantalla: Inactivo ⭕"
+            tvOcrStatus.text = "Lector OCR: Inactivo ⭕"
             tvOcrStatus.setTextColor(Color.parseColor("#F59E0B"))
-            btnOcrPermission.text = "3. Activar Lector OCR"
-            btnOcrPermission.setBackgroundColor(Color.parseColor("#059669"))
+            btnOcrPermission.text = "▶ INICIAR"
+            btnOcrPermission.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#059669"))
         }
 
         val allOk = hasOverlay && hasAccessibility && ScreenOcrService.isServiceRunning
@@ -848,8 +852,8 @@ class MainActivity : AppCompatActivity() {
             tvAssistantStatusChip.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#059669"))
         } else if (hasOverlay && hasAccessibility) {
             cardPermissionWarning.visibility = View.GONE
-            tvAssistantStatusChip.text = "🟡 EN ESPERA"
-            tvAssistantStatusChip.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#D97706"))
+            tvAssistantStatusChip.text = "⭕ INICIAR"
+            tvAssistantStatusChip.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#F59E0B"))
         } else {
             cardPermissionWarning.visibility = View.VISIBLE
             tvAssistantStatusChip.text = "⚠️ PERMISOS"
