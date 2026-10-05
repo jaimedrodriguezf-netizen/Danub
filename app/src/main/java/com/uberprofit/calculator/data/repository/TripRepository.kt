@@ -7,11 +7,13 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.uberprofit.calculator.data.local.AppDatabase
+import com.uberprofit.calculator.data.local.CompletedTripEntity
 import com.uberprofit.calculator.data.local.TripEntity
 import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseTripPayload
 import com.uberprofit.calculator.data.sync.SupabaseSyncWorker
+import com.uberprofit.calculator.domain.CompletedTripRecord
 import com.uberprofit.calculator.domain.TripEvaluation
 import com.uberprofit.calculator.domain.TripPersistencePolicy
 import com.uberprofit.calculator.ui.MainActivity
@@ -27,8 +29,30 @@ class TripRepository(
 
     private val db = AppDatabase.getInstance(context)
     private val dao = db.tripDao()
+    private val completedDao = db.completedTripDao()
 
     fun getAllTrips(): Flow<List<TripEntity>> = dao.getAllTripsFlow()
+
+    suspend fun saveCompletedTrip(record: CompletedTripRecord, isSynced: Boolean = false): Long = withContext(Dispatchers.IO) {
+        val entity = CompletedTripEntity.fromRecord(record, isSynced)
+        val insertedId = completedDao.insertCompletedTrip(entity)
+        AppLogger.i(TAG, "💾 Viaje completado guardado en base de datos local: ID=$insertedId, Tarifa=$${record.actualPay}, Cat=${record.profitCategory}")
+        insertedId
+    }
+
+    fun getCompletedTripsTodayFlow(sinceTimestamp: Long): Flow<List<CompletedTripEntity>> =
+        completedDao.getCompletedTripsSinceFlow(sinceTimestamp)
+
+    suspend fun getCompletedTripsToday(sinceTimestamp: Long): List<CompletedTripEntity> = withContext(Dispatchers.IO) {
+        completedDao.getCompletedTripsSince(sinceTimestamp)
+    }
+
+    fun getTodayGrossEarnedFlow(sinceTimestamp: Long): Flow<Double> =
+        completedDao.getTotalActualPaySinceFlow(sinceTimestamp)
+
+    suspend fun markCompletedTripAsSynced(id: Long) = withContext(Dispatchers.IO) {
+        completedDao.markCompletedTripsAsSynced(listOf(id))
+    }
 
     /**
      * Attempts to persist a trip evaluation.

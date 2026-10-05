@@ -1,6 +1,7 @@
 package com.uberprofit.calculator.service
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Rect
 import android.os.SystemClock
@@ -620,6 +621,9 @@ class UberAccessibilityService : AccessibilityService() {
                        combined.contains("encontrar viajes") ||
                        combined.contains("online")
 
+        // Try extracting Uber daily earnings from the online map header without OCR
+        tryExtractUberDailyEarnings(combined)
+
         if (isOnline) {
             ScreenOcrService.notifySearchingDetected()
             ScreenOcrService.setDriverOffline(false)
@@ -983,6 +987,27 @@ class UberAccessibilityService : AccessibilityService() {
         serviceScope.cancel()
     }
 
+    private fun tryExtractUberDailyEarnings(text: String) {
+        val match = UBER_EARNINGS_REGEX.find(text)
+        if (match != null) {
+            val amountStr = (match.groupValues[1].ifBlank { match.groupValues[2] }).replace(',', '.')
+            val amount = amountStr.toDoubleOrNull()
+            if (amount != null && amount > 0.0) {
+                latestUberDailyEarnings = amount
+                latestUberDailyEarningsTimestamp = System.currentTimeMillis()
+                try {
+                    getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putFloat(KEY_LATEST_UBER_DAILY_EARNINGS, amount.toFloat())
+                        .putLong(KEY_LATEST_UBER_EARNINGS_TIMESTAMP, System.currentTimeMillis())
+                        .apply()
+                } catch (e: Exception) {
+                    // Safe ignore
+                }
+            }
+        }
+    }
+
     private fun isKeyboardVisible(): Boolean {
         return try {
             val screenWindows = windows ?: return false
@@ -1008,6 +1033,22 @@ class UberAccessibilityService : AccessibilityService() {
         @Volatile
         var isAccessibilityRunning: Boolean = false
             internal set
+
+        @Volatile
+        var latestUberDailyEarnings: Double? = null
+            internal set
+
+        @Volatile
+        var latestUberDailyEarningsTimestamp: Long = 0L
+            internal set
+
+        const val KEY_LATEST_UBER_DAILY_EARNINGS = "latest_uber_daily_earnings"
+        const val KEY_LATEST_UBER_EARNINGS_TIMESTAMP = "latest_uber_earnings_timestamp"
+
+        private val UBER_EARNINGS_REGEX = Regex(
+            """(?:(?:hoy|ganancias)[\s:]*\$?([0-9]+(?:[.,][0-9]{2}))|\$([0-9]+(?:[.,][0-9]{2}))\s+(?:hoy|ganancias))""",
+            RegexOption.IGNORE_CASE
+        )
 
         private const val MIN_EVENT_INTERVAL_MS = 120L // Maximum ~8 inspections per second for high-speed offer detection
         private const val MAX_HIERARCHY_DEPTH = 35     // Deep inspection for Compose & BottomSheet views

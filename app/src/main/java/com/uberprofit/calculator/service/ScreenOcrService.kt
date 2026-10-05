@@ -101,7 +101,15 @@ class ScreenOcrService : Service() {
             overlayManager.showTripCompletedPrompt(record) { verdict, notes ->
                 record.driverVerdict = verdict
                 record.driverNotes = notes
-                syncCompletedTripToSupabase(record)
+                serviceScope.launch(Dispatchers.IO) {
+                    val localId = try {
+                        tripRepository.saveCompletedTrip(record, isSynced = false)
+                    } catch (e: Exception) {
+                        AppLogger.e(TAG, "Error guardando viaje completado localmente: ${e.message}")
+                        null
+                    }
+                    syncCompletedTripToSupabase(record, localId)
+                }
             }
         }
     )
@@ -311,6 +319,8 @@ class ScreenOcrService : Service() {
         }
 
         val isImmediate = throttlePolicy.isImmediateRequested
+
+        throttlePolicy.isAccessibilityActive = UberAccessibilityService.isAccessibilityRunning
 
         // Decoupled throttle evaluation via OcrThrottlePolicy
         val shouldScan = throttlePolicy.shouldProcess(
@@ -673,7 +683,7 @@ class ScreenOcrService : Service() {
         AppLogger.i(TAG, "ScreenOcrService destruido y recursos liberados")
     }
 
-    private fun syncCompletedTripToSupabase(record: CompletedTripRecord) {
+    private fun syncCompletedTripToSupabase(record: CompletedTripRecord, localId: Long? = null) {
         serviceScope.launch(Dispatchers.IO) {
             try {
                 val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
@@ -704,6 +714,9 @@ class ScreenOcrService : Service() {
                 val res = client.recordCompletedTrip(payload)
                 if (res.isSuccess) {
                     AppLogger.i(TAG, "🏆 Viaje completado registrado en Supabase: +$${record.actualPay} (${record.actualDurationMin} min, veredicto=${record.driverVerdict})")
+                    if (localId != null) {
+                        tripRepository.markCompletedTripAsSynced(localId)
+                    }
                 } else {
                     AppLogger.w(TAG, "Error guardando viaje completado en Supabase: ${res.exceptionOrNull()?.message}")
                 }

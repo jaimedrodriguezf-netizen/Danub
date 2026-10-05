@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.Log
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ScrollView
@@ -30,6 +31,7 @@ import androidx.lifecycle.lifecycleScope
 import com.uberprofit.calculator.BuildConfig
 import com.uberprofit.calculator.R
 import com.uberprofit.calculator.data.local.AppDatabase
+import com.uberprofit.calculator.data.local.CompletedTripEntity
 import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseFeedbackPayload
@@ -43,7 +45,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -104,6 +109,19 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnClearLogs: Button
 
     // Feedback Views
+    private lateinit var tripRepository: TripRepository
+    private lateinit var tvDailyShiftTripCount: TextView
+    private lateinit var pbDailyGoal: ProgressBar
+    private lateinit var tvDailyNetProfit: TextView
+    private lateinit var tvDailyRemaining: TextView
+    private lateinit var tvDailyGrossFare: TextView
+    private lateinit var tvDailyOperatingCost: TextView
+    private lateinit var layoutUberComparison: LinearLayout
+    private lateinit var tvUberReportedTotal: TextView
+    private lateinit var tvUberDiscrepancyDelta: TextView
+    private lateinit var layoutDailyTripsList: LinearLayout
+    private lateinit var tvNoDailyTripsNotice: TextView
+
     private lateinit var etFeedbackNotes: EditText
     private lateinit var btnAttachScreenshot: Button
     private lateinit var tvScreenshotStatus: TextView
@@ -136,6 +154,22 @@ class MainActivity : AppCompatActivity() {
         btnSaveDailyLog.setOnClickListener {
             saveDailyLog()
         }
+
+        // Initialize TripRepository & Daily Shift UI
+        tripRepository = TripRepository(this)
+        tvDailyShiftTripCount = findViewById(R.id.tvDailyShiftTripCount)
+        pbDailyGoal = findViewById(R.id.pbDailyGoal)
+        tvDailyNetProfit = findViewById(R.id.tvDailyNetProfit)
+        tvDailyRemaining = findViewById(R.id.tvDailyRemaining)
+        tvDailyGrossFare = findViewById(R.id.tvDailyGrossFare)
+        tvDailyOperatingCost = findViewById(R.id.tvDailyOperatingCost)
+        layoutUberComparison = findViewById(R.id.layoutUberComparison)
+        tvUberReportedTotal = findViewById(R.id.tvUberReportedTotal)
+        tvUberDiscrepancyDelta = findViewById(R.id.tvUberDiscrepancyDelta)
+        layoutDailyTripsList = findViewById(R.id.layoutDailyTripsList)
+        tvNoDailyTripsNotice = findViewById(R.id.tvNoDailyTripsNotice)
+
+        observeDailyShift()
 
         etFuelPriceGallon.doAfterTextChanged { updateFuelCalculationsLive() }
         etLitersPer100Km.doAfterTextChanged { updateFuelCalculationsLive() }
@@ -507,6 +541,180 @@ class MainActivity : AppCompatActivity() {
                 etFeedbackNotes.requestFocus()
             }
         }
+    }
+
+    private fun getStartOfDayTimestamp(): Long {
+        val cal = Calendar.getInstance()
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
+
+    private fun observeDailyShift() {
+        val startOfDay = getStartOfDayTimestamp()
+        lifecycleScope.launch {
+            tripRepository.getCompletedTripsTodayFlow(startOfDay).collect { trips ->
+                updateDailyShiftUI(trips)
+            }
+        }
+    }
+
+    private fun updateDailyShiftUI(trips: List<CompletedTripEntity>) {
+        val count = trips.size
+        val totalGross = trips.sumOf { it.actualPay }
+        val totalKm = trips.sumOf { it.estimatedDistanceKm }
+        val cfg = getCostConfig(this)
+        val kmPerLiter = if (cfg.kmPerLiter > 0.0) cfg.kmPerLiter else CostConfiguration.DEFAULT_KM_PER_LITER
+        val costPerKm = (cfg.fuelPricePerLiter / kmPerLiter) + cfg.maintenanceCostPerKm + cfg.depreciationCostPerKm
+        val totalCost = totalKm * costPerKm
+        val netProfit = (totalGross - totalCost).coerceAtLeast(0.0)
+        val goal = 60.00
+        val pct = ((netProfit / goal) * 100).toInt().coerceIn(0, 100)
+        val remaining = (goal - netProfit).coerceAtLeast(0.0)
+
+        tvDailyShiftTripCount.text = "$count viajes"
+        pbDailyGoal.progress = pct
+        tvDailyNetProfit.text = "Neto: $${String.format(Locale.US, "%.2f", netProfit)} ($pct%)"
+        tvDailyRemaining.text = "Faltan: $${String.format(Locale.US, "%.2f", remaining)}"
+        tvDailyGrossFare.text = "$${String.format(Locale.US, "%.2f", totalGross)}"
+        tvDailyOperatingCost.text = "-$${String.format(Locale.US, "%.2f", totalCost)}"
+
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val uberDaily = prefs.getFloat(UberAccessibilityService.KEY_LATEST_UBER_DAILY_EARNINGS, -1f).toDouble()
+        val uberTimestamp = prefs.getLong(UberAccessibilityService.KEY_LATEST_UBER_EARNINGS_TIMESTAMP, 0L)
+        val startOfDay = getStartOfDayTimestamp()
+
+        if (uberDaily > 0.0 && uberTimestamp >= startOfDay) {
+            layoutUberComparison.visibility = View.VISIBLE
+            tvUberReportedTotal.text = "$${String.format(Locale.US, "%.2f", uberDaily)}"
+            val delta = uberDaily - totalGross
+            if (Math.abs(delta) >= 0.05) {
+                if (delta > 0) {
+                    tvUberDiscrepancyDelta.text = "Diferencia: +$${String.format(Locale.US, "%.2f", delta)} (Incentivos Boost / Ajustes de Uber)"
+                } else {
+                    tvUberDiscrepancyDelta.text = "Diferencia: -$${String.format(Locale.US, "%.2f", -delta)}"
+                }
+            } else {
+                tvUberDiscrepancyDelta.text = "Coincidencia exacta con Uber (100%)"
+            }
+        } else {
+            layoutUberComparison.visibility = View.GONE
+        }
+
+        layoutDailyTripsList.removeAllViews()
+        if (trips.isEmpty()) {
+            tvNoDailyTripsNotice.visibility = View.VISIBLE
+        } else {
+            tvNoDailyTripsNotice.visibility = View.GONE
+            val timeFormat = SimpleDateFormat("HH:mm", Locale.US)
+            for (trip in trips) {
+                val row = createTripRowView(trip, timeFormat)
+                layoutDailyTripsList.addView(row)
+            }
+        }
+    }
+
+    private fun createTripRowView(trip: CompletedTripEntity, timeFormat: SimpleDateFormat): View {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = getDrawable(R.drawable.bg_tip_box)
+            setPadding(24, 20, 24, 20)
+            val params = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(0, 0, 0, 16)
+            }
+            layoutParams = params
+        }
+
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val tvTime = TextView(this).apply {
+            text = timeFormat.format(Date(trip.completedAt))
+            setTextColor(getColor(R.color.text_secondary))
+            textSize = 12.5f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val tvFare = TextView(this).apply {
+            text = "+$${String.format(Locale.US, "%.2f", trip.actualPay)}"
+            setTextColor(Color.parseColor("#10B981"))
+            textSize = 14f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(0, 0, 16, 0)
+        }
+
+        val categoryColor = when (trip.profitCategory.uppercase()) {
+            "GREAT" -> "#10B981"
+            "GOOD" -> "#3B82F6"
+            "ACCEPTABLE" -> "#F59E0B"
+            else -> "#EF4444"
+        }
+
+        val tvCategory = TextView(this).apply {
+            text = trip.profitCategory
+            setTextColor(Color.WHITE)
+            textSize = 10.5f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            background = getDrawable(R.drawable.bg_debug_tag)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(categoryColor))
+            setPadding(16, 6, 16, 6)
+        }
+
+        topRow.addView(tvTime)
+        topRow.addView(tvFare)
+        topRow.addView(tvCategory)
+        container.addView(topRow)
+
+        val tvMetrics = TextView(this).apply {
+            text = "${trip.actualDurationMin} min • ${String.format(Locale.US, "%.1f", trip.estimatedDistanceKm)} km"
+            setTextColor(getColor(R.color.text_muted))
+            textSize = 11.5f
+            val params = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(0, 6, 0, 0)
+            }
+            layoutParams = params
+        }
+        container.addView(tvMetrics)
+
+        trip.offerRawText?.let { raw ->
+            val routeRegex = Regex("""Viaje: [^\n]+""")
+            val match = routeRegex.find(raw)
+            val snippet = match?.value ?: run {
+                val lines = raw.lines().filter { it.isNotBlank() && !it.contains("$") && !it.contains("Uber") }
+                if (lines.isNotEmpty()) lines.take(2).joinToString(" ➔ ") else null
+            }
+            if (!snippet.isNullOrBlank()) {
+                val tvRoute = TextView(this).apply {
+                    text = snippet
+                    setTextColor(getColor(R.color.text_secondary))
+                    textSize = 11f
+                    val params = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        setMargins(0, 6, 0, 0)
+                    }
+                    layoutParams = params
+                }
+                container.addView(tvRoute)
+            }
+        }
+
+        return container
     }
 
     override fun onResume() {

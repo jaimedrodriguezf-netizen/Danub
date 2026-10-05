@@ -192,4 +192,30 @@ class OcrThrottlePolicyTest {
         val afterBurstCheck = policy.shouldProcess(currentTimeMs = 5000L, lastScanTimeMs = 4000L, isProcessing = false)
         assertFalse("Tras expirar el burst, debe volver al intervalo normal de 2400ms (1000ms < 2400ms)", afterBurstCheck)
     }
+
+    @Test
+    fun shouldRelaxIdleCadenceWhenAccessibilityIsActiveToPreserveBatteryAndPreventOverheating() {
+        policy.scanIntervalMs = 1800L
+        policy.accessibilityActiveScanIntervalMs = 6000L
+        policy.isAccessibilityActive = true
+        policy.isUberForeground = true
+        policy.isInTrip = false
+        policy.isOfferActive = false
+
+        // At 3000ms elapsed (> 1800ms standard idle, but < 6000ms relaxed accessibility idle)
+        val tooSoon = policy.shouldProcess(
+            currentTimeMs = 4000L,
+            lastScanTimeMs = 1000L,
+            isProcessing = false
+        )
+        assertFalse("Con accesibilidad activa, debe relajar el escaneo en espera a 6000ms para evitar recalentamiento solar", tooSoon)
+
+        // At 6100ms elapsed (>= 6000ms)
+        val onTime = policy.shouldProcess(
+            currentTimeMs = 7100L,
+            lastScanTimeMs = 1000L,
+            isProcessing = false
+        )
+        assertTrue("Tras 6000ms con accesibilidad activa, debe procesar el cuadro de seguridad", onTime)
+    }
 }
