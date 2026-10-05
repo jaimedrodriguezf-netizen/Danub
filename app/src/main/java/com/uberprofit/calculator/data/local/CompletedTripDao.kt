@@ -33,6 +33,9 @@ interface CompletedTripDao {
     @Query("UPDATE completed_trips SET isSyncedToSupabase = 1 WHERE id IN (:ids)")
     suspend fun markCompletedTripsAsSynced(ids: List<Long>)
 
+    @Query("DELETE FROM completed_trips WHERE completedAt >= :sinceTimestamp")
+    suspend fun deleteCompletedTripsSince(sinceTimestamp: Long)
+
     @Query("DELETE FROM completed_trips")
     suspend fun clearAll()
 }

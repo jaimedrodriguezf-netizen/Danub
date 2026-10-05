@@ -78,15 +78,12 @@ class TripRepository(
             val remoteTrips = res.getOrNull() ?: emptyList()
             if (remoteTrips.isEmpty()) return@withContext 0
 
-            val localTrips = completedDao.getCompletedTripsSince(startOfDayMs)
-            val existingUuids = localTrips.map { it.uuid }.toSet()
-            val existingStartTimes = localTrips.map { it.startedAt }.toSet()
+            // Purge local today's cache to remove any stale/deleted duplicates and re-populate from clean remote state
+            completedDao.deleteCompletedTripsSince(startOfDayMs)
 
             var insertedCount = 0
             for (remote in remoteTrips) {
-                if (existingUuids.contains(remote.id)) continue
                 val startedTime = remote.startedAt?.let { parseIsoDate(it) } ?: startOfDayMs
-                if (existingStartTimes.contains(startedTime)) continue
                 val completedTime = remote.completedAt?.let { parseIsoDate(it) } ?: (startedTime + remote.actualDurationMin * 60_000L)
 
                 val entity = CompletedTripEntity(
