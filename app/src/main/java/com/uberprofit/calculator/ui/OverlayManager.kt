@@ -1009,9 +1009,9 @@ class OverlayManager(context: Context) {
 
         val currentScreenState = when {
             isOfferActive && eval != null -> "OFFER_ACTIVE"
-            tvStatusBadge?.text?.contains("EN VIAJE") == true -> "IN_TRIP"
-            tvStatusBadge?.text?.contains("EN ESPERA") == true -> "WAITING"
-            tvStatusBadge?.text?.contains("DESCONECTADO") == true -> "OFFLINE"
+            lastKnownDriverStatus.contains("VIAJE", ignoreCase = true) -> "IN_TRIP"
+            lastKnownDriverStatus.contains("ESPERA", ignoreCase = true) || lastKnownDriverStatus.contains("LÍNEA", ignoreCase = true) -> "WAITING"
+            lastKnownDriverStatus.contains("DESCONECTADO", ignoreCase = true) -> "OFFLINE"
             else -> lastStatusText ?: "IDLE"
         }
 

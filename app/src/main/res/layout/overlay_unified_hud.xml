@@ -12,30 +12,26 @@
     android:paddingEnd="3dp"
     android:paddingBottom="3dp">
 
-    <!-- Top Status Pill (Uber live status / mode) -->
+    <!-- Top Status Micro-Pill (Reduced to 1/4 size: 8dp sleek capsule) -->
     <TextView
         android:id="@+id/tvStatusBadge"
         android:layout_width="match_parent"
-        android:layout_height="32dp"
+        android:layout_height="8dp"
         android:background="@drawable/bg_debug_tag"
         android:gravity="center"
         android:includeFontPadding="false"
-        android:maxLines="1"
-        android:text="🟢"
-        android:textColor="#FFFFFF"
-        android:textSize="12sp"
-        android:textStyle="bold" />
+        android:maxLines="1" />
 
     <!-- Tiny collapse/expand indicator strip -->
     <TextView
         android:id="@+id/btnToggleCollapse"
         android:layout_width="match_parent"
-        android:layout_height="12dp"
+        android:layout_height="8dp"
         android:gravity="center"
         android:includeFontPadding="false"
         android:text="—"
-        android:textColor="#94A3B8"
-        android:textSize="9sp"
+        android:textColor="#64748B"
+        android:textSize="7sp"
         android:textStyle="bold" />
 
     <TextView
