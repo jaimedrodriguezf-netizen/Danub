@@ -89,7 +89,8 @@ class UberTripStateMachineTest {
     fun testReturningToSearchingFromInTripTriggersCompletion() {
         var completedCalled = false
         val sm = UberTripStateMachine(
-            onTripCompleted = { completedCalled = true }
+            onTripCompleted = { completedCalled = true },
+            minTripDurationMs = 0L
         )
 
         val eval = createDummyEvaluation(4.20)
@@ -109,7 +110,8 @@ class UberTripStateMachineTest {
     fun testOfflineFromInTripTriggersCompletion() {
         var completedRecord: CompletedTripRecord? = null
         val sm = UberTripStateMachine(
-            onTripCompleted = { completedRecord = it }
+            onTripCompleted = { completedRecord = it },
+            minTripDurationMs = 0L
         )
 
         val eval = createDummyEvaluation(9.10)
@@ -120,6 +122,26 @@ class UberTripStateMachineTest {
         assertEquals(UberDriverState.OFFLINE, sm.currentState)
         assertNotNull(completedRecord)
         assertEquals(9.10, completedRecord!!.estimatedPay, 0.001)
+    }
+
+    @Test
+    fun testBriefSearchingRightAfterAcceptanceDoesNotTriggerFalseCompletion() {
+        var completedCalled = false
+        val sm = UberTripStateMachine(
+            onTripCompleted = { completedCalled = true },
+            minTripDurationMs = 45_000L
+        )
+
+        val eval = createDummyEvaluation(5.00)
+        sm.onOfferDetected(eval)
+        sm.onInTripDetected()
+
+        // Uber briefly shows map (3 seconds after acceptance)
+        sm.onSearchingDetected(now = sm.tripStartTimestamp + 3000L)
+
+        // Must still be IN_TRIP, not completed!
+        assertEquals(UberDriverState.IN_TRIP, sm.currentState)
+        assertFalse("No debe completar el viaje falso de 3 segundos", completedCalled)
     }
 
     @Test

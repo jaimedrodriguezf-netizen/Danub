@@ -25,7 +25,8 @@ data class CompletedTripRecord(
 
 class UberTripStateMachine(
     private val onStateChanged: ((oldState: UberDriverState, newState: UberDriverState) -> Unit)? = null,
-    private val onTripCompleted: ((CompletedTripRecord) -> Unit)? = null
+    private val onTripCompleted: ((CompletedTripRecord) -> Unit)? = null,
+    private val minTripDurationMs: Long = DEFAULT_MIN_TRIP_DURATION_MS
 ) {
     var currentState: UberDriverState = UberDriverState.UNKNOWN
         private set
@@ -79,24 +80,39 @@ class UberTripStateMachine(
         }
     }
 
-    fun onSearchingDetected() {
+    fun onSearchingDetected(now: Long = System.currentTimeMillis()) {
         if (currentState == UberDriverState.IN_TRIP) {
-            onTripCompletedDetected()
+            val elapsed = now - tripStartTimestamp
+            if (elapsed >= minTripDurationMs) {
+                onTripCompletedDetected()
+                transitionTo(UberDriverState.SEARCHING)
+            }
+            // Ignore brief map loading flicker right after accepting (< minTripDurationMs)
+        } else {
+            transitionTo(UberDriverState.SEARCHING)
         }
-        transitionTo(UberDriverState.SEARCHING)
     }
 
-    fun onOfflineDetected() {
+    fun onOfflineDetected(now: Long = System.currentTimeMillis()) {
         if (currentState == UberDriverState.IN_TRIP) {
-            onTripCompletedDetected()
+            val elapsed = now - tripStartTimestamp
+            if (elapsed >= minTripDurationMs) {
+                onTripCompletedDetected()
+                transitionTo(UberDriverState.OFFLINE)
+            }
+        } else {
+            transitionTo(UberDriverState.OFFLINE)
         }
-        transitionTo(UberDriverState.OFFLINE)
     }
 
     fun reset() {
         currentState = UberDriverState.UNKNOWN
         currentAcceptedOffer = null
         tripStartTimestamp = 0L
+    }
+
+    companion object {
+        const val DEFAULT_MIN_TRIP_DURATION_MS = 45_000L
     }
 
     private fun transitionTo(newState: UberDriverState) {
