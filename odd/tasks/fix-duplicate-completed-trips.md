@@ -15,6 +15,7 @@ Root Causes:
 - [x] Task 4: Run `./gradlew testDebugUnitTest`, verify all unit tests pass, and record evidence.
 
 ## Evidence & Verification
+- Commit: `86e1c4b` on branch `fix/duplicate-completed-trips`
 - Unit Tests: 222/222 tests passed in `:app:testDebugUnitTest`.
   - Added `testOfferIsClearedUponTripCompletion`
   - Added `testCannotDirectlyTransitionFromTripCompletedToInTrip`
