@@ -311,6 +311,103 @@ ORDER BY created_at DESC
 LIMIT 15;
 ```
 
+### Workflow 10: Rejection Funnel & Failure Breakdown (Embudo de Descarte)
+Audits why trip offers fail profitability and safety expectations:
+
+```sql
+SELECT 
+  COUNT(*) as total_offers,
+  ROUND(COUNT(*) FILTER (WHERE net_rate_per_km < 0.35)::numeric / NULLIF(COUNT(*), 0) * 100, 1) as pct_fail_low_km,
+  ROUND(COUNT(*) FILTER (WHERE hourly_rate < 8.0)::numeric / NULLIF(COUNT(*), 0) * 100, 1) as pct_fail_low_hourly,
+  ROUND(COUNT(*) FILTER (WHERE pickup_duration_min >= 8 OR (pickup_distance_km > 0 AND pickup_distance_km / NULLIF(total_distance_km, 0) >= 0.35))::numeric / NULLIF(COUNT(*), 0) * 100, 1) as pct_fail_long_pickup,
+  ROUND(COUNT(*) FILTER (WHERE LOWER(raw_text) ~ '(solanda baja|chillogallo alto|san martin|la argelia|guamani|la ecuatoriana|carcelen bajo|la libertad)')::numeric / NULLIF(COUNT(*), 0) * 100, 1) as pct_fail_danger_zone,
+  ROUND(COUNT(*) FILTER (WHERE LOWER(raw_text) ~ '(efectivo|cash)')::numeric / NULLIF(COUNT(*), 0) * 100, 1) as pct_fail_cash
+FROM public.trips;
+```
+
+### Workflow 11: Sector Idle Waiting Heatmap (Barrios Rápidos vs Agujeros Negros)
+Ranks dropoff destinations by average minutes spent waiting for the next ride:
+
+```sql
+WITH trip_gaps AS (
+  SELECT 
+    id,
+    completed_at,
+    substring(offer_raw_text from 'Viaje: [^\n]+') as dropoff_loc,
+    ROUND(EXTRACT(EPOCH FROM (LEAD(started_at) OVER (ORDER BY completed_at ASC) - completed_at)) / 60.0, 1) as gap_min
+  FROM public.completed_trips
+  WHERE completed_at IS NOT NULL AND started_at IS NOT NULL
+)
+SELECT 
+  COALESCE(dropoff_loc, 'Destino no especificado') as dropoff_destination,
+  COUNT(*) as times_dropped_off,
+  ROUND(AVG(gap_min)::numeric, 1) as avg_wait_min,
+  CASE 
+    WHEN AVG(gap_min) <= 5.0 THEN '🟢 REENGANCHE INMEDIATO (<5m)'
+    WHEN AVG(gap_min) <= 15.0 THEN '🟠 ESPERA MODERADA (5-15m)'
+    ELSE '🔴 AGUJERO NEGRO (>15m)'
+  END as sector_idle_rating
+FROM trip_gaps
+WHERE gap_min >= 0 AND gap_min <= 90
+GROUP BY dropoff_loc
+HAVING COUNT(*) >= 2
+ORDER BY avg_wait_min DESC
+LIMIT 12;
+```
+
+### Workflow 12: Fleet Shift Utilization Ratio (Eficiencia P3 vs P1)
+Measures the percentage of shift time spent actively earning with a passenger on board (P3) versus burning idle time (P1):
+
+```sql
+WITH ordered_trips AS (
+  SELECT 
+    created_at::date as shift_date,
+    actual_duration_min as p3_paid_min,
+    ROUND(EXTRACT(EPOCH FROM (LEAD(started_at) OVER (ORDER BY completed_at ASC) - completed_at)) / 60.0, 1) as p1_wait_min
+  FROM public.completed_trips
+  WHERE completed_at IS NOT NULL AND started_at IS NOT NULL
+)
+SELECT 
+  shift_date,
+  SUM(p3_paid_min) as total_p3_paid_minutes,
+  ROUND(SUM(CASE WHEN p1_wait_min >= 0 AND p1_wait_min <= 90 THEN p1_wait_min ELSE 0 END)::numeric, 1) as total_p1_idle_minutes,
+  ROUND((SUM(p3_paid_min)::numeric / NULLIF(SUM(p3_paid_min) + SUM(CASE WHEN p1_wait_min >= 0 AND p1_wait_min <= 90 THEN p1_wait_min ELSE 0 END), 0) * 100), 1) as shift_utilization_pct,
+  CASE 
+    WHEN (SUM(p3_paid_min)::numeric / NULLIF(SUM(p3_paid_min) + SUM(CASE WHEN p1_wait_min >= 0 AND p1_wait_min <= 90 THEN p1_wait_min ELSE 0 END), 0) * 100) >= 65.0 THEN '🟢 ALTA EFICIENCIA'
+    WHEN (SUM(p3_paid_min)::numeric / NULLIF(SUM(p3_paid_min) + SUM(CASE WHEN p1_wait_min >= 0 AND p1_wait_min <= 90 THEN p1_wait_min ELSE 0 END), 0) * 100) >= 45.0 THEN '🟠 EFICIENCIA MEDIA'
+    ELSE '🔴 PÉRDIDA POR TIEMPO MUERTO'
+  END as shift_rating
+FROM ordered_trips
+GROUP BY shift_date
+ORDER BY shift_date DESC
+LIMIT 7;
+```
+
+### Workflow 13: Lost Opportunity Cost Calculator by Sector (Lucro Cesante)
+Quantifies financial loss caused by idling in unproductive sectors, calculated against a baseline goal of $10.00/hour ($60 in 6 hours):
+
+```sql
+WITH trip_gaps AS (
+  SELECT 
+    substring(offer_raw_text from 'Viaje: [^\n]+') as dropoff_loc,
+    ROUND(EXTRACT(EPOCH FROM (LEAD(started_at) OVER (ORDER BY completed_at ASC) - completed_at)) / 60.0, 1) as gap_min
+  FROM public.completed_trips
+  WHERE completed_at IS NOT NULL AND started_at IS NOT NULL
+)
+SELECT 
+  COALESCE(dropoff_loc, 'Destino no especificado') as dropoff_destination,
+  COUNT(*) as occurrences,
+  ROUND(SUM(gap_min)::numeric, 1) as total_idle_minutes_lost,
+  -- At $10/h target velocity ($0.1667/min)
+  ROUND((SUM(gap_min) * (10.0 / 60.0))::numeric, 2) as lost_opportunity_dollars
+FROM trip_gaps
+WHERE gap_min >= 0 AND gap_min <= 90
+GROUP BY dropoff_loc
+HAVING SUM(gap_min) >= 30
+ORDER BY lost_opportunity_dollars DESC
+LIMIT 10;
+```
+
 ---
 
 ## 3. Zone Calibration Decision Matrix
