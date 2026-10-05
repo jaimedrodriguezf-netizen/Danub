@@ -9,7 +9,38 @@ description: >-
 
 # Trip Profit Optimizer Runbook (Uber Profit Analyzer)
 
-This skill provides the standardized architecture, SQL procedures, and analytical methodology for auditing real-world driver offers (`public.trips`), completed rides (`public.completed_trips`), and user feedback (`public.feedback_reports`) in Supabase to maximize net driver profit per hour and per kilometer.
+This skill provides the standardized architecture, SQL procedures, and analytical methodology for auditing real-world driver offers (`public.trips`), completed rides (`public.completed_trips`), and user feedback (`public.feedback_reports`) in Supabase to maximize net driver profit per hour and per kilometer, with a strict target of **$60.00 USD net/day** and proactive traffic congestion mitigation.
+
+---
+
+## 1. Daily Financial Target: $60.00 USD Net/Day
+
+The primary benchmark for driver productivity in Quito is **$60.00 USD net in pocket per day** (after gasoline, maintenance, and vehicle wear-and-tear).
+
+### Target Pacing & Hours to Goal
+The number of active driving hours required to hit the $60 target depends directly on the driver's hourly net velocity:
+
+| Operating Strategy | Net $/h Rate | Active Hours to $60 | Vehicle Km Run | Efficiency Rating |
+| :--- | :---: | :---: | :---: | :--- |
+| **All-Offers Acceptor (Sur/Tráfico)** | $5.50/h | **10.9 hours** | ~180 km | 🔴 Destructive wear & fatigue |
+| **Standard Mixed Filter** | $8.00/h | **7.5 hours** | ~120 km | 🟠 Acceptable baseline |
+| **Strict "Solo Verde" (Cherry-Picking)** | **$12.00/h+** | **5.0 hours** | **~75 km** | 🟢 Optimal profit & longevity |
+
+---
+
+## 2. Traffic & Congestion Telemetry
+
+Traffic is the #1 destroyer of hourly profitability. A $4.00 fare that takes 12 minutes ($20/h) becomes a financial loss if heavy congestion stretches it to 35 minutes ($6.80/h).
+
+### Speed Thresholds (Quito Urban Grid)
+- **Fluid (>25 km/h)**: Avenidas periféricas o flujo despejado. El ritmo proyectado se cumple.
+- **Moderate (16 – 25 km/h)**: Tráfico normal de ciudad.
+- **Congestion Trap (<16 km/h)**: Cuello de botella severo. Veto recomendado a menos que el pago por km supere $0.75/km neto.
+
+### Traffic Delay Factor (Completed Rides)
+Using `completed_trips`, the delay delta is:
+$$\text{Traffic Delay (min)} = \text{actual\_duration\_min} - \text{estimated\_duration\_min}$$
+Corridors with consistent positive deltas (>8 min) must be flagged or avoided during peak hours (07:00–09:30 and 17:30–20:00).
 
 ---
 
@@ -146,6 +177,60 @@ GROUP BY candidate_zone
 HAVING count(*) >= 3
 ORDER BY frequency DESC
 LIMIT 20;
+```
+
+### Workflow 5: Daily $60 Goal Progress & Pacing
+Audits the daily shift progress against the $60.00 USD net target:
+
+```sql
+WITH daily_stats AS (
+  SELECT 
+    created_at::date as shift_date,
+    COUNT(*) as completed_count,
+    ROUND(SUM(actual_pay)::numeric, 2) as gross_earned,
+    -- Operating cost estimate (~$0.11/km)
+    ROUND(SUM(estimated_distance_km * 0.1044)::numeric, 2) as estimated_costs,
+    ROUND(SUM(actual_pay - (estimated_distance_km * 0.1044))::numeric, 2) as net_earned,
+    ROUND(SUM(actual_duration_min)::numeric / 60.0, 1) as total_driving_hours
+  FROM public.completed_trips
+  GROUP BY shift_date
+)
+SELECT 
+  shift_date,
+  completed_count,
+  gross_earned,
+  estimated_costs,
+  net_earned,
+  total_driving_hours,
+  ROUND((net_earned / NULLIF(total_driving_hours, 0))::numeric, 2) as actual_hourly_rate,
+  ROUND(60.00 - net_earned, 2) as remaining_to_goal,
+  ROUND((net_earned / 60.00 * 100)::numeric, 1) as goal_progress_pct
+FROM daily_stats
+ORDER BY shift_date DESC
+LIMIT 7;
+```
+
+### Workflow 6: Traffic Congestion & Speed Analysis
+Identifies which sectors and hours suffer severe traffic bottlenecks (<16 km/h) or major delay deltas:
+
+```sql
+SELECT 
+  id,
+  created_at,
+  fare,
+  total_distance_km,
+  total_duration_min,
+  ROUND((total_distance_km / NULLIF(total_duration_min, 0) * 60)::numeric, 1) as avg_speed_kmh,
+  hourly_rate,
+  CASE 
+    WHEN (total_distance_km / NULLIF(total_duration_min, 0) * 60) < 16.0 THEN '🔴 CONGESTIÓN SEVERA'
+    WHEN (total_distance_km / NULLIF(total_duration_min, 0) * 60) < 25.0 THEN '🟠 TRÁFICO MODERADO'
+    ELSE '🟢 FLUIDO'
+  END as traffic_status,
+  substring(raw_text from 'Viaje: [^\n]+') as route_info
+FROM public.trips
+ORDER BY avg_speed_kmh ASC
+LIMIT 15;
 ```
 
 ---
