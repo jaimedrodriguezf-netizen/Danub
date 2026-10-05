@@ -70,6 +70,10 @@ class MetricsEngine {
             0.0
         }
 
+        val estimatedSpeed = if (totalMinutes > 0) (totalDistance / (totalMinutes / 60.0)) else 0.0
+        val isSevereTraffic = estimatedSpeed in 0.1..15.99
+        val isShortGoldTrip = totalDistance in 0.1..3.5 && pickupMin <= 4 && netRatePerKm >= 0.50 && netProfit > 0.0
+
         return CalculationMetrics(
             pay = offer.pay,
             totalDistanceKm = totalDistance,
@@ -88,7 +92,10 @@ class MetricsEngine {
             pickupRatio = pickupRatio,
             isLongPickup = isLongPickup,
             pickupWarning = pickupWarning,
-            isNightTrip = isNight
+            isNightTrip = isNight,
+            estimatedSpeedKmH = estimatedSpeed,
+            isSevereTraffic = isSevereTraffic,
+            isShortGoldTrip = isShortGoldTrip
         )
     }
 }

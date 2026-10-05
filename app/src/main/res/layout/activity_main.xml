@@ -377,6 +377,19 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- Consejo Táctico según Horario de Quito -->
+            <TextView
+                android:id="@+id/tvDailyTacticalTip"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_tip_box"
+                android:lineSpacingExtra="3dp"
+                android:padding="12dp"
+                android:text="📍 Táctica Quito: Analizando horario..."
+                android:textColor="@color/text_tip"
+                android:textSize="12sp" />
+
             <!-- Lista de Viajes Completados -->
             <TextView
                 android:layout_width="wrap_content"

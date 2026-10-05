@@ -743,7 +743,20 @@ class OverlayManager(context: Context) {
                 contextAlerts.add("⛰️ ${safety.matchedMountainZone.take(4).uppercase(Locale.US)}")
             }
             if (safety?.matchedNoReturnZone != null) {
-                contextAlerts.add("🟠 S/RET: ${safety.matchedNoReturnZone.take(8).uppercase(Locale.US)}")
+                val z = safety.matchedNoReturnZone.take(8).uppercase(Locale.US)
+                if (evaluation.offer.totalDistanceKm >= 10.0 && evaluation.metrics.netRatePerKm < 0.45) {
+                    contextAlerts.add("🚫 VALLE SIN RETORNO ($z)")
+                } else {
+                    contextAlerts.add("🟠 S/RET: $z")
+                }
+            }
+            if (evaluation.metrics.isSevereTraffic) {
+                val speed = String.format(Locale.US, "%.0f", evaluation.metrics.estimatedSpeedKmH)
+                contextAlerts.add("🔴 TRANCÓN ($speed km/h)")
+            }
+            if (evaluation.metrics.isShortGoldTrip) {
+                val rate = String.format(Locale.US, "$%.2f/k", evaluation.metrics.netRatePerKm)
+                contextAlerts.add("💎 CORTO ORO ($rate)")
             }
             if (safety?.isExclusiveZoneActive == true) {
                 if (safety.isOutsideExclusiveZone) {
@@ -758,6 +771,9 @@ class OverlayManager(context: Context) {
                 val tintColor = when {
                     evaluation.metrics.isLongPickup -> Color.parseColor("#DC2626")
                     safety?.isExclusiveZoneActive == true && safety.isOutsideExclusiveZone -> Color.parseColor("#2563EB")
+                    evaluation.offer.totalDistanceKm >= 10.0 && safety?.matchedNoReturnZone != null && evaluation.metrics.netRatePerKm < 0.45 -> Color.parseColor("#DC2626")
+                    evaluation.metrics.isSevereTraffic && evaluation.metrics.netRatePerKm < 0.60 -> Color.parseColor("#DC2626")
+                    evaluation.metrics.isShortGoldTrip -> Color.parseColor("#059669")
                     safety?.matchedNoReturnZone != null -> Color.parseColor("#D97706")
                     else -> Color.parseColor("#334155")
                 }

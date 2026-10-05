@@ -18,5 +18,8 @@ data class CalculationMetrics(
     val pickupRatio: Double = if (totalDistanceKm > 0.0) pickupDistanceKm / totalDistanceKm else 0.0,
     val isLongPickup: Boolean = false,
     val pickupWarning: String? = null,
-    val isNightTrip: Boolean = false
+    val isNightTrip: Boolean = false,
+    val estimatedSpeedKmH: Double = if (totalDurationMinutes > 0) (totalDistanceKm / (totalDurationMinutes / 60.0)) else 0.0,
+    val isSevereTraffic: Boolean = (if (totalDurationMinutes > 0) (totalDistanceKm / (totalDurationMinutes / 60.0)) else 0.0) in 0.1..15.99,
+    val isShortGoldTrip: Boolean = totalDistanceKm in 0.1..3.5 && pickupDurationMinutes <= 4 && netRatePerKm >= 0.50 && netProfit > 0.0
 )

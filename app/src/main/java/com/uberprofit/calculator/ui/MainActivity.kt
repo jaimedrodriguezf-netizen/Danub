@@ -119,6 +119,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var layoutUberComparison: LinearLayout
     private lateinit var tvUberReportedTotal: TextView
     private lateinit var tvUberDiscrepancyDelta: TextView
+    private lateinit var tvDailyTacticalTip: TextView
     private lateinit var layoutDailyTripsList: LinearLayout
     private lateinit var tvNoDailyTripsNotice: TextView
 
@@ -166,6 +167,7 @@ class MainActivity : AppCompatActivity() {
         layoutUberComparison = findViewById(R.id.layoutUberComparison)
         tvUberReportedTotal = findViewById(R.id.tvUberReportedTotal)
         tvUberDiscrepancyDelta = findViewById(R.id.tvUberDiscrepancyDelta)
+        tvDailyTacticalTip = findViewById(R.id.tvDailyTacticalTip)
         layoutDailyTripsList = findViewById(R.id.layoutDailyTripsList)
         tvNoDailyTripsNotice = findViewById(R.id.tvNoDailyTripsNotice)
 
@@ -603,6 +605,8 @@ class MainActivity : AppCompatActivity() {
             layoutUberComparison.visibility = View.GONE
         }
 
+        updateTacticalTip()
+
         layoutDailyTripsList.removeAllViews()
         if (trips.isEmpty()) {
             tvNoDailyTripsNotice.visibility = View.VISIBLE
@@ -614,6 +618,18 @@ class MainActivity : AppCompatActivity() {
                 layoutDailyTripsList.addView(row)
             }
         }
+    }
+
+    private fun updateTacticalTip() {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val tip = when (hour) {
+            in 6..9 -> "📍 Mañana Pico (06:00-09:59): Tráfico lento en norte (18 km/h). Quedate en Hipercentro (Carolina/Quicentro). Veto a valles sin dinámica. Evitá circular en vacío."
+            in 10..13 -> "📍 Media Mañana (10:00-13:59): Tráfico fluido. Conectores hacia centros comerciales, CCI, El Jardín y bancos."
+            in 14..18 -> "🔥 Tarde Pico (14:00-18:59): Horas doradas (65% más rentables). Salida corporativa de oficinas y dinámicas activas."
+            in 19..23 -> "⚡ Noche (19:00-23:59): Alta velocidad (24 km/h, sin trancones). Ideal para cerrar la meta de $60 netos sin desgastar embrague."
+            else -> "🌙 Madrugada (00:00-05:59): Tráfico despejado. Priorizá seguridad y viajes con usuarios verificados."
+        }
+        tvDailyTacticalTip.text = tip
     }
 
     private fun createTripRowView(trip: CompletedTripEntity, timeFormat: SimpleDateFormat): View {

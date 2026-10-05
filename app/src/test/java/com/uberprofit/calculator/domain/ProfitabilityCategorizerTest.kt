@@ -262,5 +262,68 @@ class ProfitabilityCategorizerTest {
         val category = categorizer.categorize(richMetrics, config, unsafeDangerZone)
         assertEquals("Un viaje peligroso debe ser vetado a POOR sin importar la ganancia", Category.POOR, category)
     }
+
+    @Test
+    fun testStrictDeadheadValleyVetoWhenNoSurge() {
+        // 20 km to Valle de los Chillos paying $0.42/km (< $0.45 threshold)
+        val valleyTrip = createMetrics(
+            netProfit = 8.4,
+            netRatePerKm = 0.42,
+            hourlyRate = 12.0,
+            distance = 20.0,
+            duration = 42
+        )
+
+        val noReturn = SafetyEvaluation(
+            isSafe = true,
+            flags = emptyList(),
+            matchedNoReturnZone = "valle de los chillos"
+        )
+
+        val category = categorizer.categorize(valleyTrip, config, noReturn)
+        assertEquals("Viaje largo a valle sin dinámica debe ser vetado a POOR", Category.POOR, category)
+    }
+
+    @Test
+    fun testTrafficCongestionPenaltyDegradesCategory() {
+        // 2.6 km in 18 minutes -> speed = 8.6 km/h (< 16 km/h)
+        val jammedTrip = CalculationMetrics(
+            pay = 2.0,
+            totalDistanceKm = 2.6,
+            totalDurationMinutes = 18,
+            operatingCost = 0.35,
+            netProfit = 1.65,
+            profitMarginPercentage = 82.5,
+            grossRatePerKm = 0.77,
+            netRatePerKm = 0.45,
+            effectiveHourlyRate = 5.5,
+            estimatedSpeedKmH = 8.67,
+            isSevereTraffic = true
+        )
+
+        val category = categorizer.categorize(jammedTrip, config)
+        assertEquals("Trancón severo (<16 km/h) sin compensación premium debe degradar a POOR", Category.POOR, category)
+    }
+
+    @Test
+    fun testShortGoldTripPromotesGoodToGreat() {
+        // 2.7 km, 10 min, net rate $0.63/km, pickup 3 min
+        val goldTrip = CalculationMetrics(
+            pay = 2.40,
+            totalDistanceKm = 2.7,
+            totalDurationMinutes = 10,
+            operatingCost = 0.38,
+            netProfit = 2.02,
+            profitMarginPercentage = 84.0,
+            grossRatePerKm = 0.88,
+            netRatePerKm = 0.63,
+            effectiveHourlyRate = 12.1,
+            pickupDurationMinutes = 3,
+            isShortGoldTrip = true
+        )
+
+        val category = categorizer.categorize(goldTrip, config)
+        assertEquals("Carrera corta oro debe ser promovida a GREAT", Category.GREAT, category)
+    }
 }
 

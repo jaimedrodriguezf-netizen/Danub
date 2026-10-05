@@ -45,10 +45,31 @@ class ProfitabilityCategorizer {
         }
 
         // Return deadhead trap penalty: destinations with low/zero return trips degrade to ACCEPTABLE (Orange)
+        // Strict empirical veto: If trip is long (>= 10 km) into a valley/no-return zone and netRatePerKm < 0.45,
+        // empty return burns all profits -> degrade directly to POOR (Reject)!
         if (safety?.isNoReturnZone == true) {
-            if (finalCategory == Category.GREAT || finalCategory == Category.GOOD) {
+            if (metrics.totalDistanceKm >= 10.0 && netPerKm < 0.45) {
+                finalCategory = Category.POOR
+            } else if (finalCategory == Category.GREAT || finalCategory == Category.GOOD) {
                 finalCategory = Category.ACCEPTABLE
             }
+        }
+
+        // Severe traffic congestion penalty: speed < 16 km/h (severe bottleneck)
+        // Burns clutch and gas in 1st/2nd gear. Unless netPerKm >= 0.60 (premium compensation), degrades verdict
+        if (metrics.isSevereTraffic && netPerKm < 0.60) {
+            finalCategory = when (finalCategory) {
+                Category.GREAT -> Category.GOOD
+                Category.GOOD -> Category.ACCEPTABLE
+                Category.ACCEPTABLE -> Category.POOR
+                Category.POOR, Category.UNKNOWN -> finalCategory
+            }
+        }
+
+        // Sweet spot boost: short gold trip (<= 3.5 km, pickup <= 4 min, netPerKm >= 0.50)
+        // High density rotation trips in the core quadrant promote GOOD to GREAT
+        if (metrics.isShortGoldTrip && finalCategory == Category.GOOD) {
+            finalCategory = Category.GREAT
         }
 
         // Exclusive zone penalty: trips going outside user's active promotional zone degrade to POOR (Reject)
