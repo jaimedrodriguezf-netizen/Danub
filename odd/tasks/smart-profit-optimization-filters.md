@@ -15,6 +15,7 @@ Empirical analysis of 178 driver offers in Quito revealed:
 - [x] Task 5: Add unit tests in `ProfitabilityCategorizerTest.kt` and `MetricsEngineTest.kt`, run `./gradlew testDebugUnitTest`, and record evidence.
 
 ## Evidence & Verification
+- Commit: `13d7e13` on branch `feat/smart-profit-optimization-filters`
 - Unit Tests: 226/226 passed in `:app:testDebugUnitTest`.
   - Added `testStrictDeadheadValleyVetoWhenNoSurge`
   - Added `testTrafficCongestionPenaltyDegradesCategory`
