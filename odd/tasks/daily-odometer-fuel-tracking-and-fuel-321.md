@@ -10,4 +10,4 @@
 - [x] Task 2: Add Daily Odometer & Fuel Log UI card in `activity_main.xml` (Odometer Start/End, Gas Refill $, calculated day km and actual cost/km).
 - [x] Task 3: Implement logic and persistence in `MainActivity.kt` for live odometer difference, refill calculations, and SharedPreferences storage.
 - [x] Task 4: Add unit tests in `CostConfigurationTest.kt` verifying $3.21 fuel price calculations and ensure all tests pass.
-- [ ] Task 5: Build and release updated APK.
+- [x] Task 5: Build and release updated APK.
