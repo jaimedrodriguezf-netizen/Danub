@@ -1,6 +1,7 @@
 package com.uberprofit.calculator.data.remote
 
 import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -149,5 +150,51 @@ class SupabaseClient(
             Result.failure(e)
         }
     }
+
+    suspend fun fetchCompletedTripsSince(sinceIso: String): Result<List<SupabaseCompletedTripRemoteDto>> = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) {
+            return@withContext Result.failure(IllegalStateException("Supabase URL or Anon Key is missing"))
+        }
+
+        val endpoint = "${config.supabaseUrl.trimEnd('/')}/rest/v1/completed_trips?created_at=gte.$sinceIso&order=started_at.asc"
+
+        val request = Request.Builder()
+            .url(endpoint)
+            .addHeader("apikey", config.supabaseAnonKey)
+            .addHeader("Authorization", "Bearer ${config.supabaseAnonKey}")
+            .addHeader("Accept", "application/json")
+            .get()
+            .build()
+
+        try {
+            httpClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    val body = response.body?.string() ?: "[]"
+                    val listType = object : com.google.gson.reflect.TypeToken<List<SupabaseCompletedTripRemoteDto>>() {}.type
+                    val list: List<SupabaseCompletedTripRemoteDto> = gson.fromJson(body, listType) ?: emptyList()
+                    Result.success(list)
+                } else {
+                    Result.failure(IOException("Supabase HTTP Error: ${response.code} - ${response.message}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 }
+
+data class SupabaseCompletedTripRemoteDto(
+    val id: String,
+    @SerializedName("started_at") val startedAt: String? = null,
+    @SerializedName("completed_at") val completedAt: String? = null,
+    @SerializedName("estimated_pay") val estimatedPay: Double = 0.0,
+    @SerializedName("actual_pay") val actualPay: Double = 0.0,
+    @SerializedName("estimated_distance_km") val estimatedDistanceKm: Double = 0.0,
+    @SerializedName("estimated_duration_min") val estimatedDurationMin: Int = 0,
+    @SerializedName("actual_duration_min") val actualDurationMin: Int = 0,
+    @SerializedName("profit_category") val profitCategory: String = "UNKNOWN",
+    @SerializedName("driver_verdict") val driverVerdict: String = "OK",
+    @SerializedName("driver_notes") val driverNotes: String? = null,
+    @SerializedName("offer_raw_text") val offerRawText: String? = null
+)
 

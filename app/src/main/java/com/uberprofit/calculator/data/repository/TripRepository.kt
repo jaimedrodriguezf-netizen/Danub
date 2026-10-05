@@ -21,6 +21,10 @@ import com.uberprofit.calculator.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 class TripRepository(
     private val context: Context,
@@ -52,6 +56,76 @@ class TripRepository(
 
     suspend fun markCompletedTripAsSynced(id: Long) = withContext(Dispatchers.IO) {
         completedDao.markCompletedTripsAsSynced(listOf(id))
+    }
+
+    suspend fun syncCompletedTripsFromCloud(startOfDayMs: Long): Int = withContext(Dispatchers.IO) {
+        try {
+            val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            val supabaseUrl = prefs.getString(MainActivity.KEY_SUPABASE_URL, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_URL
+            val supabaseKey = prefs.getString(MainActivity.KEY_SUPABASE_KEY, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_KEY
+            val config = SupabaseConfig(supabaseUrl, supabaseKey)
+            if (!config.isConfigured) return@withContext 0
+
+            val client = SupabaseClient(config)
+            val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val sinceIso = isoFormat.format(Date(startOfDayMs))
+
+            val res = client.fetchCompletedTripsSince(sinceIso)
+            if (res.isFailure) return@withContext 0
+
+            val remoteTrips = res.getOrNull() ?: emptyList()
+            if (remoteTrips.isEmpty()) return@withContext 0
+
+            val localTrips = completedDao.getCompletedTripsSince(startOfDayMs)
+            val existingUuids = localTrips.map { it.uuid }.toSet()
+            val existingStartTimes = localTrips.map { it.startedAt }.toSet()
+
+            var insertedCount = 0
+            for (remote in remoteTrips) {
+                if (existingUuids.contains(remote.id)) continue
+                val startedTime = remote.startedAt?.let { parseIsoDate(it) } ?: startOfDayMs
+                if (existingStartTimes.contains(startedTime)) continue
+                val completedTime = remote.completedAt?.let { parseIsoDate(it) } ?: (startedTime + remote.actualDurationMin * 60_000L)
+
+                val entity = CompletedTripEntity(
+                    uuid = remote.id,
+                    startedAt = startedTime,
+                    completedAt = completedTime,
+                    estimatedPay = remote.estimatedPay,
+                    actualPay = remote.actualPay,
+                    estimatedDistanceKm = remote.estimatedDistanceKm,
+                    estimatedDurationMin = remote.estimatedDurationMin,
+                    actualDurationMin = remote.actualDurationMin,
+                    profitCategory = remote.profitCategory,
+                    driverVerdict = remote.driverVerdict,
+                    driverNotes = remote.driverNotes,
+                    offerRawText = remote.offerRawText,
+                    isSyncedToSupabase = true
+                )
+                completedDao.insertCompletedTrip(entity)
+                insertedCount++
+            }
+            if (insertedCount > 0) {
+                AppLogger.i(TAG, "☁️ Sincronizados $insertedCount viajes completados desde Supabase a la base local")
+            }
+            insertedCount
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "Error sincronizando viajes completados desde la nube: ${e.message}")
+            0
+        }
+    }
+
+    private fun parseIsoDate(iso: String): Long {
+        return try {
+            val clean = iso.substringBefore('+').substringBefore('Z')
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.parse(clean)?.time ?: System.currentTimeMillis()
+        } catch (e: Exception) {
+            System.currentTimeMillis()
+        }
     }
 
     /**

@@ -611,6 +611,13 @@ class MainActivity : AppCompatActivity() {
     private fun observeDailyShift() {
         val startOfDay = getStartOfDayTimestamp()
         lifecycleScope.launch {
+            try {
+                tripRepository.syncCompletedTripsFromCloud(startOfDay)
+            } catch (e: Exception) {
+                // Ignore sync errors
+            }
+        }
+        lifecycleScope.launch {
             tripRepository.getCompletedTripsTodayFlow(startOfDay).collect { trips ->
                 updateDailyShiftUI(trips)
             }
@@ -790,6 +797,14 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updatePermissionStatus()
+        val startOfDay = getStartOfDayTimestamp()
+        lifecycleScope.launch {
+            try {
+                tripRepository.syncCompletedTripsFromCloud(startOfDay)
+            } catch (e: Exception) {
+                // Ignore sync errors
+            }
+        }
         if (Settings.canDrawOverlays(this)) {
             OverlayManager.getInstance(this).ensureHudAttached()
         }
