@@ -663,8 +663,7 @@ class MainActivity : AppCompatActivity() {
         etDepreciationCost.setText(prefs.getFloat(KEY_DEPRECIATION, DEFAULT_DEPRECIATION).toString())
         etMinAcceptableRate.setText(prefs.getFloat(KEY_MIN_ACCEPTABLE_RATE, DEFAULT_MIN_ACCEPTABLE_RATE).toString())
         val savedTargetHourly = prefs.getFloat(KEY_TARGET_HOURLY, DEFAULT_TARGET_HOURLY)
-        val migratedTargetHourly = if (savedTargetHourly == 8.0f) DEFAULT_TARGET_HOURLY else savedTargetHourly
-        etTargetHourly.setText(migratedTargetHourly.toString())
+        etTargetHourly.setText(savedTargetHourly.toString())
         etGreenThreshold.setText(prefs.getFloat(KEY_GREEN, DEFAULT_GREEN).toString())
         etMaxPickupMinutesDay.setText(prefs.getInt(KEY_MAX_PICKUP_MINUTES_DAY, DEFAULT_MAX_PICKUP_MINUTES_DAY).toString())
         etMaxPickupMinutesNight.setText(prefs.getInt(KEY_MAX_PICKUP_MINUTES_NIGHT, DEFAULT_MAX_PICKUP_MINUTES_NIGHT).toString())
@@ -899,8 +898,9 @@ class MainActivity : AppCompatActivity() {
         const val DEFAULT_KM_PER_LITER = 14.3f       // Equivalente km/L (100 / 7.0)
         const val DEFAULT_MAINTENANCE = 0.035f       // Mantenimiento preventivo ($0.035/km)
         const val DEFAULT_DEPRECIATION = 0.025f      // Amortización / neumáticos ($0.025/km)
-        const val DEFAULT_MIN_ACCEPTABLE_RATE = 0.30f // Piso mínimo neto ($0.30/km)
-        const val DEFAULT_TARGET_HOURLY = 6.0f       // Meta horaria ($6.00/h)
+        const val DEFAULT_MIN_ACCEPTABLE_RATE = 0.35f // Piso mínimo neto ($0.35/km)
+        const val DEFAULT_TARGET_HOURLY = 8.0f       // Meta horaria ($8.00/h)
+        const val DEFAULT_ORANGE = 0.45f             // Tarifa buena ($0.45/km)
         const val DEFAULT_GREEN = 0.60f              // Tarifa excelente ($0.60/km)
         const val KEY_MAX_PICKUP_MINUTES_DAY = "max_pickup_minutes_day"
         const val KEY_MAX_PICKUP_MINUTES_NIGHT = "max_pickup_minutes_night"
@@ -928,7 +928,7 @@ class MainActivity : AppCompatActivity() {
             val pricePerLiter = if (gallonPrice > 0.0) gallonPrice / CostConfiguration.LITERS_PER_GALLON else prefs.getFloat(KEY_FUEL_PRICE, DEFAULT_FUEL_PRICE).toDouble()
             val kmPerL = if (litersPer100 > 0.0) 100.0 / litersPer100 else prefs.getFloat(KEY_KM_PER_LITER, DEFAULT_KM_PER_LITER).toDouble()
             val savedHourly = prefs.getFloat(KEY_TARGET_HOURLY, DEFAULT_TARGET_HOURLY)
-            val effectiveHourly = if (savedHourly == 8.0f) DEFAULT_TARGET_HOURLY.toDouble() else savedHourly.toDouble()
+            val effectiveHourly = savedHourly.toDouble()
             val maxPickupDay = prefs.getInt(KEY_MAX_PICKUP_MINUTES_DAY, DEFAULT_MAX_PICKUP_MINUTES_DAY)
             val maxPickupNight = prefs.getInt(KEY_MAX_PICKUP_MINUTES_NIGHT, DEFAULT_MAX_PICKUP_MINUTES_NIGHT)
             val maxPickupKm = prefs.getFloat(KEY_MAX_PICKUP_KM, DEFAULT_MAX_PICKUP_KM).toDouble()
@@ -964,21 +964,11 @@ class MainActivity : AppCompatActivity() {
                 .toSet() + setOf("carcelen bajo", "san jose de moran", "jaime roldos", "la libertad", "cima de la libertad", "libertad"))
             val goodZonesString = prefs.getString(KEY_GOOD_ZONES, null)
             val parsedGoodZones = (SafetySecurityGuard.parseGoodZones(goodZonesString) +
-                setOf("la tola", "tola", "itchimbia", "ichimbia", "la carolina", "inaquito", "gonzalez suarez", "cumbaya", "el batan", "bellavista", "la mariscal", "plaza foch", "quicentro norte", "granda centeno", "monteserrin"))
+                setOf("la tola", "tola", "itchimbia", "ichimbia", "la carolina", "inaquito", "gonzalez suarez", "cumbaya", "el batan", "bellavista", "la mariscal", "plaza foch", "quicentro norte", "granda centeno", "monteserrin", "la floresta", "la pradera", "ponceano alto", "carcelen alto"))
                 .filter { 
                     !it.equals("aeropuerto", ignoreCase = true) && 
                     !it.equals("tababela", ignoreCase = true) && 
                     !it.equals("carcelen bajo", ignoreCase = true) &&
-                    !it.equals("ponceano", ignoreCase = true) &&
-                    !it.equals("ponceano alto", ignoreCase = true) &&
-                    !it.equals("ponceano bajo", ignoreCase = true) &&
-                    !it.equals("carcelen", ignoreCase = true) &&
-                    !it.equals("carcelen alto", ignoreCase = true) &&
-                    !it.equals("condado shopping", ignoreCase = true) &&
-                    !it.equals("solca", ignoreCase = true) &&
-                    !it.equals("el bosque", ignoreCase = true) &&
-                    !it.equals("la floresta", ignoreCase = true) &&
-                    !it.equals("floresta", ignoreCase = true) &&
                     !it.equals("la libertad", ignoreCase = true) &&
                     !it.equals("libertad", ignoreCase = true)
                 }

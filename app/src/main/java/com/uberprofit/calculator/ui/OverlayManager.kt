@@ -672,9 +672,9 @@ class OverlayManager(context: Context) {
                 // ⏱️ Pill 2: Time Feasibility & Hourly Rate ($/h)
                 val hourlyRate = evaluation.metrics.effectiveHourlyRate
                 val timeColor = when {
-                    hourlyRate >= 6.0 -> Color.parseColor("#059669") // Green
-                    hourlyRate >= 4.5 -> Color.parseColor("#D97706") // Orange
-                    else -> Color.parseColor("#DC2626")              // Red
+                    hourlyRate >= 8.0 -> Color.parseColor("#059669") // Green (>= $8.0/h)
+                    hourlyRate >= 5.5 -> Color.parseColor("#D97706") // Orange ($5.50 - $7.99/h)
+                    else -> Color.parseColor("#DC2626")              // Red (< $5.50/h)
                 }
                 tvTimePill?.text = String.format(Locale.US, "$%.1f\n/h", hourlyRate)
                 tvTimePill?.background?.mutate()?.setTint(timeColor)

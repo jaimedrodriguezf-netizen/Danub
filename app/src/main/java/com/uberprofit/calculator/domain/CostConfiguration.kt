@@ -23,10 +23,10 @@ data class CostConfiguration(
         const val DEFAULT_KM_PER_LITER = 100.0 / DEFAULT_LITERS_PER_100KM                          // ~14.2857
         const val DEFAULT_MAINTENANCE_PER_KM = 0.035
         const val DEFAULT_DEPRECIATION_PER_KM = 0.025
-        const val DEFAULT_TARGET_HOURLY_RATE = 6.0
-        const val DEFAULT_MIN_ACCEPTABLE_RATE = 0.30
+        const val DEFAULT_TARGET_HOURLY_RATE = 8.0
+        const val DEFAULT_MIN_ACCEPTABLE_RATE = 0.35
         const val DEFAULT_GREEN_RATE = 0.60
-        const val DEFAULT_ORANGE_RATE = 0.40
+        const val DEFAULT_ORANGE_RATE = 0.45
         const val DEFAULT_MAX_PICKUP_MINUTES_DAY = 10
         const val DEFAULT_MAX_PICKUP_MINUTES_NIGHT = 14
         const val DEFAULT_MAX_PICKUP_KM = 2.5
