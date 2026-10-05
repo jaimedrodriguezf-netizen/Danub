@@ -15,6 +15,7 @@ Driver requested:
 - [x] Task 5: Run unit tests `./gradlew testDebugUnitTest`, verify no regressions, and record evidence.
 
 ## Evidence & Verification
+- Commit: `1292b9c` on branch `fix/duplicate-completed-trips`
 - Unit Tests: 223/223 passed in `:app:testDebugUnitTest`.
   - Added `shouldRelaxIdleCadenceWhenAccessibilityIsActiveToPreserveBatteryAndPreventOverheating` in `OcrThrottlePolicyTest.kt`.
 - APK Build: Successfully assembled `v1.0.130 (Build 131)` in `dist/danub.apk`.
