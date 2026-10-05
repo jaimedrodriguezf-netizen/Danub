@@ -52,9 +52,19 @@ class OfferCardAnchorValidator {
             return false
         }
 
+        // Reject driver earnings/wallet history screens (e.g. "Historial de ganancias", "Selector de fecha")
+        if (lower.contains("historial de ganancias") || lower.contains("selector de fecha") ||
+            (lower.contains("ganancias") && lower.contains("filtro") && lower.contains("característica")) ||
+            lower.contains("billetera") && !actionButtonRegex.containsMatchIn(text)) {
+            return false
+        }
+
         // Reject map quest/challenge cards or idle searching screens without an explicit action button
         val isQuestOrChallenge = lower.contains("desafío") || lower.contains("desafio") ||
-                                 lower.contains("adicionales por realizar")
+                                 lower.contains("adicionales por realizar") ||
+                                 lower.contains("ganancia adicional") ||
+                                 lower.contains("promoción") || lower.contains("promocion") ||
+                                 lower.contains("ver detalles")
         val isIdleSearching = (lower.contains("buscando solicitud") || lower.contains("buscando viajes"))
         val isZeroRadar = (lower.contains("radar de solicitud de viaje 0") || lower.contains("radar de solicitud de viaje o"))
         if ((isQuestOrChallenge || isIdleSearching || isZeroRadar) && !actionButtonRegex.containsMatchIn(text)) {

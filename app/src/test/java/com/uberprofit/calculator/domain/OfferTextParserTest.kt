@@ -1034,4 +1034,33 @@ class OfferTextParserTest {
         assertEquals(85, result.totalDurationMinutes)
         assertEquals(42.7, result.totalDistanceKm, 0.1)
     }
+
+    @Test
+    fun testParseReportTrip115_ocrLetterLInTwoDigitFareNormalized() {
+        // Raw text from Supabase trip #115 where $1l.88 was previously misparsed as $1.00
+        val input = """
+            guil
+            ite
+            e20
+            that
+            Lloa
+            google
+            san
+            quito
+            2 UberX Exclusivo
+            ${'$'}1l.88
+            ${'$'}0.28/km (estimado)
+            * 4.83 (258)
+            A5 min (1.5 km)
+            Viaje: 52 min (42.8 km)
+            Me interesa
+        """.trimIndent()
+
+        val result = parser.parse(input)
+        assertEquals("Tarifa $1l.88 debe normalizarse a $11.88", 11.88, result.pay, 0.001)
+        assertEquals(5, result.pickupDurationMinutes)
+        assertEquals(1.5, result.pickupDistanceKm, 0.01)
+        assertEquals(52, result.tripDurationMinutes)
+        assertEquals(42.8, result.tripDistanceKm, 0.01)
+    }
 }

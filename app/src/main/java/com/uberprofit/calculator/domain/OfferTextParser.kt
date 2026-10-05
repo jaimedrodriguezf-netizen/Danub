@@ -149,10 +149,15 @@ class OfferTextParser {
         cleanedText = cleanedText.replace(statusBarRegex, " ")
 
         // Normalize OCR artifacts right after currency symbols:
-        // 1. Digit '1' misrecognized as 'l', 'I', '|', or 'i': e.g. "$l.77" -> "$ 1.77", "$|.89" -> "$ 1.89"
+        // 1. Multi-digit currency with 'l', 'I', '|', or 'i': e.g. "$1l.88" -> "$ 11.88", "$2l.50" -> "$ 21.50"
+        cleanedText = cleanedText.replace(Regex("""([${'$'}€£¥]|USD)\s*([0-9])[l|I!i](?=[.,][0-9])"""), "$1 $21")
+        cleanedText = cleanedText.replace(Regex("""([${'$'}€£¥]|USD)\s*[l|I!i]([0-9])(?=[.,][0-9])"""), "$1 1$2")
+        cleanedText = cleanedText.replace(Regex("""([${'$'}€£¥]|USD)\s*[l|I!i]{2}(?=[.,][0-9])"""), "$1 11")
+
+        // 2. Single-digit currency with 'l', 'I', '|', or 'i': e.g. "$l.77" -> "$ 1.77", "$|.89" -> "$ 1.89"
         cleanedText = cleanedText.replace(Regex("""(?<=[${'$'}€£¥]|USD)\s*[l|I!i](?=[.,][0-9])"""), " 1")
 
-        // 2. Missing leading digit before decimal after currency: e.g. "$.89" -> "$ 1.89"
+        // 3. Missing leading digit before decimal after currency: e.g. "$.89" -> "$ 1.89"
         cleanedText = cleanedText.replace(Regex("""([${'$'}€£¥]|USD)\s*[.,]([0-9]{2})\b"""), "$1 1.$2")
 
         // 3. Digit '1' misrecognized as 'l' or 'I' after preposition 'A' in pickup duration:

@@ -251,4 +251,59 @@ class OfferCardAnchorValidatorTest {
         """.trimIndent()
         assertFalse("El reporte 309d9374 en estado desconectado con tarifas dinámicas no debe considerarse oferta", validator.isOfferCardPresent(text))
     }
+
+    @Test
+    fun testRejectsPromoCardTripId55() {
+        // Raw text from Supabase trip #55: challenge/promo popup with "VER DETALLES"
+        val text = """
+            Lloa
+            Completa 5 solicitud de
+            Viaje más para generar una
+            ganancia adicional de ${'$'}22
+            +${'$'}1
+            45| 50
+            Google
+            PROMOCIÓN
+            VER DETALLES
+            CHILLOGALLO
+            A1-2 min Los CHILLOs
+            SOLANDA
+            1-5 min
+            EL VALLE DE
+            41-7 min
+            Parque Acuático Aquazul
+            Centro
+            El Recre
+            241-4 min
+            regjde Metropolitantr
+            GUAJALO
+            del Sur
+            CON
+            Agape
+            Estás conectado
+            A
+            +${'$'}0.8
+            Parque
+            Conoco
+            ola
+            +${'$'}0.
+        """.trimIndent()
+        assertFalse("Debe rechazar tarjeta de promoción/desafío sin botón de viaje", validator.isOfferCardPresent(text))
+    }
+
+    @Test
+    fun testRejectsEarningsHistoryScreenTripId63() {
+        // Raw text from Supabase trip #63: driver checking past earnings
+        val text = """
+            Atrás
+            Historial de ganancias
+            Selector de fecha
+            Filtro
+            Tipo
+            Característica todo
+            Dom, 4 de oct
+            ${'$'}1.28 aumentó UberX · 3.2 km
+        """.trimIndent()
+        assertFalse("Debe rechazar pantalla de historial de ganancias del chofer", validator.isOfferCardPresent(text))
+    }
 }
