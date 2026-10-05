@@ -280,6 +280,14 @@ class SafetySecurityGuardTest {
         assertTrue("Itchimbía debe ser seguro", itchimbiaResult.isSafe)
         assertEquals("itchimbia", itchimbiaResult.matchedGoodZone)
         assertTrue(itchimbiaResult.isGoodDestination)
+
+        // Test La Floresta
+        val florestaText = "UberX $4.20 · 11 min (3.8 km) ★ 4.92 (120) · Destino: La Floresta, Madrid y Coruña"
+        val florestaResult = guard.evaluate(florestaText)
+        assertTrue("La Floresta debe ser segura", florestaResult.isSafe)
+        assertFalse("La Floresta no debe ser zona de riesgo", florestaResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals("la floresta", florestaResult.matchedGoodZone)
+        assertTrue(florestaResult.isGoodDestination)
     }
 
     @Test
@@ -732,6 +740,77 @@ class SafetySecurityGuardTest {
         assertEquals("🔒\nCUEN", lowTripsResult.safetyLock.pill1Text)
         assertEquals("🔒\nNUEV", lowTripsResult.safetyLock.pill2Text)
         assertEquals("🔒\n8v", lowTripsResult.safetyLock.pill3Text)
+    }
+
+    @Test
+    fun testSolandaAndChillogalloResidentialVsCriticalSubsectorsDanger() {
+        val guard = SafetySecurityGuard()
+
+        // 1. Solanda central / avenida (Residential, not danger)
+        val solandaCentral = "UberX $3.20 · 10 min (3.5 km) ★ 4.88 (150) · Destino: Av. Ajaví, Solanda"
+        val solandaResult = guard.evaluate(solandaCentral)
+        assertTrue("Solanda central debe ser seguro", solandaResult.isSafe)
+        assertNull(solandaResult.matchedDangerZone)
+        assertEquals(ZoneTier.RESIDENTIAL, solandaResult.zoneTier)
+        assertFalse(solandaResult.safetyLock.isLocked)
+
+        // 2. Solanda Baja (Specific danger subsector)
+        val solandaBaja = "UberX $3.00 · 9 min (2.8 km) ★ 4.85 (40) · Destino: Solanda Baja, La Isla"
+        val bajaResult = guard.evaluate(solandaBaja)
+        assertFalse("Solanda Baja debe ser zona de riesgo", bajaResult.isSafe)
+        assertTrue(bajaResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals("solanda baja", bajaResult.matchedDangerZone)
+        assertEquals(ZoneTier.DANGER, bajaResult.zoneTier)
+        assertTrue(bajaResult.safetyLock.isLocked)
+
+        // 3. Chillogallo central / comercial (Residential, not blanket danger)
+        val chillogalloCentral = "UberX $3.80 · 12 min (4.2 km) ★ 4.90 (85) · Destino: Chillogallo Central, Plaza Cinto"
+        val chillogalloResult = guard.evaluate(chillogalloCentral)
+        assertTrue("Chillogallo central debe ser seguro", chillogalloResult.isSafe)
+        assertNull(chillogalloResult.matchedDangerZone)
+        assertEquals(ZoneTier.RESIDENTIAL, chillogalloResult.zoneTier)
+        assertFalse(chillogalloResult.safetyLock.isLocked)
+
+        // 4. Chillogallo Alto (Critical slope / danger)
+        val chillogalloAlto = "UberX $4.00 · 15 min (5.0 km) ★ 4.82 (30) · Destino: Chillogallo Alto, Laderas"
+        val chillogalloAltoResult = guard.evaluate(chillogalloAlto)
+        assertFalse("Chillogallo Alto debe ser marcado como zona de riesgo", chillogalloAltoResult.isSafe)
+        assertTrue(chillogalloAltoResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals("chillogallo alto", chillogalloAltoResult.matchedDangerZone)
+        assertEquals(ZoneTier.DANGER, chillogalloAltoResult.zoneTier)
+
+        // 5. Martha Bucaram (South danger zone)
+        val marthaText = "UberX $3.50 · 12 min (4.0 km) ★ 4.85 (50) · Destino: Martha Bucaram, Quitumbe"
+        val marthaResult = guard.evaluate(marthaText)
+        assertFalse(marthaResult.isSafe)
+        assertTrue(marthaResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals("martha bucaram", marthaResult.matchedDangerZone)
+
+        // 6. La Lucha de los Pobres (South danger zone)
+        val luchaText = "UberX $3.00 · 10 min (3.0 km) ★ 4.88 (60) · Destino: La Lucha de los Pobres"
+        val luchaResult = guard.evaluate(luchaText)
+        assertFalse(luchaResult.isSafe)
+        assertTrue(luchaResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals("la lucha de los pobres", luchaResult.matchedDangerZone)
+    }
+
+    @Test
+    fun testExpandedGoodZonesCommercialPill() {
+        val guard = SafetySecurityGuard()
+
+        // La Pradera
+        val praderaText = "UberX $3.50 · 8 min (2.5 km) ★ 4.93 (180) · Destino: La Pradera, Av. Mariana de Jesús"
+        val praderaResult = guard.evaluate(praderaText)
+        assertTrue(praderaResult.isSafe)
+        assertEquals("la pradera", praderaResult.matchedGoodZone)
+        assertEquals(ZoneTier.COMMERCIAL_BARS, praderaResult.zoneTier)
+
+        // Ponceano Alto (Good zone)
+        val ponceanoAltoText = "UberX $4.00 · 10 min (3.0 km) ★ 4.91 (90) · Destino: Ponceano Alto"
+        val ponceanoAltoResult = guard.evaluate(ponceanoAltoText)
+        assertTrue(ponceanoAltoResult.isSafe)
+        assertEquals("ponceano alto", ponceanoAltoResult.matchedGoodZone)
+        assertEquals(ZoneTier.COMMERCIAL_BARS, ponceanoAltoResult.zoneTier)
     }
 }
 
