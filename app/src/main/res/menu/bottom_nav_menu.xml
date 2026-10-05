@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_turno"
+        android:icon="@drawable/ic_flag_dashboard"
+        android:title="Turno" />
+
+    <item
+        android:id="@+id/nav_zonas"
+        android:icon="@drawable/ic_shield_security"
+        android:title="Zonas" />
+
+    <item
+        android:id="@+id/nav_ajustes"
+        android:icon="@drawable/ic_settings"
+        android:title="Ajustes" />
+</menu>

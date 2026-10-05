@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -18,6 +19,8 @@ import android.util.Log
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -28,6 +31,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.uberprofit.calculator.BuildConfig
 import com.uberprofit.calculator.R
 import com.uberprofit.calculator.data.local.AppDatabase
@@ -45,8 +49,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import android.widget.LinearLayout
-import android.widget.ProgressBar
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -89,8 +91,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etMountainZones: EditText
     private lateinit var btnResetMountainZones: Button
     private var btnSaveSecurityFilters: Button? = null
-    private lateinit var etSupabaseUrl: EditText
-    private lateinit var etSupabaseKey: EditText
+    private var etSupabaseUrl: EditText? = null
+    private var etSupabaseKey: EditText? = null
     private lateinit var tvOverlayStatus: TextView
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var tvOcrStatus: TextView
@@ -101,12 +103,24 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnTestOcrScan: Button
     private lateinit var btnRecenterHud: Button
     private lateinit var btnTestDebugBanner: Button
-    private lateinit var btnSaveThresholds: Button
+    private var btnSaveThresholds: Button? = null
     private lateinit var tvLiveLogs: TextView
     private lateinit var scrollLogs: ScrollView
     private lateinit var btnCopyLogs: Button
     private lateinit var btnShareLogs: Button
     private lateinit var btnClearLogs: Button
+
+    // Tab Navigation & Header Views
+    private lateinit var bottomNavigation: BottomNavigationView
+    private lateinit var scrollTabTurno: ScrollView
+    private lateinit var scrollTabZonas: ScrollView
+    private lateinit var scrollTabAjustes: ScrollView
+    private lateinit var cardPermissionWarning: View
+    private lateinit var tvAssistantStatusChip: TextView
+    private lateinit var btnHelp: Button
+    private lateinit var btnToggleDiagnostics: View
+    private lateinit var layoutDiagnosticsContent: View
+    private lateinit var tvToggleDiagnosticsIcon: TextView
 
     // Feedback Views
     private lateinit var tripRepository: TripRepository
@@ -227,8 +241,6 @@ class MainActivity : AppCompatActivity() {
             saveConfig()
             Toast.makeText(this, "Filtros de seguridad y zonas guardados ✅", Toast.LENGTH_SHORT).show()
         }
-        etSupabaseUrl = findViewById(R.id.etSupabaseUrl)
-        etSupabaseKey = findViewById(R.id.etSupabaseKey)
         tvOverlayStatus = findViewById(R.id.tvOverlayStatus)
         tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
         tvOcrStatus = findViewById(R.id.tvOcrStatus)
@@ -239,7 +251,52 @@ class MainActivity : AppCompatActivity() {
         btnTestOcrScan = findViewById(R.id.btnTestOcrScan)
         btnRecenterHud = findViewById(R.id.btnRecenterHud)
         btnTestDebugBanner = findViewById(R.id.btnTestDebugBanner)
-        btnSaveThresholds = findViewById(R.id.btnSaveThresholds)
+
+        // Tab Navigation Binding
+        bottomNavigation = findViewById(R.id.bottomNavigation)
+        scrollTabTurno = findViewById(R.id.scrollTabTurno)
+        scrollTabZonas = findViewById(R.id.scrollTabZonas)
+        scrollTabAjustes = findViewById(R.id.scrollTabAjustes)
+        cardPermissionWarning = findViewById(R.id.cardPermissionWarning)
+        tvAssistantStatusChip = findViewById(R.id.tvAssistantStatusChip)
+        btnHelp = findViewById(R.id.btnHelp)
+        btnToggleDiagnostics = findViewById(R.id.btnToggleDiagnostics)
+        layoutDiagnosticsContent = findViewById(R.id.layoutDiagnosticsContent)
+        tvToggleDiagnosticsIcon = findViewById(R.id.tvToggleDiagnosticsIcon)
+
+        bottomNavigation.setOnItemSelectedListener { item ->
+            when (item.itemId) {
+                R.id.nav_turno -> {
+                    scrollTabTurno.visibility = View.VISIBLE
+                    scrollTabZonas.visibility = View.GONE
+                    scrollTabAjustes.visibility = View.GONE
+                    true
+                }
+                R.id.nav_zonas -> {
+                    scrollTabTurno.visibility = View.GONE
+                    scrollTabZonas.visibility = View.VISIBLE
+                    scrollTabAjustes.visibility = View.GONE
+                    true
+                }
+                R.id.nav_ajustes -> {
+                    scrollTabTurno.visibility = View.GONE
+                    scrollTabZonas.visibility = View.GONE
+                    scrollTabAjustes.visibility = View.VISIBLE
+                    true
+                }
+                else -> false
+            }
+        }
+
+        btnHelp.setOnClickListener {
+            showHudHelpDialog()
+        }
+
+        btnToggleDiagnostics.setOnClickListener {
+            val isExpanded = layoutDiagnosticsContent.visibility == View.VISIBLE
+            layoutDiagnosticsContent.visibility = if (isExpanded) View.GONE else View.VISIBLE
+            tvToggleDiagnosticsIcon.text = if (isExpanded) "▼" else "▲"
+        }
 
         btnResetDangerZones.setOnClickListener {
             val defaults = SafetySecurityGuard.DEFAULT_QUITO_DANGER_ZONES.sorted().joinToString(", ")
@@ -442,12 +499,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Logs limpiados 🗑️", Toast.LENGTH_SHORT).show()
         }
 
-        btnSaveThresholds.setOnClickListener {
-            saveConfig()
-        }
-
         // Feedback Views Setup
-        scrollMain = findViewById(R.id.scrollMain)
         cardFeedback = findViewById(R.id.cardFeedback)
         etFeedbackNotes = findViewById(R.id.etFeedbackNotes)
         btnAttachScreenshot = findViewById(R.id.btnAttachScreenshot)
@@ -527,8 +579,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (intent.getBooleanExtra("OPEN_FEEDBACK_DIALOG", false)) {
-            scrollMain.post {
-                scrollMain.smoothScrollTo(0, cardFeedback.top)
+            bottomNavigation.selectedItemId = R.id.nav_ajustes
+            scrollTabAjustes.post {
+                scrollTabAjustes.smoothScrollTo(0, cardFeedback.top)
                 etFeedbackNotes.requestFocus()
             }
         }
@@ -538,8 +591,9 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra("OPEN_FEEDBACK_DIALOG", false)) {
-            scrollMain.post {
-                scrollMain.smoothScrollTo(0, cardFeedback.top)
+            bottomNavigation.selectedItemId = R.id.nav_ajustes
+            scrollTabAjustes.post {
+                scrollTabAjustes.smoothScrollTo(0, cardFeedback.top)
                 etFeedbackNotes.requestFocus()
             }
         }
@@ -771,6 +825,35 @@ class MainActivity : AppCompatActivity() {
             btnOcrPermission.text = "3. Activar Lector OCR"
             btnOcrPermission.setBackgroundColor(Color.parseColor("#059669"))
         }
+
+        val allOk = hasOverlay && hasAccessibility && ScreenOcrService.isServiceRunning
+        if (allOk) {
+            cardPermissionWarning.visibility = View.GONE
+            tvAssistantStatusChip.text = "🟢 ACTIVO"
+            tvAssistantStatusChip.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#059669"))
+        } else if (hasOverlay && hasAccessibility) {
+            cardPermissionWarning.visibility = View.GONE
+            tvAssistantStatusChip.text = "🟡 EN ESPERA"
+            tvAssistantStatusChip.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#D97706"))
+        } else {
+            cardPermissionWarning.visibility = View.VISIBLE
+            tvAssistantStatusChip.text = "⚠️ PERMISOS"
+            tvAssistantStatusChip.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#DC2626"))
+        }
+    }
+
+    private fun showHudHelpDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("📖 Guía del Asistente Flotante (HUD)")
+            .setMessage(
+                "• 🟢 Píldora 1 (Destino): Indica zona verde (comercial), naranja (residencial) o roja (peligro).\n\n" +
+                "• ⏱️ Píldora 2 (Horario): Indica ganancia $/hora proyectada y velocidad del viaje. Alerta en rojo si hay trancón (<16 km/h).\n\n" +
+                "• 💵 Píldora 3 (Ganancia Neta): Lo que te queda limpio tras descontar gasolina y desgaste del auto.\n\n" +
+                "• 💎 Insignia CORTO ORO: Carreras de menos de 3.5 km que pagan más de $0.50/km neto.\n\n" +
+                "• 🚫 VALLE SIN RETORNO: Viajes largos a valles que no pagan el regreso vacío."
+            )
+            .setPositiveButton("Entendido", null)
+            .show()
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
@@ -1050,8 +1133,8 @@ class MainActivity : AppCompatActivity() {
         etExclusiveZones.setText(exclusiveList.joinToString(", "))
         val defaultMountainZones = SafetySecurityGuard.DEFAULT_QUITO_MOUNTAIN_ZONES.sorted().joinToString(", ")
         etMountainZones.setText(prefs.getString(KEY_MOUNTAIN_ZONES, defaultMountainZones))
-        etSupabaseUrl.setText(prefs.getString(KEY_SUPABASE_URL, DEFAULT_SUPABASE_URL))
-        etSupabaseKey.setText(prefs.getString(KEY_SUPABASE_KEY, DEFAULT_SUPABASE_KEY))
+        etSupabaseUrl?.setText(prefs.getString(KEY_SUPABASE_URL, DEFAULT_SUPABASE_URL))
+        etSupabaseKey?.setText(prefs.getString(KEY_SUPABASE_KEY, DEFAULT_SUPABASE_KEY))
     }
 
     private fun saveConfig() {
@@ -1078,10 +1161,11 @@ class MainActivity : AppCompatActivity() {
         val exclusiveEnabled = switchExclusiveZoneMode.isChecked
         val exclusiveZones = etExclusiveZones.text.toString().trim()
         val mountainZones = etMountainZones.text.toString().trim()
-        val supabaseUrl = etSupabaseUrl.text.toString().trim()
-        val supabaseKey = etSupabaseKey.text.toString().trim()
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val supabaseUrl = etSupabaseUrl?.text?.toString()?.trim() ?: prefs.getString(KEY_SUPABASE_URL, DEFAULT_SUPABASE_URL) ?: DEFAULT_SUPABASE_URL
+        val supabaseKey = etSupabaseKey?.text?.toString()?.trim() ?: prefs.getString(KEY_SUPABASE_KEY, DEFAULT_SUPABASE_KEY) ?: DEFAULT_SUPABASE_KEY
+
         prefs.edit().apply {
             putFloat(KEY_FUEL_PRICE_GALLON, fuelGallon)
             putFloat(KEY_LITERS_PER_100KM, litersPer100)
