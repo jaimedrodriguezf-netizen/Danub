@@ -11,4 +11,4 @@ Based on empirical analysis of 126 real-world trip offers in `public.trips` and 
 ## Tasks
 - [x] Task 1: Calibrate zone classification in `SafetySecurityGuard.kt` (refine Red danger zones to specific critical sectors, promote residential sectors to Orange, and enrich Green commercial high-yield zones).
 - [x] Task 2: Add comprehensive unit tests in `SafetySecurityGuardTest.kt` for the refined zone definitions and verify zero regressions.
-- [ ] Task 3: Create the `.agents/skills/trip-profit-optimizer/SKILL.md` skill with runbooks, SQL queries, and calibration guidelines for daily driver profit analysis.
+- [x] Task 3: Create the `.agents/skills/trip-profit-optimizer/SKILL.md` skill with runbooks, SQL queries, and calibration guidelines for daily driver profit analysis.
