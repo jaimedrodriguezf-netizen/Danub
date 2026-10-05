@@ -17,5 +17,6 @@ Driver requested a professional, clean interface removing clutter, developer sca
 - [x] Task 4: Run `./gradlew testDebugUnitTest` and assemble APK, verifying 0 regressions and clean build.
 
 ## Evidence & Verification
+- Commit: `0af0143` on branch `feat/clean-ui-refactor-3-tabs`
 - Unit Tests: 226/226 passed in `:app:testDebugUnitTest`.
 - APK Build: Successfully assembled `v1.0.132 (Build 133)` in `dist/danub.apk`.
