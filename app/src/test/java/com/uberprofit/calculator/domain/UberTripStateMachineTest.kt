@@ -206,4 +206,106 @@ class UberTripStateMachineTest {
         assertEquals("Viaje directo asignado", record!!.driverNotes)
         assertEquals("UNKNOWN", record!!.profitCategory)
     }
+
+    @Test
+    fun testOfferIsClearedUponTripCompletion() {
+        val sm = UberTripStateMachine()
+        val eval = createDummyEvaluation(5.20)
+        sm.onOfferDetected(eval)
+        sm.onInTripDetected()
+        assertEquals(eval, sm.currentAcceptedOffer)
+
+        sm.onTripCompletedDetected()
+        assertEquals(UberDriverState.TRIP_COMPLETED, sm.currentState)
+        assertNull("currentAcceptedOffer debe ser null al completar el viaje", sm.currentAcceptedOffer)
+        assertEquals("tripStartTimestamp debe ser 0L tras completar", 0L, sm.tripStartTimestamp)
+        assertNotNull(sm.lastCompletedTrip)
+        assertEquals(5.20, sm.lastCompletedTrip!!.estimatedPay, 0.001)
+    }
+
+    @Test
+    fun testCannotDirectlyTransitionFromTripCompletedToInTrip() {
+        val sm = UberTripStateMachine()
+        val eval = createDummyEvaluation(4.00)
+        sm.onOfferDetected(eval)
+        sm.onInTripDetected()
+        sm.onTripCompletedDetected()
+        assertEquals(UberDriverState.TRIP_COMPLETED, sm.currentState)
+
+        // Residual screen text (e.g. 'llegando al destino' still fading) tries to trigger IN_TRIP
+        sm.onInTripDetected()
+        assertEquals("No debe transicionar directamente de TRIP_COMPLETED a IN_TRIP", UberDriverState.TRIP_COMPLETED, sm.currentState)
+
+        // Must first return to SEARCHING
+        sm.onSearchingDetected()
+        assertEquals(UberDriverState.SEARCHING, sm.currentState)
+
+        // Now a new trip can start
+        sm.onInTripDetected()
+        assertEquals(UberDriverState.IN_TRIP, sm.currentState)
+    }
+
+    @Test
+    fun testRepeatedSearchingCallsDoNotDuplicateCompletionRecord() {
+        var completionCount = 0
+        val sm = UberTripStateMachine(
+            onTripCompleted = { completionCount++ },
+            minTripDurationMs = 0L
+        )
+
+        val eval = createDummyEvaluation(7.00)
+        sm.onOfferDetected(eval)
+        sm.onInTripDetected()
+
+        // First transition to searching triggers completion
+        sm.onSearchingDetected()
+        assertEquals(1, completionCount)
+        assertEquals(UberDriverState.SEARCHING, sm.currentState)
+
+        // Subsequent searching detections must NOT re-emit completion
+        sm.onSearchingDetected()
+        sm.onSearchingDetected()
+        assertEquals("No debe emitir registros duplicados de viaje", 1, completionCount)
+    }
+
+    @Test
+    fun testShortInTripWithoutOfferReturnsToSearchingWithoutEmittingGhostRecord() {
+        var completionCount = 0
+        val sm = UberTripStateMachine(
+            onTripCompleted = { completionCount++ },
+            minTripDurationMs = 45_000L,
+            minTripWithoutOfferDurationMs = 120_000L
+        )
+
+        // False positive in-trip from map OCR (no offer accepted)
+        sm.onInTripDetected()
+        assertEquals(UberDriverState.IN_TRIP, sm.currentState)
+
+        // 30 seconds later, returns to searching (< 120s threshold)
+        sm.onSearchingDetected(now = sm.tripStartTimestamp + 30_000L)
+        assertEquals(UberDriverState.SEARCHING, sm.currentState)
+        assertEquals("Falso positivo corto sin oferta no debe generar registro completado", 0, completionCount)
+        assertNull(sm.lastCompletedTrip)
+    }
+
+    @Test
+    fun testLongInTripWithoutOfferCompletesNormallyOnSearching() {
+        var completionCount = 0
+        val sm = UberTripStateMachine(
+            onTripCompleted = { completionCount++ },
+            minTripDurationMs = 45_000L,
+            minTripWithoutOfferDurationMs = 120_000L
+        )
+
+        // Real trip driven where offer was missed by OCR
+        sm.onInTripDetected()
+        val start = sm.tripStartTimestamp
+
+        // 180 seconds later (3 min > 120s threshold), driver returns to searching
+        sm.onSearchingDetected(now = start + 180_000L)
+        assertEquals(UberDriverState.SEARCHING, sm.currentState)
+        assertEquals(1, completionCount)
+        assertNotNull(sm.lastCompletedTrip)
+        assertEquals(3, sm.lastCompletedTrip!!.actualDurationMin)
+    }
 }

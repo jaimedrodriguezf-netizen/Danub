@@ -26,7 +26,8 @@ data class CompletedTripRecord(
 class UberTripStateMachine(
     private val onStateChanged: ((oldState: UberDriverState, newState: UberDriverState) -> Unit)? = null,
     private val onTripCompleted: ((CompletedTripRecord) -> Unit)? = null,
-    private val minTripDurationMs: Long = DEFAULT_MIN_TRIP_DURATION_MS
+    private val minTripDurationMs: Long = DEFAULT_MIN_TRIP_DURATION_MS,
+    private val minTripWithoutOfferDurationMs: Long = DEFAULT_MIN_TRIP_WITHOUT_OFFER_DURATION_MS
 ) {
     var currentState: UberDriverState = UberDriverState.UNKNOWN
         private set
@@ -48,15 +49,15 @@ class UberTripStateMachine(
     }
 
     fun onInTripDetected() {
-        if (currentState != UberDriverState.IN_TRIP) {
+        // Disallow direct transition from TRIP_COMPLETED to IN_TRIP to avoid residual screen text bounce
+        if (currentState != UberDriverState.IN_TRIP && currentState != UberDriverState.TRIP_COMPLETED) {
             tripStartTimestamp = System.currentTimeMillis()
             transitionTo(UberDriverState.IN_TRIP)
         }
     }
 
-    fun onTripCompletedDetected(actualPay: Double? = null, notes: String? = null) {
+    fun onTripCompletedDetected(actualPay: Double? = null, notes: String? = null, now: Long = System.currentTimeMillis()) {
         if (currentState == UberDriverState.IN_TRIP) {
-            val now = System.currentTimeMillis()
             val start = if (tripStartTimestamp > 0L) tripStartTimestamp else now
             val durationMin = ((now - start) / 60_000L).toInt().coerceAtLeast(1)
             val offer = currentAcceptedOffer
@@ -75,6 +76,9 @@ class UberTripStateMachine(
                 offerRawText = offer?.offer?.rawText
             )
             lastCompletedTrip = record
+            // CRITICAL: Consume the accepted offer and reset start timestamp to prevent duplicate completion records
+            currentAcceptedOffer = null
+            tripStartTimestamp = 0L
             transitionTo(UberDriverState.TRIP_COMPLETED)
             onTripCompleted?.invoke(record)
         }
@@ -83,9 +87,14 @@ class UberTripStateMachine(
     fun onSearchingDetected(now: Long = System.currentTimeMillis()) {
         if (currentState == UberDriverState.IN_TRIP) {
             val elapsed = now - tripStartTimestamp
-            if (elapsed >= minTripDurationMs) {
-                onTripCompletedDetected()
+            val threshold = if (currentAcceptedOffer != null) minTripDurationMs else minTripWithoutOfferDurationMs
+            if (elapsed >= threshold) {
+                onTripCompletedDetected(now = now)
                 transitionTo(UberDriverState.SEARCHING)
+            } else if (currentAcceptedOffer == null) {
+                // False positive in-trip without offer that quickly returned to searching: abort back to searching
+                transitionTo(UberDriverState.SEARCHING)
+                tripStartTimestamp = 0L
             }
             // Ignore brief map loading flicker right after accepting (< minTripDurationMs)
         } else {
@@ -96,9 +105,14 @@ class UberTripStateMachine(
     fun onOfflineDetected(now: Long = System.currentTimeMillis()) {
         if (currentState == UberDriverState.IN_TRIP) {
             val elapsed = now - tripStartTimestamp
-            if (elapsed >= minTripDurationMs) {
-                onTripCompletedDetected()
+            val threshold = if (currentAcceptedOffer != null) minTripDurationMs else minTripWithoutOfferDurationMs
+            if (elapsed >= threshold) {
+                onTripCompletedDetected(now = now)
                 transitionTo(UberDriverState.OFFLINE)
+            } else if (currentAcceptedOffer == null) {
+                // False positive in-trip without offer that quickly went offline: abort back to offline
+                transitionTo(UberDriverState.OFFLINE)
+                tripStartTimestamp = 0L
             }
         } else {
             transitionTo(UberDriverState.OFFLINE)
@@ -113,6 +127,7 @@ class UberTripStateMachine(
 
     companion object {
         const val DEFAULT_MIN_TRIP_DURATION_MS = 45_000L
+        const val DEFAULT_MIN_TRIP_WITHOUT_OFFER_DURATION_MS = 120_000L
     }
 
     private fun transitionTo(newState: UberDriverState) {

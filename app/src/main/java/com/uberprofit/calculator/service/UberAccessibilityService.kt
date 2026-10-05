@@ -153,6 +153,12 @@ class UberAccessibilityService : AccessibilityService() {
                                     processExtractedOfferText(fullText, "PANTALLA (ROOT)")
                                 } else if (isCompletedTrip) {
                                     ScreenOcrService.notifyTripCompletedDetected()
+                                    overlayManager.updateStatus(
+                                        status = "🏁 VIAJE COMPLETADO",
+                                        pillColor = Color.parseColor("#10B981"),
+                                        source = "UBER",
+                                        message = "Viaje finalizado"
+                                    )
                                 } else if (isActiveTrip) {
                                     ScreenOcrService.notifyInTripDetected()
                                     overlayManager.updateStatus(
@@ -558,6 +564,13 @@ class UberAccessibilityService : AccessibilityService() {
                               combined.contains("cobro en efectivo")
         if (isCompletedTrip) {
             ScreenOcrService.notifyTripCompletedDetected()
+            overlayManager.updateStatus(
+                status = "🏁 VIAJE COMPLETADO",
+                pillColor = Color.parseColor("#10B981"),
+                source = "UBER",
+                message = "Viaje finalizado"
+            )
+            return true
         }
 
         val isActiveTrip = combined.contains("llegando al destino") ||
