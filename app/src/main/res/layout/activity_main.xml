@@ -344,7 +344,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Valores base calibrados para Chevrolet Groove 1.5L con Gasolina Extra ($2.40/galón en Quito). Podés ajustarlos a tu medida."
+                android:text="Valores base calibrados para Chevrolet Groove 1.5L con Gasolina Extra ($3.21/galón en Quito). Podés ajustarlos a tu medida."
                 android:textColor="@color/text_secondary"
                 android:textSize="12.5sp" />
 
@@ -364,7 +364,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:background="@drawable/bg_input_rounded"
-                android:hint="2.40 (Extra/Ecopaís en Ecuador)"
+                android:hint="3.21 (Extra/Ecopaís en Ecuador)"
                 android:inputType="numberDecimal"
                 android:padding="12dp"
                 android:textColor="@color/text_primary"
@@ -376,7 +376,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
-                android:text="⚡ Equivale a: $0.634 por litro (1 gal = 3.785 L)"
+                android:text="⚡ Equivale a: $0.848 por litro (1 gal = 3.785 L)"
                 android:textColor="#93C5FD"
                 android:textSize="11.5sp" />
 
@@ -408,7 +408,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
-                android:text="⚡ Equivale a: 14.3 km/L · Costo combustible: $0.044/km"
+                android:text="⚡ Equivale a: 14.3 km/L · Costo combustible: $0.059/km"
                 android:textColor="#93C5FD"
                 android:textSize="11.5sp" />
 
@@ -627,6 +627,132 @@
                 android:text="🚗 Restablecer Valores Groove (Ecuador)"
                 android:textColor="#F8FAFC"
                 android:textSize="13sp"
+                android:textStyle="bold" />
+
+        </LinearLayout>
+
+        <!-- Card 3: Bitácora Diaria: Odómetro y Carga de Combustible ⛽ -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/bg_card_rounded"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="3. Bitácora Diaria: Odómetro y Gasolina ⛽"
+                android:textColor="@color/text_primary"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Registrá el odómetro de tu auto al empezar y terminar el turno, y cuánta plata pusiste de gasolina. Calcula tus km reales del día, el gasto real y el costo real por km."
+                android:textColor="@color/text_secondary"
+                android:textSize="12.5sp" />
+
+            <!-- Odómetro Inicial -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="Odómetro Inicial del Turno (km de tu auto):"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/etDailyOdometerStart"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_input_rounded"
+                android:hint="Ej: 124500 (al encender el auto)"
+                android:inputType="numberDecimal"
+                android:padding="12dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="15sp" />
+
+            <!-- Odómetro Actual / Final -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="Odómetro Actual / Final (km de tu auto):"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/etDailyOdometerEnd"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_input_rounded"
+                android:hint="Ej: 124620 (al terminar el turno)"
+                android:inputType="numberDecimal"
+                android:padding="12dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="15sp" />
+
+            <!-- Carga de Gasolina del Día -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="Gasolina Cargada Hoy ($ en dólares):"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/etDailyFuelDollars"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_input_rounded"
+                android:hint="Ej: 15.00 ($ cargados hoy)"
+                android:inputType="numberDecimal"
+                android:padding="12dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="15sp" />
+
+            <!-- Resumen en Vivo del Día -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="#1E293B"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <TextView
+                    android:id="@+id/tvDailyLogCalculations"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="📊 Ingresá tus km y combustible para ver el resumen del día."
+                    android:textColor="#38BDF8"
+                    android:textSize="13sp" />
+
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btnSaveDailyLog"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:backgroundTint="#059669"
+                android:text="💾 Guardar Registro Diario"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
         </LinearLayout>

@@ -17,9 +17,9 @@ data class CostConfiguration(
 ) {
     companion object {
         const val LITERS_PER_GALLON = 3.785411784
-        const val DEFAULT_FUEL_PRICE_PER_GALLON = 2.40
+        const val DEFAULT_FUEL_PRICE_PER_GALLON = 3.21
         const val DEFAULT_LITERS_PER_100KM = 7.0
-        const val DEFAULT_FUEL_PRICE_PER_LITER = DEFAULT_FUEL_PRICE_PER_GALLON / LITERS_PER_GALLON // ~0.63401
+        const val DEFAULT_FUEL_PRICE_PER_LITER = DEFAULT_FUEL_PRICE_PER_GALLON / LITERS_PER_GALLON // ~0.84799
         const val DEFAULT_KM_PER_LITER = 100.0 / DEFAULT_LITERS_PER_100KM                          // ~14.2857
         const val DEFAULT_MAINTENANCE_PER_KM = 0.035
         const val DEFAULT_DEPRECIATION_PER_KM = 0.025

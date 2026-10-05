@@ -43,6 +43,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -51,6 +53,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvFuelPricePerLiterCalc: TextView
     private lateinit var etLitersPer100Km: EditText
     private lateinit var tvKmPerLiterCalc: TextView
+    private lateinit var etDailyOdometerStart: EditText
+    private lateinit var etDailyOdometerEnd: EditText
+    private lateinit var etDailyFuelDollars: EditText
+    private lateinit var tvDailyLogCalculations: TextView
+    private lateinit var btnSaveDailyLog: Button
     private lateinit var etMaintenanceCost: EditText
     private lateinit var etDepreciationCost: EditText
     private lateinit var etMinAcceptableRate: EditText
@@ -116,6 +123,19 @@ class MainActivity : AppCompatActivity() {
         tvFuelPricePerLiterCalc = findViewById(R.id.tvFuelPricePerLiterCalc)
         etLitersPer100Km = findViewById(R.id.etLitersPer100Km)
         tvKmPerLiterCalc = findViewById(R.id.tvKmPerLiterCalc)
+        etDailyOdometerStart = findViewById(R.id.etDailyOdometerStart)
+        etDailyOdometerEnd = findViewById(R.id.etDailyOdometerEnd)
+        etDailyFuelDollars = findViewById(R.id.etDailyFuelDollars)
+        tvDailyLogCalculations = findViewById(R.id.tvDailyLogCalculations)
+        btnSaveDailyLog = findViewById(R.id.btnSaveDailyLog)
+
+        etDailyOdometerStart.doAfterTextChanged { updateDailyOdometerCalculationsLive() }
+        etDailyOdometerEnd.doAfterTextChanged { updateDailyOdometerCalculationsLive() }
+        etDailyFuelDollars.doAfterTextChanged { updateDailyOdometerCalculationsLive() }
+
+        btnSaveDailyLog.setOnClickListener {
+            saveDailyLog()
+        }
 
         etFuelPriceGallon.doAfterTextChanged { updateFuelCalculationsLive() }
         etLitersPer100Km.doAfterTextChanged { updateFuelCalculationsLive() }
@@ -592,6 +612,63 @@ class MainActivity : AppCompatActivity() {
             kmPerL,
             fuelCostPerKm
         )
+
+        updateDailyOdometerCalculationsLive()
+    }
+
+    private fun updateDailyOdometerCalculationsLive() {
+        val startKm = etDailyOdometerStart.text.toString().toDoubleOrNull() ?: 0.0
+        val endKm = etDailyOdometerEnd.text.toString().toDoubleOrNull() ?: 0.0
+        val fuelDollars = etDailyFuelDollars.text.toString().toDoubleOrNull() ?: 0.0
+        val gallonPrice = etFuelPriceGallon.text.toString().toDoubleOrNull() ?: DEFAULT_FUEL_PRICE_GALLON.toDouble()
+
+        val kmDriven = if (endKm > startKm) endKm - startKm else 0.0
+        val gallonsLoaded = if (gallonPrice > 0.0) fuelDollars / gallonPrice else 0.0
+        val costPerKm = if (kmDriven > 0.0 && fuelDollars > 0.0) fuelDollars / kmDriven else 0.0
+        val kmPerGal = if (gallonsLoaded > 0.0 && kmDriven > 0.0) kmDriven / gallonsLoaded else 0.0
+
+        if (startKm == 0.0 && endKm == 0.0 && fuelDollars == 0.0) {
+            tvDailyLogCalculations.text = "📊 Ingresá tus km y combustible para ver el resumen del día."
+            return
+        }
+
+        val sb = StringBuilder()
+        if (kmDriven > 0.0) {
+            sb.append(String.format(Locale.US, "🚗 Recorrido real hoy: %.1f km\n", kmDriven))
+        } else if (startKm > 0.0 && endKm > 0.0 && endKm <= startKm) {
+            sb.append("⚠️ El odómetro final debe ser mayor al inicial.\n")
+        }
+        if (fuelDollars > 0.0) {
+            sb.append(String.format(Locale.US, "⛽ Gasolina cargada: $%.2f (~%.2f gal a $%.2f/gal)\n", fuelDollars, gallonsLoaded, gallonPrice))
+        }
+        if (kmDriven > 0.0 && fuelDollars > 0.0) {
+            sb.append(String.format(Locale.US, "⚡ Costo nafta real: $%.3f/km · Rendimiento: %.1f km/gal", costPerKm, kmPerGal))
+        } else if (kmDriven > 0.0) {
+            val estimatedFuelCost = kmDriven * ((7.0 / 100.0) * (gallonPrice / CostConfiguration.LITERS_PER_GALLON))
+            sb.append(String.format(Locale.US, "⚡ Gasto estimado nafta: $%.2f ($%.3f/km al 7.0 L/100km)", estimatedFuelCost, estimatedFuelCost / kmDriven))
+        }
+
+        tvDailyLogCalculations.text = sb.toString().trimEnd()
+    }
+
+    private fun saveDailyLog() {
+        val startKm = etDailyOdometerStart.text.toString().toFloatOrNull() ?: 0f
+        val endKm = etDailyOdometerEnd.text.toString().toFloatOrNull() ?: 0f
+        val fuelDollars = etDailyFuelDollars.text.toString().toFloatOrNull() ?: 0f
+
+        val todayDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().apply {
+            putFloat(KEY_DAILY_ODOMETER_START, startKm)
+            putFloat(KEY_DAILY_ODOMETER_END, endKm)
+            putFloat(KEY_DAILY_FUEL_DOLLARS, fuelDollars)
+            putString(KEY_DAILY_LOG_DATE, todayDate)
+            apply()
+        }
+
+        val km = if (endKm > startKm) endKm - startKm else 0f
+        Toast.makeText(this, "✅ Bitácora guardada: %.1f km hoy".format(Locale.US, km), Toast.LENGTH_SHORT).show()
+        AppLogger.i("BITACORA", "💾 Bitácora guardada: start=$startKm, end=$endKm, diff=$km, fuel=$$fuelDollars")
     }
 
     private fun resetOperatingCostsToGrooveDefaults() {
@@ -650,6 +727,13 @@ class MainActivity : AppCompatActivity() {
                 val migratedL100 = if (existingKmLiter > 0) (100f / existingKmLiter) else DEFAULT_LITERS_PER_100KM
                 editor.putFloat(KEY_LITERS_PER_100KM, migratedL100)
             }
+            if (version < 4) {
+                val currentSavedGallon = prefs.getFloat(KEY_FUEL_PRICE_GALLON, 2.40f)
+                if (currentSavedGallon == 2.40f) {
+                    editor.putFloat(KEY_FUEL_PRICE_GALLON, DEFAULT_FUEL_PRICE_GALLON)
+                    editor.putFloat(KEY_FUEL_PRICE, DEFAULT_FUEL_PRICE)
+                }
+            }
             editor.putInt(KEY_CONFIG_VERSION, CURRENT_CONFIG_VERSION)
             editor.apply()
         }
@@ -669,6 +753,14 @@ class MainActivity : AppCompatActivity() {
         etMaxPickupMinutesNight.setText(prefs.getInt(KEY_MAX_PICKUP_MINUTES_NIGHT, DEFAULT_MAX_PICKUP_MINUTES_NIGHT).toString())
         etMaxPickupDistanceKm.setText(prefs.getFloat(KEY_MAX_PICKUP_KM, DEFAULT_MAX_PICKUP_KM).toString())
         updateFuelCalculationsLive()
+
+        val savedStartKm = prefs.getFloat(KEY_DAILY_ODOMETER_START, 0f)
+        val savedEndKm = prefs.getFloat(KEY_DAILY_ODOMETER_END, 0f)
+        val savedFuelDollars = prefs.getFloat(KEY_DAILY_FUEL_DOLLARS, 0f)
+        if (savedStartKm > 0f) etDailyOdometerStart.setText(if (savedStartKm % 1 == 0f) savedStartKm.toInt().toString() else savedStartKm.toString())
+        if (savedEndKm > 0f) etDailyOdometerEnd.setText(if (savedEndKm % 1 == 0f) savedEndKm.toInt().toString() else savedEndKm.toString())
+        if (savedFuelDollars > 0f) etDailyFuelDollars.setText(String.format(Locale.US, "%.2f", savedFuelDollars))
+        updateDailyOdometerCalculationsLive()
 
         etMinPassengerRating.setText(prefs.getFloat(KEY_MIN_RATING, SafetySecurityGuard.DEFAULT_MIN_RATING.toFloat()).toString())
         etMinPassengerTrips.setText(prefs.getInt(KEY_MIN_TRIPS, SafetySecurityGuard.DEFAULT_MIN_TRIPS).toString())
@@ -887,14 +979,19 @@ class MainActivity : AppCompatActivity() {
         const val DEFAULT_SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imxjdm9oeXpwaGJhdHp6Y29rY3NjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0MTczMTgsImV4cCI6MjEwNDk5MzMxOH0.2mEyIAJyUPK1SjLtDVqyfXP5AADzsL6AkMuMseuuNuo"
 
         const val KEY_CONFIG_VERSION = "config_version"
-        const val CURRENT_CONFIG_VERSION = 3
+        const val CURRENT_CONFIG_VERSION = 4
 
         const val KEY_FUEL_PRICE_GALLON = "fuel_price_gallon"
         const val KEY_LITERS_PER_100KM = "liters_per_100km"
 
-        const val DEFAULT_FUEL_PRICE_GALLON = 2.40f  // Gasolina Extra Ecuador ($2.40/galón oficial)
+        const val KEY_DAILY_ODOMETER_START = "daily_odometer_start"
+        const val KEY_DAILY_ODOMETER_END = "daily_odometer_end"
+        const val KEY_DAILY_FUEL_DOLLARS = "daily_fuel_dollars"
+        const val KEY_DAILY_LOG_DATE = "daily_log_date"
+
+        const val DEFAULT_FUEL_PRICE_GALLON = 3.21f  // Gasolina Extra Ecuador ($3.21/galón oficial)
         const val DEFAULT_LITERS_PER_100KM = 7.0f    // Chevrolet Groove 1.5L (7.0 L/100km en tablero)
-        const val DEFAULT_FUEL_PRICE = 0.634f        // Equivalente $/L (2.40 / 3.78541)
+        const val DEFAULT_FUEL_PRICE = 0.848f        // Equivalente $/L (3.21 / 3.78541)
         const val DEFAULT_KM_PER_LITER = 14.3f       // Equivalente km/L (100 / 7.0)
         const val DEFAULT_MAINTENANCE = 0.035f       // Mantenimiento preventivo ($0.035/km)
         const val DEFAULT_DEPRECIATION = 0.025f      // Amortización / neumáticos ($0.025/km)

@@ -70,4 +70,23 @@ class CostConfigurationTest {
         assertEquals(12, config.maxPickupMinutesNight)
         assertEquals(2.0, config.maxPickupDistanceKm, 0.001)
     }
+
+    @Test
+    fun testDefaultCostConfigurationWith321GallonFuelPrice() {
+        val config = CostConfiguration()
+
+        assertEquals(3.21, config.fuelPricePerGallon, 0.001)
+        assertEquals(0.8480, config.fuelPricePerLiter, 0.001)
+        assertEquals(14.2857, config.kmPerLiter, 0.001)
+
+        // Fuel cost per km at $3.21/gal and 7.0 L/100km: 0.05936 $/km
+        assertEquals(0.05936, config.fuelCostPerKm, 0.001)
+
+        // Total operating cost per km: 0.05936 + 0.035 + 0.025 = ~0.11936 $/km (~11.9 centavos/km)
+        assertEquals(0.11936, config.totalOperatingCostPerKm, 0.001)
+
+        // Verify updated profitability targets
+        assertEquals(8.0, config.targetHourlyRate, 0.01)
+        assertEquals(0.35, config.minAcceptableRatePerKm, 0.01)
+    }
 }
