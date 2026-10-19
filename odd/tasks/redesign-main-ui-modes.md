@@ -1,12 +1,12 @@
 # Feature: Redesign Main UI with Rendimiento, Velocidad and Destino Modes
 
-Redesign Danub's main operational interface inspired by the reference driver assistant layout (DrvBot v3.1.7).
+Redesign Danub's main operational interface for drivers.
 Provides a streamlined master activation card, 3-mode operational selector (Rendimiento, Velocidad, Destino),
 contextual mode controls, and a 4-tab bottom navigation structure while preserving existing OCR and calculation engines.
 
 ## Specs
 
-- **S1**: Implement driver-centric UI layout fulfilling user request verbatim: "necesito que la interzas sea así que contenga rendimiento velocidad y destino" based on the DrvBot reference screenshot.
+- **S1**: Implement driver-centric UI layout fulfilling user request verbatim: "necesito que la interzas sea así que contenga rendimiento velocidad y destino".
 - **S2**: Header section: App title "Danub", build version chip, quick-access "Ajustes" button on top right, and help question dialog.
 - **S3**: Main Bot/Assistant Activation Card:
   - Visual status indicator: "🟡 TOCA PARA ACTIVAR" (amber) / "🟢 BOT ACTIVADO" (green) / "⚠️ SE REQUIEREN PERMISOS" (red).
@@ -49,6 +49,6 @@ contextual mode controls, and a 4-tab bottom navigation structure while preservi
 
 ## Log
 
-- L1: User request: "necesito que la interzas sea así que contenga rendimiento velocidad y destino" with DrvBot v3.1.7 reference screenshot attached in Supabase feedback report fa86844b-61fe-47c8-bf3e-53207d8eb6de.
+- L1: User request: "necesito que la interzas sea así que contenga rendimiento velocidad y destino" with reference screenshot attached in Supabase feedback report fa86844b-61fe-47c8-bf3e-53207d8eb6de.
 - L2: User authorized implementation: "si dale".
 - L3: User request: "esto es lo que necesito en el modo rendimiento" with screenshot in report d9a698bb-b601-491d-9677-80f2e7415e43.

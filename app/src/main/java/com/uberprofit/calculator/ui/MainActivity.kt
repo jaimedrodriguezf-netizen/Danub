@@ -130,7 +130,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var layoutDiagnosticsContent: View
     private lateinit var tvToggleDiagnosticsIcon: TextView
 
-    // Master Activation & Mode Views (DrvBot Style)
+    // Master Activation & Mode Views
     private lateinit var tvBotStatusBadge: TextView
     private lateinit var tvBotStatusTitle: TextView
     private lateinit var tvBotStatusSubtitle: TextView
@@ -148,7 +148,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etMaxSpeedPickupDistanceKm: EditText
     private lateinit var etQuickMinRate: EditText
 
-    // Rendimiento SeekBars Views (DrvBot Style)
+    // Rendimiento SeekBars Views
     private lateinit var tvRendimientoPriceValue: TextView
     private lateinit var sbRendimientoPrice: SeekBar
     private lateinit var tvRendimientoPickupValue: TextView

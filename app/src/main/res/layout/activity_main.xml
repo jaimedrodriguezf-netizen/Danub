@@ -44,7 +44,7 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Botón de Acceso Rápido Ajustes (Estilo DrvBot) -->
+        <!-- Botón de Acceso Rápido Ajustes -->
         <Button
             android:id="@+id/btnHeaderAjustes"
             android:layout_width="wrap_content"
@@ -178,7 +178,7 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Card Principal: Activación del Bot (Estilo DrvBot) -->
+                <!-- Card Principal: Activación del Bot -->
                 <LinearLayout
                     android:id="@+id/cardMasterBotActivation"
                     android:layout_width="match_parent"
@@ -219,7 +219,7 @@
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
 
-                    <!-- Botón Principal de Acción (Grande, estilo DrvBot) -->
+                    <!-- Botón Principal de Acción -->
                     <Button
                         android:id="@+id/btnOcrPermission"
                         android:layout_width="match_parent"
@@ -549,7 +549,7 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Configuración Contextual: MODO RENDIMIENTO (Estilo DrvBot) -->
+                <!-- Configuración Contextual: MODO RENDIMIENTO -->
                 <LinearLayout
                     android:id="@+id/cardContextualRendimiento"
                     android:layout_width="match_parent"
