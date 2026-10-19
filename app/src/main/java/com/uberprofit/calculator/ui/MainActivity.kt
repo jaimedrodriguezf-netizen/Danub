@@ -1060,6 +1060,7 @@ class MainActivity : AppCompatActivity() {
         if (saveToPrefs) {
             val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit().putString(KEY_OPERATION_MODE, mode.id).apply()
+            invalidateConfigCache()
             Toast.makeText(this, "Modo ${mode.title} activado 🎯", Toast.LENGTH_SHORT).show()
         }
     }
@@ -1155,6 +1156,7 @@ class MainActivity : AppCompatActivity() {
                     prefs.edit().putFloat(KEY_RENDIMIENTO_PRICE_OBJECTIVE, price).apply()
                     etMinAcceptableRate.setText(String.format(Locale.US, "%.2f", price))
                     prefs.edit().putFloat(KEY_MIN_ACCEPTABLE_RATE, price).apply()
+                    invalidateConfigCache()
                 }
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -1174,6 +1176,7 @@ class MainActivity : AppCompatActivity() {
                     prefs.edit().putFloat(KEY_RENDIMIENTO_MIN_HOURLY, hourly).apply()
                     etTargetHourly.setText(String.format(Locale.US, "%.1f", hourly))
                     prefs.edit().putFloat(KEY_TARGET_HOURLY, hourly).apply()
+                    invalidateConfigCache()
                 }
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -1186,6 +1189,7 @@ class MainActivity : AppCompatActivity() {
         switchLimitPickupRendimiento.setOnCheckedChangeListener { _, isChecked ->
             layoutRendimientoPickup.visibility = if (isChecked) View.VISIBLE else View.GONE
             prefs.edit().putBoolean(KEY_RENDIMIENTO_LIMIT_PICKUP, isChecked).apply()
+            invalidateConfigCache()
         }
 
         // 4. Distancia máxima de recogida (0.5 km - 5.0 km, paso 0.1)
@@ -1201,6 +1205,7 @@ class MainActivity : AppCompatActivity() {
                     prefs.edit().putFloat(KEY_RENDIMIENTO_MAX_PICKUP, dist).apply()
                     prefs.edit().putFloat(KEY_MAX_PICKUP_KM, dist).apply()
                     etMaxPickupDistanceKm.setText(String.format(Locale.US, "%.1f", dist))
+                    invalidateConfigCache()
                 }
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -1290,6 +1295,7 @@ class MainActivity : AppCompatActivity() {
         switchLimitPickupVelocidad.setOnCheckedChangeListener { _, isChecked ->
             layoutVelocidadPickup.visibility = if (isChecked) View.VISIBLE else View.GONE
             prefs.edit().putBoolean(KEY_VELOCIDAD_LIMIT_PICKUP, isChecked).apply()
+            invalidateConfigCache()
         }
 
         // 3. Distancia máxima de recogida (0.5 km - 5.0 km, paso 0.1)
@@ -1303,6 +1309,7 @@ class MainActivity : AppCompatActivity() {
                 tvVelocidadPickupValue.text = if (Math.abs(dist - 1.5f) < 0.05f) "1.5 km\n(recomendado)" else "%.1f km".format(Locale.US, dist)
                 if (fromUser) {
                     prefs.edit().putFloat(KEY_VELOCIDAD_MAX_PICKUP, dist).apply()
+                    invalidateConfigCache()
                 }
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -1886,6 +1893,35 @@ class MainActivity : AppCompatActivity() {
             val maxPickupNight = prefs.getInt(KEY_MAX_PICKUP_MINUTES_NIGHT, DEFAULT_MAX_PICKUP_MINUTES_NIGHT)
             val maxPickupKm = prefs.getFloat(KEY_MAX_PICKUP_KM, DEFAULT_MAX_PICKUP_KM).toDouble()
 
+            val modeId = prefs.getString(KEY_OPERATION_MODE, OperationMode.DEFAULT.id)
+            val currentMode = OperationMode.fromId(modeId)
+
+            val minRate = when (currentMode) {
+                OperationMode.RENDIMIENTO -> prefs.getFloat(KEY_RENDIMIENTO_PRICE_OBJECTIVE, DEFAULT_RENDIMIENTO_PRICE).toDouble()
+                else -> prefs.getFloat(KEY_MIN_ACCEPTABLE_RATE, DEFAULT_MIN_ACCEPTABLE_RATE).toDouble()
+            }
+
+            val targetHourly = when (currentMode) {
+                OperationMode.RENDIMIENTO -> prefs.getFloat(KEY_RENDIMIENTO_MIN_HOURLY, DEFAULT_RENDIMIENTO_MIN_HOURLY).toDouble()
+                OperationMode.VELOCIDAD -> prefs.getFloat(KEY_VELOCIDAD_MIN_HOURLY, DEFAULT_VELOCIDAD_MIN_HOURLY).toDouble()
+                else -> effectiveHourly
+            }
+
+            val maxPickup = when (currentMode) {
+                OperationMode.RENDIMIENTO -> {
+                    val limitPickup = prefs.getBoolean(KEY_RENDIMIENTO_LIMIT_PICKUP, DEFAULT_RENDIMIENTO_LIMIT_PICKUP)
+                    if (limitPickup) prefs.getFloat(KEY_RENDIMIENTO_MAX_PICKUP, DEFAULT_RENDIMIENTO_MAX_PICKUP).toDouble() else 999.0
+                }
+                OperationMode.VELOCIDAD -> {
+                    val limitPickup = prefs.getBoolean(KEY_VELOCIDAD_LIMIT_PICKUP, DEFAULT_VELOCIDAD_LIMIT_PICKUP)
+                    if (limitPickup) prefs.getFloat(KEY_VELOCIDAD_MAX_PICKUP, DEFAULT_VELOCIDAD_MAX_PICKUP).toDouble() else 999.0
+                }
+                else -> maxPickupKm
+            }
+
+            val greenRate = maxOf(minRate + 0.15, DEFAULT_GREEN.toDouble())
+            val orangeRate = maxOf(minRate, DEFAULT_ORANGE.toDouble())
+
             val config = CostConfiguration(
                 fuelPricePerLiter = pricePerLiter,
                 kmPerLiter = kmPerL,
@@ -1893,12 +1929,13 @@ class MainActivity : AppCompatActivity() {
                 litersPer100Km = litersPer100,
                 maintenanceCostPerKm = prefs.getFloat(KEY_MAINTENANCE, DEFAULT_MAINTENANCE).toDouble(),
                 depreciationCostPerKm = prefs.getFloat(KEY_DEPRECIATION, DEFAULT_DEPRECIATION).toDouble(),
-                minAcceptableRatePerKm = prefs.getFloat(KEY_MIN_ACCEPTABLE_RATE, DEFAULT_MIN_ACCEPTABLE_RATE).toDouble(),
-                targetHourlyRate = effectiveHourly,
-                greenRatePerKm = prefs.getFloat(KEY_GREEN, DEFAULT_GREEN).toDouble(),
+                minAcceptableRatePerKm = minRate,
+                targetHourlyRate = targetHourly,
+                greenRatePerKm = greenRate,
+                orangeRatePerKm = orangeRate,
                 maxPickupMinutesDay = maxPickupDay,
                 maxPickupMinutesNight = maxPickupNight,
-                maxPickupDistanceKm = maxPickupKm
+                maxPickupDistanceKm = maxPickup
             )
             cachedCostConfig = config
             return config

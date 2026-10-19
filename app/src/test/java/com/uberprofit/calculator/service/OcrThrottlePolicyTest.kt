@@ -194,28 +194,28 @@ class OcrThrottlePolicyTest {
     }
 
     @Test
-    fun shouldRelaxIdleCadenceWhenAccessibilityIsActiveToPreserveBatteryAndPreventOverheating() {
+    fun shouldRemainDormantWhenAccessibilityIsActiveUnlessOfferTriggered() {
         policy.scanIntervalMs = 1800L
-        policy.accessibilityActiveScanIntervalMs = 6000L
         policy.isAccessibilityActive = true
         policy.isUberForeground = true
         policy.isInTrip = false
         policy.isOfferActive = false
 
-        // At 3000ms elapsed (> 1800ms standard idle, but < 6000ms relaxed accessibility idle)
-        val tooSoon = policy.shouldProcess(
-            currentTimeMs = 4000L,
+        // Even after 10000ms elapsed, should NOT process without an offer event
+        val dormant = policy.shouldProcess(
+            currentTimeMs = 11000L,
             lastScanTimeMs = 1000L,
             isProcessing = false
         )
-        assertFalse("Con accesibilidad activa, debe relajar el escaneo en espera a 6000ms para evitar recalentamiento solar", tooSoon)
+        assertFalse("Con accesibilidad activa, OCR permanece 100% dormido en espera para no gastar batería", dormant)
 
-        // At 6100ms elapsed (>= 6000ms)
-        val onTime = policy.shouldProcess(
-            currentTimeMs = 7100L,
+        // When accessibility requests immediate scan upon detecting an offer notification:
+        policy.requestImmediate()
+        val onOffer = policy.shouldProcess(
+            currentTimeMs = 11050L,
             lastScanTimeMs = 1000L,
             isProcessing = false
         )
-        assertTrue("Tras 6000ms con accesibilidad activa, debe procesar el cuadro de seguridad", onTime)
+        assertTrue("Al llegar notificación de oferta detectada por accesibilidad, procesa de inmediato", onOffer)
     }
 }

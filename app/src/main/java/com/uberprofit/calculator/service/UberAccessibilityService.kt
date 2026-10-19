@@ -306,8 +306,6 @@ class UberAccessibilityService : AccessibilityService() {
                         "ACCESSIBILITY",
                         "✅ Oferta evaluada ($sourceBadge): Tarifa=$${String.format(java.util.Locale.US, "%.2f", evaluation.offer.pay)}, Dist=${evaluation.offer.totalDistanceKm}km, Dur=${evaluation.offer.totalDurationMinutes}min -> Veredicto=${evaluation.category}"
                     )
-
-                    tripRepository.saveEvaluation(evaluation)
                 } catch (e: IllegalArgumentException) {
                     // Non-offer screen in Uber: Accurately detect if driver is OFFLINE, ONLINE, or TRIPS!
                     val lower = extractedText.lowercase()
@@ -469,8 +467,6 @@ class UberAccessibilityService : AccessibilityService() {
                     "ACCESSIBILITY",
                     "✅ Oferta evaluada ($sourceBadge): Tarifa=$${String.format(java.util.Locale.US, "%.2f", evaluation.offer.pay)}, Dist=${evaluation.offer.totalDistanceKm}km, Dur=${evaluation.offer.totalDurationMinutes}min -> Veredicto=${evaluation.category}"
                 )
-
-                tripRepository.saveEvaluation(evaluation)
             } catch (e: IllegalArgumentException) {
                 com.uberprofit.calculator.util.AppLogger.w(
                     "ACCESSIBILITY",
@@ -919,8 +915,6 @@ class UberAccessibilityService : AccessibilityService() {
                 }
 
                 overlayManager.showOfferEvaluation(evaluation, "NOTIFICACIÓN (ACC)", autoDismissMs = 12_000L)
-
-                tripRepository.saveEvaluation(evaluation)
             } catch (e: IllegalArgumentException) {
                 val lower = fullText.lowercase()
 

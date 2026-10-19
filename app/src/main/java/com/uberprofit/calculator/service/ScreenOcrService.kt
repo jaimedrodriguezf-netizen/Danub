@@ -280,21 +280,11 @@ class ScreenOcrService : Service() {
             while (isServiceRunning) {
                 delay(4000L)
                 val now = SystemClock.uptimeMillis()
-                if (!throttlePolicy.isDriverOffline) {
-                    val silenceElapsed = now - lastScanTimestamp
-                    if (silenceElapsed > 7000L) {
-                        if (isProcessingFrame && (now - frameProcessingStartTime > 3500L)) {
-                            AppLogger.w(TAG, "Watchdog OCR: liberando frame trabado tras ${now - frameProcessingStartTime}ms")
-                            isProcessingFrame = false
-                            frameProcessingStartTime = 0L
-                        }
-                        throttlePolicy.requestImmediate()
-                        backgroundHandler?.post {
-                            imageReader?.let { reader ->
-                                handleIncomingImage(reader)
-                            }
-                        }
-                    }
+                // Only recover from stuck frames, do NOT force idle scans
+                if (isProcessingFrame && (now - frameProcessingStartTime > 3500L)) {
+                    AppLogger.w(TAG, "Watchdog OCR: liberando frame trabado tras ${now - frameProcessingStartTime}ms")
+                    isProcessingFrame = false
+                    frameProcessingStartTime = 0L
                 }
             }
         }
@@ -515,8 +505,6 @@ class ScreenOcrService : Service() {
                             TAG,
                             "✅ Oferta estabilizada ($actionStr): Tarifa=$${String.format(java.util.Locale.US, "%.2f", evaluation.offer.pay)}, Dist=${evaluation.offer.totalDistanceKm}km, Dur=${evaluation.offer.totalDurationMinutes}min -> Veredicto=${evaluation.category}"
                         )
-
-                        tripRepository.saveEvaluation(evaluation)
                     }
                     is StabilizationResult.Retain -> {
                         // Keep HUD stable with current best reading, do not flicker!

@@ -20,6 +20,11 @@ class ProfitabilityCategorizer {
         val hourly = metrics.effectiveHourlyRate
         val netProfit = metrics.netProfit
 
+        // Veto if pickup distance exceeds driver's configured limit (e.g. 1.5 km in Rendimiento/Velocidad)
+        if (config.maxPickupDistanceKm in 0.1..50.0 && metrics.pickupDistanceKm > config.maxPickupDistanceKm) {
+            return Category.POOR
+        }
+
         if (netProfit <= 0.0 || netPerKm < config.minAcceptableRatePerKm || hourly < (config.targetHourlyRate * 0.5)) {
             return Category.POOR
         }

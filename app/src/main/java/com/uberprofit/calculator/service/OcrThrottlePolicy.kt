@@ -10,7 +10,6 @@ class OcrThrottlePolicy(
     var inTripScanIntervalMs: Long = 2000L,
     var burstScanIntervalMs: Long = 150L,
     var backgroundScanIntervalMs: Long = 2200L,
-    var accessibilityActiveScanIntervalMs: Long = 6000L,
     var isDriverOffline: Boolean = false
 ) {
     @Volatile
@@ -54,6 +53,11 @@ class OcrThrottlePolicy(
         if (isBurstActive(currentTimeMs)) {
             return (currentTimeMs - lastScanTimeMs) >= burstScanIntervalMs
         }
+        // When accessibility service is active, OCR is 100% event-driven by incoming offer notifications / events.
+        // It remains completely dormant (0% CPU, 0 battery waste, 0 heat) until accessibility triggers an offer.
+        if (isAccessibilityActive) {
+            return false
+        }
         if (isOfferActive) {
             return (currentTimeMs - lastScanTimeMs) >= activeOfferScanIntervalMs
         }
@@ -72,11 +76,7 @@ class OcrThrottlePolicy(
         if (!isUberForeground) {
             return (currentTimeMs - lastScanTimeMs) >= backgroundScanIntervalMs
         }
-        // When accessibility service is active and driver is idle waiting,
-        // accessibility triggers burst instantly on offer arrival, so OCR idle scan
-        // can be relaxed to 6.0s, reducing CPU cycles & solar thermal load by >70%
-        val effectiveScanInterval = if (isAccessibilityActive) accessibilityActiveScanIntervalMs else scanIntervalMs
-        return (currentTimeMs - lastScanTimeMs) >= effectiveScanInterval
+        return (currentTimeMs - lastScanTimeMs) >= scanIntervalMs
     }
 
     fun requestImmediate() {

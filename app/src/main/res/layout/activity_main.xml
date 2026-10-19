@@ -803,14 +803,15 @@
                         android:visibility="gone" />
                 </LinearLayout>
 
-                <!-- Card: Turno de Hoy (Historial y Meta Diaria de $60) -->
+                <!-- Card: Turno de Hoy (Historial y Meta Diaria) -->
                 <LinearLayout
                     android:id="@+id/cardDailyShift"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_card_rounded"
                     android:orientation="vertical"
-                    android:padding="16dp">
+                    android:padding="16dp"
+                    android:visibility="gone">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -1046,7 +1047,8 @@
                     android:layout_marginTop="16dp"
                     android:background="@drawable/bg_card_rounded"
                     android:orientation="vertical"
-                    android:padding="16dp">
+                    android:padding="16dp"
+                    android:visibility="gone">
 
                     <TextView
                         android:layout_width="wrap_content"
