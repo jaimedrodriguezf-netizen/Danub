@@ -442,111 +442,164 @@
                     android:padding="16dp"
                     android:visibility="gone">
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Límites de Recogida Rápida"
-                        android:textColor="@color/text_primary"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-
+                    <!-- Control 1: Ingreso mínimo por hora ? -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:orientation="horizontal"
-                        android:weightSum="2">
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-                        <LinearLayout
+                        <TextView
+                            android:id="@+id/tvVelocidadHourlyHelp"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="6dp"
                             android:layout_weight="1"
-                            android:orientation="vertical">
+                            android:text="Ingreso mínimo por hora ?"
+                            android:textColor="@color/text_primary"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
 
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Tiempo máx recogida"
-                                android:textColor="@color/text_secondary"
-                                android:textSize="12sp"
-                                android:textStyle="bold" />
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="6dp"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <EditText
-                                    android:id="@+id/etMaxSpeedPickupMinutes"
-                                    android:layout_width="0dp"
-                                    android:layout_height="48dp"
-                                    android:layout_weight="1"
-                                    android:background="@drawable/bg_input_rounded"
-                                    android:inputType="number"
-                                    android:paddingStart="12dp"
-                                    android:paddingEnd="12dp"
-                                    android:text="5"
-                                    android:textColor="@color/text_primary"
-                                    android:textSize="14sp" />
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="6dp"
-                                    android:text="min"
-                                    android:textColor="@color/text_secondary"
-                                    android:textSize="13sp" />
-                            </LinearLayout>
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:layout_width="0dp"
+                        <TextView
+                            android:id="@+id/tvVelocidadHourlyValue"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="6dp"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Distancia recogida"
-                                android:textColor="@color/text_secondary"
-                                android:textSize="12sp"
-                                android:textStyle="bold" />
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="6dp"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <EditText
-                                    android:id="@+id/etMaxSpeedPickupDistanceKm"
-                                    android:layout_width="0dp"
-                                    android:layout_height="48dp"
-                                    android:layout_weight="1"
-                                    android:background="@drawable/bg_input_rounded"
-                                    android:inputType="numberDecimal"
-                                    android:paddingStart="12dp"
-                                    android:paddingEnd="12dp"
-                                    android:text="1.8"
-                                    android:textColor="@color/text_primary"
-                                    android:textSize="14sp" />
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="6dp"
-                                    android:text="km"
-                                    android:textColor="@color/text_secondary"
-                                    android:textSize="13sp" />
-                            </LinearLayout>
-                        </LinearLayout>
+                            android:gravity="end"
+                            android:text="$10.00/hora\n(recomendado)"
+                            android:textColor="#38BDF8"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold" />
                     </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/sbVelocidadHourly"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:max="30"
+                        android:progress="10"
+                        android:progressTint="#38BDF8"
+                        android:thumbTint="#38BDF8" />
+
+                    <!-- Control 2: Limitar recogida por distancia (km) -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="18dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Limitar recogida por distancia (km)"
+                            android:textColor="@color/text_primary"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <androidx.appcompat.widget.SwitchCompat
+                            android:id="@+id/switchLimitPickupVelocidad"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="false" />
+                    </LinearLayout>
+
+                    <!-- Distancia máxima de recogida ? (Sub-control de Velocidad) -->
+                    <LinearLayout
+                        android:id="@+id/layoutVelocidadPickup"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/tvVelocidadPickupHelp"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Distancia máxima de recogida ?"
+                                android:textColor="@color/text_primary"
+                                android:textSize="14.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvVelocidadPickupValue"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:gravity="end"
+                                android:text="1.5 km\n(recomendado)"
+                                android:textColor="#38BDF8"
+                                android:textSize="13.5sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <SeekBar
+                            android:id="@+id/sbVelocidadPickup"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:max="45"
+                            android:progress="10"
+                            android:progressTint="#38BDF8"
+                            android:thumbTint="#38BDF8" />
+                    </LinearLayout>
+
+                    <!-- Control 3: Tiempo máximo total (con recogida) ? -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="18dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvVelocidadTotalTimeHelp"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Tiempo máximo total (con recogida) ?"
+                            android:textColor="@color/text_primary"
+                            android:textSize="14.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvVelocidadTotalTimeValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="end"
+                            android:text="Sin límite\n(recomendado)"
+                            android:textColor="#38BDF8"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/sbVelocidadTotalTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:max="50"
+                        android:progress="0"
+                        android:progressTint="#38BDF8"
+                        android:thumbTint="#38BDF8" />
+
+                    <!-- Campos ocultos para retrocompatibilidad -->
+                    <EditText
+                        android:id="@+id/etMaxSpeedPickupMinutes"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:visibility="gone" />
+                    <EditText
+                        android:id="@+id/etMaxSpeedPickupDistanceKm"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                 <!-- Configuración Contextual: MODO RENDIMIENTO -->
@@ -581,9 +634,9 @@
                             android:id="@+id/tvRendimientoPriceValue"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="$0.70/km"
+                            android:text="$0.50/km (recomendado)"
                             android:textColor="#10B981"
-                            android:textSize="15sp"
+                            android:textSize="13.5sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
@@ -593,11 +646,11 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         android:max="120"
-                        android:progress="40"
+                        android:progress="20"
                         android:progressTint="#10B981"
                         android:thumbTint="#10B981" />
 
-                    <!-- Control 2: Distancia máxima de recogida ? -->
+                    <!-- Control 2: Ingreso mínimo por hora ? -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -606,36 +659,105 @@
                         android:orientation="horizontal">
 
                         <TextView
-                            android:id="@+id/tvRendimientoPickupHelp"
+                            android:id="@+id/tvRendimientoHourlyHelp"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Distancia máxima de recogida ?"
+                            android:text="Ingreso mínimo por hora ?"
                             android:textColor="@color/text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
                         <TextView
-                            android:id="@+id/tvRendimientoPickupValue"
+                            android:id="@+id/tvRendimientoHourlyValue"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="1.5 km (recomendado)"
+                            android:text="$8.00/hora (recomendado)"
                             android:textColor="#10B981"
-                            android:textSize="14sp"
+                            android:textSize="13.5sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
                     <SeekBar
-                        android:id="@+id/sbRendimientoPickup"
+                        android:id="@+id/sbRendimientoHourly"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:max="45"
-                        android:progress="10"
+                        android:max="30"
+                        android:progress="6"
                         android:progressTint="#10B981"
                         android:thumbTint="#10B981" />
 
-                    <!-- Control 3: Distancia máxima del viaje ? -->
+                    <!-- Control 3: Limitar recogida por distancia (km) -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="18dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Limitar recogida por distancia (km)"
+                            android:textColor="@color/text_primary"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <androidx.appcompat.widget.SwitchCompat
+                            android:id="@+id/switchLimitPickupRendimiento"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="true" />
+                    </LinearLayout>
+
+                    <!-- Distancia máxima de recogida ? (Sub-control de Rendimiento) -->
+                    <LinearLayout
+                        android:id="@+id/layoutRendimientoPickup"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/tvRendimientoPickupHelp"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Distancia máxima de recogida ?"
+                                android:textColor="@color/text_primary"
+                                android:textSize="14.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvRendimientoPickupValue"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="1.5 km (recomendado)"
+                                android:textColor="#10B981"
+                                android:textSize="13.5sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <SeekBar
+                            android:id="@+id/sbRendimientoPickup"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:max="45"
+                            android:progress="10"
+                            android:progressTint="#10B981"
+                            android:thumbTint="#10B981" />
+                    </LinearLayout>
+
+                    <!-- Control 4: Distancia máxima del viaje ? -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -659,7 +781,7 @@
                             android:layout_height="wrap_content"
                             android:text="Sin límite (recomendado)"
                             android:textColor="#10B981"
-                            android:textSize="14sp"
+                            android:textSize="13.5sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
