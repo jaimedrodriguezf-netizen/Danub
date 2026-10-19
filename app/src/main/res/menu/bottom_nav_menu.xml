@@ -3,7 +3,12 @@
     <item
         android:id="@+id/nav_turno"
         android:icon="@drawable/ic_flag_dashboard"
-        android:title="Turno" />
+        android:title="Inicio" />
+
+    <item
+        android:id="@+id/nav_filtros"
+        android:icon="@drawable/ic_filters"
+        android:title="Filtros" />
 
     <item
         android:id="@+id/nav_zonas"
@@ -12,6 +17,6 @@
 
     <item
         android:id="@+id/nav_ajustes"
-        android:icon="@drawable/ic_settings"
-        android:title="Ajustes" />
+        android:icon="@drawable/ic_support"
+        android:title="Soporte" />
 </menu>

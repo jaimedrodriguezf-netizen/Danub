@@ -17,11 +17,15 @@ import android.provider.Settings
 import android.text.TextUtils
 import android.util.Log
 import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
@@ -41,6 +45,8 @@ import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseFeedbackPayload
 import com.uberprofit.calculator.data.repository.TripRepository
 import com.uberprofit.calculator.domain.CostConfiguration
+import com.uberprofit.calculator.domain.OperationMode
+import com.uberprofit.calculator.domain.OperationModeConfig
 import com.uberprofit.calculator.domain.SafetySecurityGuard
 import com.uberprofit.calculator.service.ScreenOcrService
 import com.uberprofit.calculator.service.UberAccessibilityService
@@ -113,14 +119,47 @@ class MainActivity : AppCompatActivity() {
     // Tab Navigation & Header Views
     private lateinit var bottomNavigation: BottomNavigationView
     private lateinit var scrollTabTurno: ScrollView
+    private lateinit var scrollTabFiltros: ScrollView
     private lateinit var scrollTabZonas: ScrollView
     private lateinit var scrollTabAjustes: ScrollView
     private lateinit var cardPermissionWarning: View
     private lateinit var tvAssistantStatusChip: TextView
     private lateinit var btnHelp: Button
+    private lateinit var btnHeaderAjustes: Button
     private lateinit var btnToggleDiagnostics: View
     private lateinit var layoutDiagnosticsContent: View
     private lateinit var tvToggleDiagnosticsIcon: TextView
+
+    // Master Activation & Mode Views (DrvBot Style)
+    private lateinit var tvBotStatusBadge: TextView
+    private lateinit var tvBotStatusTitle: TextView
+    private lateinit var tvBotStatusSubtitle: TextView
+    private lateinit var tvModeHelp: View
+    private lateinit var btnModeRendimiento: TextView
+    private lateinit var btnModeVelocidad: TextView
+    private lateinit var btnModeDestino: TextView
+    private lateinit var tvModeDescription: TextView
+    private lateinit var cardContextualDestino: View
+    private lateinit var cardContextualVelocidad: View
+    private lateinit var cardContextualRendimiento: View
+    private lateinit var spSavedDestinations: Spinner
+    private lateinit var etMaxDestinationDeviationKm: EditText
+    private lateinit var etMaxSpeedPickupMinutes: EditText
+    private lateinit var etMaxSpeedPickupDistanceKm: EditText
+    private lateinit var etQuickMinRate: EditText
+
+    // Rendimiento SeekBars Views (DrvBot Style)
+    private lateinit var tvRendimientoPriceValue: TextView
+    private lateinit var sbRendimientoPrice: SeekBar
+    private lateinit var tvRendimientoPickupValue: TextView
+    private lateinit var sbRendimientoPickup: SeekBar
+    private lateinit var tvRendimientoTripValue: TextView
+    private lateinit var sbRendimientoTrip: SeekBar
+    private lateinit var tvRendimientoPriceHelp: View
+    private lateinit var tvRendimientoPickupHelp: View
+    private lateinit var tvRendimientoTripHelp: View
+
+    private var currentOperationMode: OperationMode = OperationMode.DEFAULT
 
     // Feedback Views
     private lateinit var tripRepository: TripRepository
@@ -255,31 +294,72 @@ class MainActivity : AppCompatActivity() {
         // Tab Navigation Binding
         bottomNavigation = findViewById(R.id.bottomNavigation)
         scrollTabTurno = findViewById(R.id.scrollTabTurno)
+        scrollTabFiltros = findViewById(R.id.scrollTabFiltros)
         scrollTabZonas = findViewById(R.id.scrollTabZonas)
         scrollTabAjustes = findViewById(R.id.scrollTabAjustes)
         cardPermissionWarning = findViewById(R.id.cardPermissionWarning)
         tvAssistantStatusChip = findViewById(R.id.tvAssistantStatusChip)
         btnHelp = findViewById(R.id.btnHelp)
+        btnHeaderAjustes = findViewById(R.id.btnHeaderAjustes)
         btnToggleDiagnostics = findViewById(R.id.btnToggleDiagnostics)
         layoutDiagnosticsContent = findViewById(R.id.layoutDiagnosticsContent)
         tvToggleDiagnosticsIcon = findViewById(R.id.tvToggleDiagnosticsIcon)
+
+        // Master Activation & Mode Views Binding
+        tvBotStatusBadge = findViewById(R.id.tvBotStatusBadge)
+        tvBotStatusTitle = findViewById(R.id.tvBotStatusTitle)
+        tvBotStatusSubtitle = findViewById(R.id.tvBotStatusSubtitle)
+        tvModeHelp = findViewById(R.id.tvModeHelp)
+        btnModeRendimiento = findViewById(R.id.btnModeRendimiento)
+        btnModeVelocidad = findViewById(R.id.btnModeVelocidad)
+        btnModeDestino = findViewById(R.id.btnModeDestino)
+        tvModeDescription = findViewById(R.id.tvModeDescription)
+        cardContextualDestino = findViewById(R.id.cardContextualDestino)
+        cardContextualVelocidad = findViewById(R.id.cardContextualVelocidad)
+        cardContextualRendimiento = findViewById(R.id.cardContextualRendimiento)
+        spSavedDestinations = findViewById(R.id.spSavedDestinations)
+        etMaxDestinationDeviationKm = findViewById(R.id.etMaxDestinationDeviationKm)
+        etMaxSpeedPickupMinutes = findViewById(R.id.etMaxSpeedPickupMinutes)
+        etMaxSpeedPickupDistanceKm = findViewById(R.id.etMaxSpeedPickupDistanceKm)
+        etQuickMinRate = findViewById(R.id.etQuickMinRate)
+
+        // Rendimiento SeekBars Binding
+        tvRendimientoPriceValue = findViewById(R.id.tvRendimientoPriceValue)
+        sbRendimientoPrice = findViewById(R.id.sbRendimientoPrice)
+        tvRendimientoPickupValue = findViewById(R.id.tvRendimientoPickupValue)
+        sbRendimientoPickup = findViewById(R.id.sbRendimientoPickup)
+        tvRendimientoTripValue = findViewById(R.id.tvRendimientoTripValue)
+        sbRendimientoTrip = findViewById(R.id.sbRendimientoTrip)
+        tvRendimientoPriceHelp = findViewById(R.id.tvRendimientoPriceHelp)
+        tvRendimientoPickupHelp = findViewById(R.id.tvRendimientoPickupHelp)
+        tvRendimientoTripHelp = findViewById(R.id.tvRendimientoTripHelp)
 
         bottomNavigation.setOnItemSelectedListener { item ->
             when (item.itemId) {
                 R.id.nav_turno -> {
                     scrollTabTurno.visibility = View.VISIBLE
+                    scrollTabFiltros.visibility = View.GONE
+                    scrollTabZonas.visibility = View.GONE
+                    scrollTabAjustes.visibility = View.GONE
+                    true
+                }
+                R.id.nav_filtros -> {
+                    scrollTabTurno.visibility = View.GONE
+                    scrollTabFiltros.visibility = View.VISIBLE
                     scrollTabZonas.visibility = View.GONE
                     scrollTabAjustes.visibility = View.GONE
                     true
                 }
                 R.id.nav_zonas -> {
                     scrollTabTurno.visibility = View.GONE
+                    scrollTabFiltros.visibility = View.GONE
                     scrollTabZonas.visibility = View.VISIBLE
                     scrollTabAjustes.visibility = View.GONE
                     true
                 }
                 R.id.nav_ajustes -> {
                     scrollTabTurno.visibility = View.GONE
+                    scrollTabFiltros.visibility = View.GONE
                     scrollTabZonas.visibility = View.GONE
                     scrollTabAjustes.visibility = View.VISIBLE
                     true
@@ -287,6 +367,28 @@ class MainActivity : AppCompatActivity() {
                 else -> false
             }
         }
+
+        btnHeaderAjustes.setOnClickListener {
+            bottomNavigation.selectedItemId = R.id.nav_ajustes
+        }
+
+        btnModeRendimiento.setOnClickListener {
+            applyOperationMode(OperationMode.RENDIMIENTO)
+        }
+        btnModeVelocidad.setOnClickListener {
+            applyOperationMode(OperationMode.VELOCIDAD)
+        }
+        btnModeDestino.setOnClickListener {
+            applyOperationMode(OperationMode.DESTINO)
+        }
+
+        tvModeHelp.setOnClickListener {
+            showModeHelpDialog()
+        }
+
+        setupDestinationSpinner()
+        setupQuickRateSync()
+        setupRendimientoSeekBars()
 
         btnHelp.setOnClickListener {
             showHudHelpDialog()
@@ -850,14 +952,237 @@ class MainActivity : AppCompatActivity() {
             cardPermissionWarning.visibility = View.GONE
             tvAssistantStatusChip.text = "🟢 ACTIVO"
             tvAssistantStatusChip.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#059669"))
+            tvBotStatusBadge.text = "🟢 BOT ACTIVADO"
+            tvBotStatusBadge.setTextColor(Color.parseColor("#10B981"))
+            tvBotStatusTitle.text = "BOT ACTIVADO"
+            tvBotStatusSubtitle.text = "Asistente escaneando ofertas en pantalla automáticamente."
+            btnOcrPermission.text = "Detener bot"
+            btnOcrPermission.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#EF4444"))
         } else if (hasOverlay && hasAccessibility) {
             cardPermissionWarning.visibility = View.GONE
             tvAssistantStatusChip.text = "⭕ INICIAR"
             tvAssistantStatusChip.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#F59E0B"))
+            tvBotStatusBadge.text = "🟡 TOCA PARA ACTIVAR"
+            tvBotStatusBadge.setTextColor(Color.parseColor("#F59E0B"))
+            tvBotStatusTitle.text = "BOT DESACTIVADO"
+            tvBotStatusSubtitle.text = "Toca para activar el asistente de análisis automático de viajes."
+            btnOcrPermission.text = "Activar bot"
+            btnOcrPermission.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#EA580C"))
         } else {
             cardPermissionWarning.visibility = View.VISIBLE
             tvAssistantStatusChip.text = "⚠️ PERMISOS"
             tvAssistantStatusChip.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#DC2626"))
+            tvBotStatusBadge.text = "⚠️ SE REQUIEREN PERMISOS"
+            tvBotStatusBadge.setTextColor(Color.parseColor("#EF4444"))
+            tvBotStatusTitle.text = "PERMISOS PENDIENTES"
+            tvBotStatusSubtitle.text = "Concedé ventana flotante y accesibilidad para continuar."
+            btnOcrPermission.text = "Activar bot"
+            btnOcrPermission.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#EA580C"))
+        }
+    }
+
+    private fun applyOperationMode(mode: OperationMode, saveToPrefs: Boolean = true) {
+        currentOperationMode = mode
+
+        // Update mode pill backgrounds
+        btnModeRendimiento.setBackgroundResource(
+            if (mode == OperationMode.RENDIMIENTO) R.drawable.bg_mode_pill_rendimiento_selected
+            else R.drawable.bg_mode_pill_unselected
+        )
+        btnModeRendimiento.setTextColor(
+            if (mode == OperationMode.RENDIMIENTO) Color.WHITE
+            else Color.parseColor("#94A3B8")
+        )
+
+        btnModeVelocidad.setBackgroundResource(
+            if (mode == OperationMode.VELOCIDAD) R.drawable.bg_mode_pill_velocidad_selected
+            else R.drawable.bg_mode_pill_unselected
+        )
+        btnModeVelocidad.setTextColor(
+            if (mode == OperationMode.VELOCIDAD) Color.WHITE
+            else Color.parseColor("#94A3B8")
+        )
+
+        btnModeDestino.setBackgroundResource(
+            if (mode == OperationMode.DESTINO) R.drawable.bg_mode_pill_destino_selected
+            else R.drawable.bg_mode_pill_unselected
+        )
+        btnModeDestino.setTextColor(
+            if (mode == OperationMode.DESTINO) Color.WHITE
+            else Color.parseColor("#94A3B8")
+        )
+
+        // Update description caption
+        tvModeDescription.text = mode.description
+
+        // Update contextual cards visibility
+        cardContextualRendimiento.visibility = if (mode == OperationMode.RENDIMIENTO) View.VISIBLE else View.GONE
+        cardContextualVelocidad.visibility = if (mode == OperationMode.VELOCIDAD) View.VISIBLE else View.GONE
+        cardContextualDestino.visibility = if (mode == OperationMode.DESTINO) View.VISIBLE else View.GONE
+
+        if (saveToPrefs) {
+            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putString(KEY_OPERATION_MODE, mode.id).apply()
+            Toast.makeText(this, "Modo ${mode.title} activado 🎯", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showModeHelpDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("🎯 Modos de Operación")
+            .setMessage(
+                "• 🟢 Rendimiento:\nPrioriza el margen neto de cada carrera ($/km y $/h). Ideal para trabajar con calma y maximizar el rendimiento de la nafta.\n\n" +
+                "• 🔵 Velocidad:\nPrioriza viajes con recogida inmediata (<5 min) y distancias cortas. Ideal para horas de alta demanda o rotación rápida.\n\n" +
+                "• 🟠 Destino:\nSolo admite carreras que terminen cerca de tu destino guardado (ej. Casa). Ideal al final del turno para no regresar vacío."
+            )
+            .setPositiveButton("Entendido", null)
+            .show()
+    }
+
+    private fun setupDestinationSpinner() {
+        val destAdapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            OperationModeConfig.DEFAULT_SAVED_DESTINATIONS
+        )
+        spSavedDestinations.adapter = destAdapter
+
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedDest = prefs.getString(KEY_SELECTED_DESTINATION, "Casa") ?: "Casa"
+        val destIdx = OperationModeConfig.DEFAULT_SAVED_DESTINATIONS.indexOf(savedDest)
+        if (destIdx >= 0) {
+            spSavedDestinations.setSelection(destIdx)
+        }
+
+        spSavedDestinations.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val selected = OperationModeConfig.DEFAULT_SAVED_DESTINATIONS.getOrNull(position) ?: "Casa"
+                prefs.edit().putString(KEY_SELECTED_DESTINATION, selected).apply()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        etMaxDestinationDeviationKm.doAfterTextChanged { text ->
+            val num = text?.toString()?.toFloatOrNull() ?: 2.0f
+            prefs.edit().putFloat(KEY_MAX_DESTINATION_DEVIATION, num).apply()
+        }
+
+        etMaxSpeedPickupMinutes.doAfterTextChanged { text ->
+            val num = text?.toString()?.toIntOrNull() ?: 5
+            prefs.edit().putInt(KEY_MAX_SPEED_PICKUP_MINUTES, num).apply()
+        }
+
+        etMaxSpeedPickupDistanceKm.doAfterTextChanged { text ->
+            val num = text?.toString()?.toFloatOrNull() ?: 1.8f
+            prefs.edit().putFloat(KEY_MAX_SPEED_PICKUP_KM, num).apply()
+        }
+    }
+
+    private fun setupQuickRateSync() {
+        etQuickMinRate.doAfterTextChanged { text ->
+            val textStr = text?.toString()?.trim() ?: ""
+            if (etMinAcceptableRate.text.toString().trim() != textStr) {
+                etMinAcceptableRate.setText(textStr)
+                val num = textStr.toFloatOrNull() ?: DEFAULT_MIN_ACCEPTABLE_RATE
+                val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                prefs.edit().putFloat(KEY_MIN_ACCEPTABLE_RATE, num).apply()
+            }
+        }
+
+        etMinAcceptableRate.doAfterTextChanged { text ->
+            val textStr = text?.toString()?.trim() ?: ""
+            if (etQuickMinRate.text.toString().trim() != textStr) {
+                etQuickMinRate.setText(textStr)
+            }
+        }
+    }
+
+    private fun setupRendimientoSeekBars() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedPrice = prefs.getFloat(KEY_RENDIMIENTO_PRICE_OBJECTIVE, DEFAULT_RENDIMIENTO_PRICE)
+        val savedPickup = prefs.getFloat(KEY_RENDIMIENTO_MAX_PICKUP, DEFAULT_RENDIMIENTO_MAX_PICKUP)
+        val savedTrip = prefs.getFloat(KEY_RENDIMIENTO_MAX_TRIP, DEFAULT_RENDIMIENTO_MAX_TRIP)
+
+        // 1. Precio objetivo ($0.30 - $1.50)
+        val priceProgress = ((savedPrice - 0.30f) / 0.01f).toInt().coerceIn(0, 120)
+        sbRendimientoPrice.progress = priceProgress
+        tvRendimientoPriceValue.text = "$%.2f/km".format(Locale.US, savedPrice)
+
+        sbRendimientoPrice.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val price = 0.30f + (progress * 0.01f)
+                tvRendimientoPriceValue.text = "$%.2f/km".format(Locale.US, price)
+                if (fromUser) {
+                    prefs.edit().putFloat(KEY_RENDIMIENTO_PRICE_OBJECTIVE, price).apply()
+                    etMinAcceptableRate.setText(String.format(Locale.US, "%.2f", price))
+                    prefs.edit().putFloat(KEY_MIN_ACCEPTABLE_RATE, price).apply()
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        // 2. Distancia máxima de recogida (0.5 km - 5.0 km, paso 0.1)
+        val pickupProgress = ((savedPickup - 0.5f) / 0.1f).toInt().coerceIn(0, 45)
+        sbRendimientoPickup.progress = pickupProgress
+        tvRendimientoPickupValue.text = if (Math.abs(savedPickup - 1.5f) < 0.05f) "1.5 km (recomendado)" else "%.1f km".format(Locale.US, savedPickup)
+
+        sbRendimientoPickup.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val dist = 0.5f + (progress * 0.1f)
+                tvRendimientoPickupValue.text = if (Math.abs(dist - 1.5f) < 0.05f) "1.5 km (recomendado)" else "%.1f km".format(Locale.US, dist)
+                if (fromUser) {
+                    prefs.edit().putFloat(KEY_RENDIMIENTO_MAX_PICKUP, dist).apply()
+                    prefs.edit().putFloat(KEY_MAX_PICKUP_KM, dist).apply()
+                    etMaxPickupDistanceKm.setText(String.format(Locale.US, "%.1f", dist))
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        // 3. Distancia máxima del viaje (0 = Sin límite; >0 = km específicos)
+        val tripProgress = if (savedTrip <= 0f) 0 else (savedTrip - 4f).toInt().coerceIn(1, 35)
+        sbRendimientoTrip.progress = tripProgress
+        tvRendimientoTripValue.text = if (savedTrip <= 0f) "Sin límite (recomendado)" else "%.0f km".format(Locale.US, savedTrip)
+
+        sbRendimientoTrip.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (progress == 0) {
+                    tvRendimientoTripValue.text = "Sin límite (recomendado)"
+                    if (fromUser) prefs.edit().putFloat(KEY_RENDIMIENTO_MAX_TRIP, 0f).apply()
+                } else {
+                    val tripKm = (4 + progress).toFloat()
+                    tvRendimientoTripValue.text = "%.0f km".format(Locale.US, tripKm)
+                    if (fromUser) prefs.edit().putFloat(KEY_RENDIMIENTO_MAX_TRIP, tripKm).apply()
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        tvRendimientoPriceHelp.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("💰 Precio objetivo")
+                .setMessage("Es la tarifa neta mínima por kilómetro que estás dispuesto a aceptar. El valor recomendado en Quito es $0.70/km para garantizar rentabilidad tras nafta y desgaste.")
+                .setPositiveButton("Entendido", null)
+                .show()
+        }
+
+        tvRendimientoPickupHelp.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("📍 Distancia máxima de recogida")
+                .setMessage("Límite de recorrido hacia el punto de inicio del pasajero. Se recomienda 1.5 km para evitar desgastar el vehículo en traslados no remunerados.")
+                .setPositiveButton("Entendido", null)
+                .show()
+        }
+
+        tvRendimientoTripHelp.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("🚗 Distancia máxima del viaje")
+                .setMessage("Límite de longitud total de la carrera. Se recomienda 'Sin límite' si la tarifa por km es favorable.")
+                .setPositiveButton("Entendido", null)
+                .show()
         }
     }
 
@@ -1154,6 +1479,13 @@ class MainActivity : AppCompatActivity() {
         etMountainZones.setText(prefs.getString(KEY_MOUNTAIN_ZONES, defaultMountainZones))
         etSupabaseUrl?.setText(prefs.getString(KEY_SUPABASE_URL, DEFAULT_SUPABASE_URL))
         etSupabaseKey?.setText(prefs.getString(KEY_SUPABASE_KEY, DEFAULT_SUPABASE_KEY))
+
+        val modeId = prefs.getString(KEY_OPERATION_MODE, OperationMode.DEFAULT.id)
+        applyOperationMode(OperationMode.fromId(modeId), saveToPrefs = false)
+        etQuickMinRate.setText(prefs.getFloat(KEY_MIN_ACCEPTABLE_RATE, DEFAULT_MIN_ACCEPTABLE_RATE).toString())
+        etMaxDestinationDeviationKm.setText(prefs.getFloat(KEY_MAX_DESTINATION_DEVIATION, 2.0f).toString())
+        etMaxSpeedPickupMinutes.setText(prefs.getInt(KEY_MAX_SPEED_PICKUP_MINUTES, 5).toString())
+        etMaxSpeedPickupDistanceKm.setText(prefs.getFloat(KEY_MAX_SPEED_PICKUP_KM, 1.8f).toString())
     }
 
     private fun saveConfig() {
@@ -1202,6 +1534,10 @@ class MainActivity : AppCompatActivity() {
             putInt(KEY_MIN_TRIPS, minTrips)
             putBoolean(KEY_REJECT_CASH, rejectCash)
             putBoolean(KEY_REJECT_MULTI_STOPS, rejectMultiStops)
+            putString(KEY_OPERATION_MODE, currentOperationMode.id)
+            putFloat(KEY_MAX_DESTINATION_DEVIATION, etMaxDestinationDeviationKm.text.toString().toFloatOrNull() ?: 2.0f)
+            putInt(KEY_MAX_SPEED_PICKUP_MINUTES, etMaxSpeedPickupMinutes.text.toString().toIntOrNull() ?: 5)
+            putFloat(KEY_MAX_SPEED_PICKUP_KM, etMaxSpeedPickupDistanceKm.text.toString().toFloatOrNull() ?: 1.8f)
             putString(KEY_DANGER_ZONES, dangerZones)
             putString(KEY_GOOD_ZONES, goodZones)
             putString(KEY_NO_RETURN_ZONES, noReturnZones)
@@ -1282,6 +1618,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        const val KEY_OPERATION_MODE = "key_operation_mode"
+        const val KEY_SELECTED_DESTINATION = "key_selected_destination"
+        const val KEY_MAX_DESTINATION_DEVIATION = "key_max_destination_deviation"
+        const val KEY_MAX_SPEED_PICKUP_MINUTES = "key_max_speed_pickup_minutes"
+        const val KEY_MAX_SPEED_PICKUP_KM = "key_max_speed_pickup_km"
+        const val KEY_RENDIMIENTO_PRICE_OBJECTIVE = "rendimiento_price_objective"
+        const val KEY_RENDIMIENTO_MAX_PICKUP = "rendimiento_max_pickup"
+        const val KEY_RENDIMIENTO_MAX_TRIP = "rendimiento_max_trip"
+        const val DEFAULT_RENDIMIENTO_PRICE = 0.70f
+        const val DEFAULT_RENDIMIENTO_MAX_PICKUP = 1.5f
+        const val DEFAULT_RENDIMIENTO_MAX_TRIP = 0f
+
         const val PREFS_NAME = "UberProfitPrefs"
         const val KEY_FUEL_PRICE = "fuel_price"
         const val KEY_KM_PER_LITER = "km_per_liter"
