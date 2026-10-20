@@ -171,7 +171,7 @@ class ScreenOcrService : Service() {
                 overlayManager.ensureHudAttached()
                 overlayManager.updateStatus(
                     status = "🟢 OCR ACTIVO",
-                    pillColor = Color.parseColor("#10B981"),
+                    pillColor = OverlayManager.COLOR_GREEN_LIGHT,
                     source = "OCR",
                     message = "Lector OCR de pantalla activo e inmune a bloqueos"
                 )
@@ -240,7 +240,7 @@ class ScreenOcrService : Service() {
             captureWidth,
             captureHeight,
             PixelFormat.RGBA_8888,
-            4
+            2
         )
 
         imageReader?.setOnImageAvailableListener({ reader ->
@@ -588,28 +588,28 @@ class ScreenOcrService : Service() {
                         if (isActiveTrip) {
                             overlayManager.updateStatus(
                                 status = "🚗 EN VIAJE",
-                                pillColor = Color.parseColor("#2563EB"),
+                                pillColor = OverlayManager.COLOR_PRIMARY_BLUE,
                                 source = "OCR",
                                 message = "Viaje en curso con pasajero"
                             )
                         } else if (isConnecting) {
                             overlayManager.updateStatus(
                                 status = "🟡 CONECTANDO",
-                                pillColor = Color.parseColor("#F59E0B"),
+                                pillColor = OverlayManager.COLOR_AMBER,
                                 source = "OCR",
                                 message = "Conectando a Uber..."
                             )
                         } else if (isOffline) {
                             overlayManager.updateStatus(
                                 status = "🔴 DESCONECTADO",
-                                pillColor = Color.parseColor("#EF4444"),
+                                pillColor = OverlayManager.COLOR_RED,
                                 source = "OCR",
                                 message = "Estás fuera de línea en Uber. Conéctate para recibir viajes."
                             )
                         } else if (isOnline) {
                             overlayManager.updateStatus(
                                 status = "🟢 EN LÍNEA",
-                                pillColor = Color.parseColor("#10B981"),
+                                pillColor = OverlayManager.COLOR_GREEN_LIGHT,
                                 source = "OCR",
                                 message = "Buscando viajes... Monitoreando ofertas."
                             )

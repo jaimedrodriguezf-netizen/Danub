@@ -93,12 +93,18 @@ class UberAccessibilityService : AccessibilityService() {
 
         // 3. Locate the single best Uber node (prioritizing offer cards and floating widgets)
         val targetInfo = findBestUberTargetNode(event)
-        val appState = stateEvaluator.evaluateState(
-            eventPackage = event.packageName?.toString(),
-            activeWindowPackage = rootInActiveWindow?.packageName?.toString(),
-            hasOfferCard = targetInfo != null,
-            wasUberForeground = wasUberInForeground
-        )
+        val activeRootForState = rootInActiveWindow
+        val activeWindowPackage = activeRootForState?.packageName?.toString()
+        val appState = try {
+            stateEvaluator.evaluateState(
+                eventPackage = event.packageName?.toString(),
+                activeWindowPackage = activeWindowPackage,
+                hasOfferCard = targetInfo != null,
+                wasUberForeground = wasUberInForeground
+            )
+        } finally {
+            activeRootForState?.recycle()
+        }
 
         when (appState) {
             UberAppState.BACKGROUND -> {
@@ -107,7 +113,7 @@ class UberAccessibilityService : AccessibilityService() {
                 overlayManager.setUberForeground(false)
                 overlayManager.updateStatus(
                     status = "⏸️ ESPERA",
-                    pillColor = Color.parseColor("#64748B"),
+                    pillColor = OverlayManager.COLOR_TEXT_MUTED,
                     source = "STANDBY",
                     message = "Esperando ofertas o notificaciones de Uber..."
                 )
@@ -157,7 +163,7 @@ class UberAccessibilityService : AccessibilityService() {
                                     ScreenOcrService.notifyTripCompletedDetected()
                                     overlayManager.updateStatus(
                                         status = "🏁 VIAJE COMPLETADO",
-                                        pillColor = Color.parseColor("#10B981"),
+                                        pillColor = OverlayManager.COLOR_GREEN_LIGHT,
                                         source = "UBER",
                                         message = "Viaje finalizado"
                                     )
@@ -165,7 +171,7 @@ class UberAccessibilityService : AccessibilityService() {
                                     ScreenOcrService.notifyInTripDetected()
                                     overlayManager.updateStatus(
                                         status = "🚗 EN VIAJE",
-                                        pillColor = Color.parseColor("#2563EB"),
+                                        pillColor = OverlayManager.COLOR_PRIMARY_BLUE,
                                         source = "UBER",
                                         message = "Viaje en curso con pasajero"
                                     )
@@ -211,7 +217,7 @@ class UberAccessibilityService : AccessibilityService() {
                                         isConnecting -> {
                                             overlayManager.updateStatus(
                                                 status = "🟡 CONECTANDO",
-                                                pillColor = Color.parseColor("#F59E0B"),
+                                                pillColor = OverlayManager.COLOR_AMBER,
                                                 source = "UBER",
                                                 message = "Conectando a Uber..."
                                             )
@@ -219,7 +225,7 @@ class UberAccessibilityService : AccessibilityService() {
                                         isPaused -> {
                                             overlayManager.updateStatus(
                                                 status = "⏸️ EN PAUSA",
-                                                pillColor = Color.parseColor("#F59E0B"),
+                                                pillColor = OverlayManager.COLOR_AMBER,
                                                 source = "UBER",
                                                 message = "Solicitudes en pausa en Uber."
                                             )
@@ -229,7 +235,7 @@ class UberAccessibilityService : AccessibilityService() {
                                             ScreenOcrService.setDriverOffline(false)
                                             overlayManager.updateStatus(
                                                 status = "🟢 EN LÍNEA",
-                                                pillColor = Color.parseColor("#10B981"),
+                                                pillColor = OverlayManager.COLOR_GREEN_LIGHT,
                                                 source = "UBER",
                                                 message = "Buscando viajes... Monitoreando ofertas."
                                             )
@@ -239,7 +245,7 @@ class UberAccessibilityService : AccessibilityService() {
                                             ScreenOcrService.setDriverOffline(true)
                                             overlayManager.updateStatus(
                                                 status = "🔴 DESCONECTADO",
-                                                pillColor = Color.parseColor("#EF4444"),
+                                                pillColor = OverlayManager.COLOR_RED,
                                                 source = "UBER",
                                                 message = "Estás fuera de línea en Uber. Conéctate para recibir viajes."
                                             )
@@ -247,7 +253,7 @@ class UberAccessibilityService : AccessibilityService() {
                                         else -> {
                                             overlayManager.updateStatus(
                                                 status = "🟢 UBER ABIERTO",
-                                                pillColor = Color.parseColor("#10B981"),
+                                                pillColor = OverlayManager.COLOR_GREEN_LIGHT,
                                                 source = "UBER",
                                                 message = "Monitoreando Uber..."
                                             )
@@ -257,7 +263,7 @@ class UberAccessibilityService : AccessibilityService() {
                             }
                         }
                     } finally {
-                        if (rootInActiveWindow != null) {
+                        if (rootNode != event.source) {
                             try { rootNode.recycle() } catch (e: Exception) {}
                         }
                     }
@@ -378,7 +384,7 @@ class UberAccessibilityService : AccessibilityService() {
                         if (!overlayManager.isOfferActive) {
                             overlayManager.updateStatus(
                                 status = "🚗 VIAJE DETECTADO",
-                                pillColor = Color.parseColor("#334155"),
+                                pillColor = OverlayManager.COLOR_SLATE_BORDER,
                                 source = sourceBadge,
                                 message = snippet
                             )
@@ -386,7 +392,7 @@ class UberAccessibilityService : AccessibilityService() {
                     } else if (isConnecting) {
                         overlayManager.updateStatus(
                             status = "🟡 CONECTANDO",
-                            pillColor = Color.parseColor("#F59E0B"),
+                            pillColor = OverlayManager.COLOR_AMBER,
                             source = "UBER",
                             message = "Conectando a Uber..."
                         )
@@ -394,7 +400,7 @@ class UberAccessibilityService : AccessibilityService() {
                         com.uberprofit.calculator.util.AppLogger.i("ACCESSIBILITY", "Estado Uber: ⏸️ EN PAUSA")
                         overlayManager.updateStatus(
                             status = "⏸️ EN PAUSA",
-                            pillColor = Color.parseColor("#F59E0B"),
+                            pillColor = OverlayManager.COLOR_AMBER,
                             source = "UBER",
                             message = "Solicitudes en pausa en Uber."
                         )
@@ -402,7 +408,7 @@ class UberAccessibilityService : AccessibilityService() {
                         com.uberprofit.calculator.util.AppLogger.i("ACCESSIBILITY", "Estado Uber: 🔴 DESCONECTADO")
                         overlayManager.updateStatus(
                             status = "🔴 DESCONECTADO",
-                            pillColor = Color.parseColor("#EF4444"),
+                            pillColor = OverlayManager.COLOR_RED,
                             source = "UBER",
                             message = "Estás fuera de línea en Uber. Conéctate para recibir viajes."
                         )
@@ -410,14 +416,14 @@ class UberAccessibilityService : AccessibilityService() {
                         com.uberprofit.calculator.util.AppLogger.i("ACCESSIBILITY", "Estado Uber: 🟢 EN LÍNEA")
                         overlayManager.updateStatus(
                             status = "🟢 EN LÍNEA",
-                            pillColor = Color.parseColor("#10B981"),
+                            pillColor = OverlayManager.COLOR_GREEN_LIGHT,
                             source = "UBER",
                             message = "Buscando viajes... Monitoreando ofertas."
                         )
                     } else {
                         overlayManager.updateStatus(
                             status = "🟢 UBER ABIERTO",
-                            pillColor = Color.parseColor("#10B981"),
+                            pillColor = OverlayManager.COLOR_GREEN_LIGHT,
                             source = "UBER",
                             message = "Monitoreando Uber..."
                         )
@@ -564,7 +570,7 @@ class UberAccessibilityService : AccessibilityService() {
             ScreenOcrService.notifyTripCompletedDetected()
             overlayManager.updateStatus(
                 status = "🏁 VIAJE COMPLETADO",
-                pillColor = Color.parseColor("#10B981"),
+                pillColor = OverlayManager.COLOR_GREEN_LIGHT,
                 source = "UBER",
                 message = "Viaje finalizado"
             )
@@ -583,7 +589,7 @@ class UberAccessibilityService : AccessibilityService() {
             ScreenOcrService.notifyInTripDetected()
             overlayManager.updateStatus(
                 status = "🚗 EN VIAJE",
-                pillColor = Color.parseColor("#2563EB"),
+                pillColor = OverlayManager.COLOR_PRIMARY_BLUE,
                 source = "UBER",
                 message = "Viaje en curso con pasajero"
             )
@@ -593,7 +599,7 @@ class UberAccessibilityService : AccessibilityService() {
         if (combined.contains("conectando") || combined.contains("iniciando sesión") || combined.contains("cargando...")) {
             overlayManager.updateStatus(
                 status = "🟡 CONECTANDO",
-                pillColor = Color.parseColor("#F59E0B"),
+                pillColor = OverlayManager.COLOR_AMBER,
                 source = "UBER",
                 message = "Conectando a Uber..."
             )
@@ -603,7 +609,7 @@ class UberAccessibilityService : AccessibilityService() {
         if (combined.contains("en pausa") || combined.contains("solicitudes en pausa") || combined.contains("pausar solicitudes")) {
             overlayManager.updateStatus(
                 status = "⏸️ EN PAUSA",
-                pillColor = Color.parseColor("#F59E0B"),
+                pillColor = OverlayManager.COLOR_AMBER,
                 source = "UBER",
                 message = "Solicitudes en pausa en Uber."
             )
@@ -626,7 +632,7 @@ class UberAccessibilityService : AccessibilityService() {
             ScreenOcrService.setDriverOffline(false)
             overlayManager.updateStatus(
                 status = "🟢 EN LÍNEA",
-                pillColor = Color.parseColor("#10B981"),
+                pillColor = OverlayManager.COLOR_GREEN_LIGHT,
                 source = "UBER",
                 message = "Buscando viajes... Monitoreando ofertas."
             )
@@ -652,7 +658,7 @@ class UberAccessibilityService : AccessibilityService() {
             ScreenOcrService.setDriverOffline(true)
             overlayManager.updateStatus(
                 status = "🔴 DESCONECTADO",
-                pillColor = Color.parseColor("#EF4444"),
+                pillColor = OverlayManager.COLOR_RED,
                 source = "UBER",
                 message = "Estás fuera de línea en Uber. Conéctate para recibir viajes."
             )
@@ -664,14 +670,23 @@ class UberAccessibilityService : AccessibilityService() {
 
     private fun findBestUberTargetNode(event: AccessibilityEvent?): Pair<AccessibilityNodeInfo, String>? {
         val eventPkg = event?.packageName?.toString().orEmpty()
-        val isUberForeground = isUberPackage(eventPkg) || isUberPackage(rootInActiveWindow?.packageName?.toString().orEmpty())
+        val activeRoot = rootInActiveWindow
+        val isUberForeground = isUberPackage(eventPkg) || isUberPackage(activeRoot?.packageName?.toString().orEmpty())
 
         // Fast path for foreground Uber: avoid querying all system windows!
-        if (isUberForeground) {
-            rootInActiveWindow?.let { activeRoot ->
+        if (isUberForeground && activeRoot != null) {
+            var returnedCard: AccessibilityNodeInfo? = null
+            try {
                 if (isUberPackage(activeRoot.packageName?.toString().orEmpty())) {
                     val card = findOfferCard(activeRoot)
-                    if (card != null) return card to "PANTALLA"
+                    if (card != null) {
+                        returnedCard = card
+                        return card to "PANTALLA"
+                    }
+                }
+            } finally {
+                if (returnedCard == null) {
+                    try { activeRoot.recycle() } catch (_: Exception) {}
                 }
             }
             event?.source?.let { source ->
@@ -681,6 +696,8 @@ class UberAccessibilityService : AccessibilityService() {
                 }
             }
             return null
+        } else {
+            try { activeRoot?.recycle() } catch (_: Exception) {}
         }
 
         // 1. Priority: Floating Overlay Window (Uber widget floating over Google Maps / Waze)
@@ -688,19 +705,27 @@ class UberAccessibilityService : AccessibilityService() {
             val screenWindows = windows
             for (window in screenWindows) {
                 val root = window.root ?: continue
-                var pkg = root.packageName?.toString().orEmpty()
-                if (pkg.isEmpty() && root.childCount > 0) {
-                    try {
-                        pkg = root.getChild(0)?.packageName?.toString().orEmpty()
-                    } catch (e: Exception) {
-                        // ignore
+                var returnedCard: AccessibilityNodeInfo? = null
+                try {
+                    var pkg = root.packageName?.toString().orEmpty()
+                    if (pkg.isEmpty() && root.childCount > 0) {
+                        try {
+                            pkg = root.getChild(0)?.packageName?.toString().orEmpty()
+                        } catch (e: Exception) {
+                            // ignore
+                        }
                     }
-                }
-                val isSystemUi = pkg.contains("systemui")
-                if (isUberPackage(pkg) || isSystemUi) {
-                    val card = findOfferCard(root)
-                    if (card != null) {
-                        return card to (if (isSystemUi) "NOTIFICACIÓN (BANNER)" else "VENTANA FLOTANTE")
+                    val isSystemUi = pkg.contains("systemui")
+                    if (isUberPackage(pkg) || isSystemUi) {
+                        val card = findOfferCard(root)
+                        if (card != null) {
+                            returnedCard = card
+                            return card to (if (isSystemUi) "NOTIFICACIÓN (BANNER)" else "VENTANA FLOTANTE")
+                        }
+                    }
+                } finally {
+                    if (returnedCard == null) {
+                        try { root.recycle() } catch (_: Exception) {}
                     }
                 }
             }
@@ -950,21 +975,21 @@ class UberAccessibilityService : AccessibilityService() {
                 } else if (isOfflineNotif) {
                     overlayManager.updateStatus(
                         status = "🔴 DESCONECTADO",
-                        pillColor = Color.parseColor("#EF4444"),
+                        pillColor = OverlayManager.COLOR_RED,
                         source = "NOTIF (ACC)",
                         message = fullText
                     )
                 } else if (isOnlineNotif) {
                     overlayManager.updateStatus(
                         status = "🟢 EN LÍNEA",
-                        pillColor = Color.parseColor("#10B981"),
+                        pillColor = OverlayManager.COLOR_GREEN_LIGHT,
                         source = "NOTIF (ACC)",
                         message = fullText
                     )
                 } else {
                     overlayManager.updateStatus(
                         status = "🔔 AVISO UBER",
-                        pillColor = Color.parseColor("#3B82F6"),
+                        pillColor = OverlayManager.COLOR_PRIMARY_BLUE,
                         source = "NOTIF (ACC)",
                         message = fullText
                     )
