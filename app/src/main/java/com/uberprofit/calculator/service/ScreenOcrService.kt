@@ -121,6 +121,9 @@ class ScreenOcrService : Service() {
     private var captureHeight = 1600
     private var captureDensity = 266
 
+    // Pre-allocated reusable buffer to eliminate GC allocations on every frame
+    private var rawBufferBitmap: Bitmap? = null
+
     override fun onCreate() {
         super.onCreate()
         activeInstance = this
@@ -437,29 +440,24 @@ class ScreenOcrService : Service() {
             val pixelStride = planes[0].pixelStride
             val rowStride = planes[0].rowStride
             val rowPadding = rowStride - pixelStride * captureWidth
+            val targetWidth = captureWidth + rowPadding / pixelStride
 
-            val bitmap = Bitmap.createBitmap(
-                captureWidth + rowPadding / pixelStride,
-                captureHeight,
-                Bitmap.Config.ARGB_8888
-            )
-            bitmap.copyPixelsFromBuffer(buffer)
-
-            val fullBitmap = if (rowPadding == 0) {
-                bitmap
-            } else {
-                val cropped = Bitmap.createBitmap(bitmap, 0, 0, captureWidth, captureHeight)
-                bitmap.recycle()
-                cropped
+            // Allocate or reuse single cached buffer to eliminate memory churn
+            var cached = rawBufferBitmap
+            if (cached == null || cached.isRecycled || cached.width != targetWidth || cached.height != captureHeight) {
+                cached?.recycle()
+                cached = Bitmap.createBitmap(targetWidth, captureHeight, Bitmap.Config.ARGB_8888)
+                rawBufferBitmap = cached
             }
 
+            buffer.rewind()
+            cached.copyPixelsFromBuffer(buffer)
+
             val roi = roiCalculator.calculateOfferCardRoi(captureWidth, captureHeight)
-            if (roi.height > 0 && roi.top > 0) {
-                val roiBitmap = Bitmap.createBitmap(fullBitmap, roi.left, roi.top, roi.width, roi.height)
-                fullBitmap.recycle()
-                roiBitmap
+            if (roi.height > 0 && roi.top >= 0 && roi.width > 0 && (roi.top + roi.height <= captureHeight) && (roi.left + roi.width <= targetWidth)) {
+                Bitmap.createBitmap(cached, roi.left, roi.top, roi.width, roi.height)
             } else {
-                fullBitmap
+                Bitmap.createBitmap(cached, 0, 0, captureWidth, captureHeight)
             }
         } catch (t: Throwable) {
             Log.e(TAG, "Error creando Bitmap desde Image: ${t.message}")
@@ -504,6 +502,10 @@ class ScreenOcrService : Service() {
                         AppLogger.i(
                             TAG,
                             "✅ Oferta estabilizada ($actionStr): Tarifa=$${String.format(java.util.Locale.US, "%.2f", evaluation.offer.pay)}, Dist=${evaluation.offer.totalDistanceKm}km, Dur=${evaluation.offer.totalDurationMinutes}min -> Veredicto=${evaluation.category}"
+                        )
+                        AppLogger.i(
+                            "DISPARO_OCR",
+                            "🎯 [OFERTA OCR DETECTADA] Tarifa=$${String.format(java.util.Locale.US, "%.2f", evaluation.offer.pay)} · ${evaluation.offer.totalDistanceKm}km -> ${evaluation.category}"
                         )
                     }
                     is StabilizationResult.Retain -> {
@@ -573,6 +575,15 @@ class ScreenOcrService : Service() {
                                         lower.contains("cobro en efectivo") ||
                                         lower.contains("completar uberx") ||
                                         lower.contains("completar viaje")
+
+                val statusDesc = when {
+                    isOnline -> "En línea (Buscando viajes)"
+                    isOffline -> "Desconectado"
+                    isActiveTrip -> "En viaje activo"
+                    isCompletedScreen -> "Viaje finalizado"
+                    else -> text.lines().firstOrNull { it.isNotBlank() } ?: "Sin texto"
+                }
+                AppLogger.i("DISPARO_OCR", "🔍 [OCR PANTALLA] Sin tarjeta de oferta. Estado: '$statusDesc'")
 
                 if (hasTripMarker) {
                     val snippet = if (text.length > 100) text.take(100) + "..." else text
@@ -661,7 +672,9 @@ class ScreenOcrService : Service() {
             virtualDisplay?.release()
             imageReader?.close()
             mediaProjection?.stop()
-            textRecognizer?.close()
+            rawBufferBitmap?.recycle()
+        rawBufferBitmap = null
+        textRecognizer?.close()
         } catch (e: Exception) {
             Log.e(TAG, "Error liberando recursos: ${e.message}")
         }

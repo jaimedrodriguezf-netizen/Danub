@@ -132,21 +132,8 @@ class TripRepository(
      * Returns the inserted row ID if accepted, or null if filtered out / duplicate.
      */
     suspend fun saveEvaluation(evaluation: TripEvaluation): Long? = withContext(Dispatchers.IO) {
-        if (!persistencePolicy.tryAcceptForPersistence(evaluation)) {
-            AppLogger.d(TAG, "Oferta no califica o duplicada para persistencia: Veredicto=${evaluation.category}")
-            return@withContext null
-        }
-
-        val entity = TripEntity.fromEvaluation(evaluation)
-        val insertedId = dao.insertTrip(entity)
-        AppLogger.i(TAG, "💾 Viaje persistido en base de datos: ID=$insertedId, Tarifa=$${evaluation.offer.pay}, Cat=${evaluation.category}")
-        
-        // Attempt immediate direct cloud sync so offers are never lost to background OS throttling
-        val syncedDirectly = tryDirectCloudSync(insertedId, entity)
-        if (!syncedDirectly) {
-            scheduleCloudSync()
-        }
-        insertedId
+        // Disabled: Trip recording removed per user directive to focus purely on real-time mode evaluation
+        null
     }
 
     private suspend fun tryDirectCloudSync(insertedId: Long, entity: TripEntity): Boolean {
@@ -179,19 +166,10 @@ class TripRepository(
     }
 
     fun scheduleCloudSync() {
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .build()
-
-        val syncRequest = OneTimeWorkRequestBuilder<SupabaseSyncWorker>()
-            .setConstraints(constraints)
-            .build()
-
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            SYNC_WORK_NAME,
-            ExistingWorkPolicy.REPLACE,
-            syncRequest
-        )
+        // Disabled: Trip recording and sync worker removed per user directive
+        try {
+            WorkManager.getInstance(context).cancelUniqueWork(SYNC_WORK_NAME)
+        } catch (_: Exception) {}
     }
 
     companion object {

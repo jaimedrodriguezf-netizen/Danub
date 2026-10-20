@@ -803,15 +803,15 @@
                         android:visibility="gone" />
                 </LinearLayout>
 
-                <!-- Card: Turno de Hoy (Historial y Meta Diaria) -->
+                <!-- Card: Consola de Monitoreo de Disparos OCR en Tiempo Real -->
                 <LinearLayout
-                    android:id="@+id/cardDailyShift"
+                    android:id="@+id/cardLiveOcrConsole"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginBottom="16dp"
                     android:background="@drawable/bg_card_rounded"
                     android:orientation="vertical"
-                    android:padding="16dp"
-                    android:visibility="gone">
+                    android:padding="16dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -823,356 +823,91 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="🏁 Turno de Hoy"
+                            android:text="📟 Consola de Disparos OCR"
                             android:textColor="@color/text_primary"
-                            android:textSize="18sp"
+                            android:textSize="15sp"
                             android:textStyle="bold" />
 
                         <TextView
-                            android:id="@+id/tvDailyShiftTripCount"
+                            android:id="@+id/tvConsoleStatusDot"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:background="@drawable/bg_debug_tag"
+                            android:backgroundTint="#059669"
                             android:paddingStart="8dp"
-                            android:paddingTop="3dp"
+                            android:paddingTop="2dp"
                             android:paddingEnd="8dp"
-                            android:paddingBottom="3dp"
-                            android:text="0 viajes"
+                            android:paddingBottom="2dp"
+                            android:text="EN VIVO"
                             android:textColor="@color/white"
-                            android:textSize="12sp"
+                            android:textSize="10.5sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <!-- Meta $60 USD Netos -->
-                    <TextView
-                        android:id="@+id/tvDailyGoalHeader"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="Meta Diaria: $60.00 USD Netos"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <!-- Barra de Progreso a la Meta -->
-                    <ProgressBar
-                        android:id="@+id/pbDailyGoal"
-                        style="@android:style/Widget.ProgressBar.Horizontal"
-                        android:layout_width="match_parent"
-                        android:layout_height="10dp"
-                        android:layout_marginTop="6dp"
-                        android:max="100"
-                        android:progress="0"
-                        android:progressTint="#10B981" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/tvDailyNetProfit"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="Neto: $0.00 (0%)"
-                            android:textColor="#10B981"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvDailyRemaining"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Faltan: $60.00"
-                            android:textColor="@color/text_muted"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-
-                    <!-- Desglose Bruto vs Costos -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:background="@drawable/bg_tip_box"
-                        android:orientation="vertical"
-                        android:padding="12dp">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="horizontal">
-
-                            <TextView
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:text="Tarifa Bruta Cobrada:"
-                                android:textColor="@color/text_secondary"
-                                android:textSize="12.5sp" />
-
-                            <TextView
-                                android:id="@+id/tvDailyGrossFare"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="$0.00"
-                                android:textColor="@color/text_primary"
-                                android:textSize="13sp"
-                                android:textStyle="bold" />
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:orientation="horizontal">
-
-                            <TextView
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:text="Costos (Nafta+Desgaste):"
-                                android:textColor="@color/text_secondary"
-                                android:textSize="12.5sp" />
-
-                            <TextView
-                                android:id="@+id/tvDailyOperatingCost"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="-$0.00"
-                                android:textColor="#EF4444"
-                                android:textSize="13sp"
-                                android:textStyle="bold" />
-                        </LinearLayout>
-
-                        <!-- Comparador con Uber -->
-                        <LinearLayout
-                            android:id="@+id/layoutUberComparison"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:orientation="vertical"
-                            android:visibility="gone">
-
-                            <View
-                                android:layout_width="match_parent"
-                                android:layout_height="1dp"
-                                android:layout_marginTop="4dp"
-                                android:layout_marginBottom="4dp"
-                                android:background="#334155" />
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:orientation="horizontal">
-
-                                <TextView
-                                    android:id="@+id/tvUberReportedTitle"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:text="Saldo Reportado en Uber:"
-                                    android:textColor="@color/text_secondary"
-                                    android:textSize="12.5sp" />
-
-                                <TextView
-                                    android:id="@+id/tvUberReportedTotal"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="$0.00"
-                                    android:textColor="#F59E0B"
-                                    android:textSize="13sp"
-                                    android:textStyle="bold" />
-                            </LinearLayout>
-
-                            <TextView
-                                android:id="@+id/tvUberDiscrepancyDelta"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:text="Diferencia: +$0.00 (Incentivos Boost / Ajustes de Uber)"
-                                android:textColor="#F59E0B"
-                                android:textSize="11.5sp" />
-                        </LinearLayout>
-                    </LinearLayout>
-
-                    <!-- Consejo Táctico según Horario de Quito -->
-                    <TextView
-                        android:id="@+id/tvDailyTacticalTip"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:background="@drawable/bg_tip_box"
-                        android:lineSpacingExtra="3dp"
-                        android:padding="12dp"
-                        android:text="📍 Táctica Quito: Analizando horario..."
-                        android:textColor="@color/text_tip"
-                        android:textSize="12sp" />
-
-                    <!-- Lista de Viajes Completados -->
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:text="Viajes del Turno:"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <!-- Contenedor dinámico de viajes -->
-                    <LinearLayout
-                        android:id="@+id/layoutDailyTripsList"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:orientation="vertical" />
-
-                    <TextView
-                        android:id="@+id/tvNoDailyTripsNotice"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="Aún no se han completado viajes en el turno de hoy."
+                        android:layout_marginTop="3dp"
+                        android:text="Muestra en tiempo real qué evento o notificación activa la lectura."
                         android:textColor="@color/text_muted"
-                        android:textSize="12.5sp" />
+                        android:textSize="11.5sp" />
 
-                </LinearLayout>
+                    <!-- Ventana de Consola / Terminal -->
+                    <ScrollView
+                        android:id="@+id/scrollMainLogs"
+                        android:layout_width="match_parent"
+                        android:layout_height="140dp"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_input_rounded"
+                        android:padding="8dp">
 
-                <!-- Card: Bitácora Diaria (Odómetro y Gasolina) -->
-                <LinearLayout
-                    android:id="@+id/cardOdometerFuel"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:background="@drawable/bg_card_rounded"
-                    android:orientation="vertical"
-                    android:padding="16dp"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="⛽ Bitácora: Odómetro y Gasolina"
-                        android:textColor="@color/text_primary"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Registrá km de tu auto y carga de nafta para auditar tu gasto real."
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
+                        <TextView
+                            android:id="@+id/tvMainLiveLogs"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:text="Esperando eventos de Uber..."
+                            android:textColor="#38BDF8"
+                            android:textSize="11sp" />
+                    </ScrollView>
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
+                        android:layout_marginTop="8dp"
                         android:orientation="horizontal">
 
-                        <LinearLayout
+                        <Button
+                            android:id="@+id/btnClearMainLogs"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="6dp"
+                            android:layout_height="36dp"
+                            android:layout_marginEnd="4dp"
                             android:layout_weight="1"
-                            android:orientation="vertical">
+                            android:background="@drawable/bg_card_rounded"
+                            android:backgroundTint="#334155"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:text="Limpiar"
+                            android:textColor="@color/white"
+                            android:textSize="11.5sp" />
 
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Km Inicial:"
-                                android:textColor="@color/text_secondary"
-                                android:textSize="12sp" />
-
-                            <EditText
-                                android:id="@+id/etDailyOdometerStart"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                android:background="@drawable/bg_input_rounded"
-                                android:hint="Ej: 124500"
-                                android:inputType="numberDecimal"
-                                android:padding="10dp"
-                                android:textColor="@color/text_primary"
-                                android:textColorHint="@color/text_muted"
-                                android:textSize="14sp" />
-                        </LinearLayout>
-
-                        <LinearLayout
+                        <Button
+                            android:id="@+id/btnCopyMainLogs"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="6dp"
+                            android:layout_height="36dp"
+                            android:layout_marginStart="4dp"
                             android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Km Actual / Final:"
-                                android:textColor="@color/text_secondary"
-                                android:textSize="12sp" />
-
-                            <EditText
-                                android:id="@+id/etDailyOdometerEnd"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                android:background="@drawable/bg_input_rounded"
-                                android:hint="Ej: 124620"
-                                android:inputType="numberDecimal"
-                                android:padding="10dp"
-                                android:textColor="@color/text_primary"
-                                android:textColorHint="@color/text_muted"
-                                android:textSize="14sp" />
-                        </LinearLayout>
+                            android:background="@drawable/bg_card_rounded"
+                            android:backgroundTint="#334155"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:text="Copiar"
+                            android:textColor="@color/white"
+                            android:textSize="11.5sp" />
                     </LinearLayout>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="Gasolina Cargada Hoy ($ USD):"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-
-                    <EditText
-                        android:id="@+id/etDailyFuelDollars"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:background="@drawable/bg_input_rounded"
-                        android:hint="Ej: 10.00"
-                        android:inputType="numberDecimal"
-                        android:padding="10dp"
-                        android:textColor="@color/text_primary"
-                        android:textColorHint="@color/text_muted"
-                        android:textSize="14sp" />
-
-                    <TextView
-                        android:id="@+id/tvDailyLogCalculations"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:background="@drawable/bg_tip_box"
-                        android:lineSpacingExtra="2dp"
-                        android:padding="10dp"
-                        android:text="Ingresá los datos para calcular el consumo."
-                        android:textColor="@color/text_tip"
-                        android:textSize="12sp" />
-
-                    <Button
-                        android:id="@+id/btnSaveDailyLog"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:backgroundTint="#059669"
-                        android:text="💾 Guardar en Bitácora"
-                        android:textColor="@color/white"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
                 </LinearLayout>
+
+                <!-- Fin Tab Inicio -->
 
             </LinearLayout>
         </ScrollView>

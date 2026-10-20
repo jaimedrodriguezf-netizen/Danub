@@ -67,6 +67,8 @@ class UberAccessibilityService : AccessibilityService() {
             val isWindowState = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
             val hasOfferHint = eventContainsOfferHint(event)
             if (isWindowState || hasOfferHint) {
+                val reason = if (isWindowState && hasOfferHint) "Ventana + Tarjeta de oferta" else if (isWindowState) "Cambio de ventana" else "Indicio de oferta en pantalla"
+                com.uberprofit.calculator.util.AppLogger.i("DISPARO_OCR", "📱 [EVENTO UBER] $reason -> Activando ráfaga OCR")
                 ScreenOcrService.triggerBurstMode(durationMs = if (hasOfferHint) 2500L else 2000L)
             }
         }
@@ -880,7 +882,7 @@ class UberAccessibilityService : AccessibilityService() {
 
         if (!isUberRelated) return
 
-        com.uberprofit.calculator.util.AppLogger.i("ACC_NOTIF", "Notificación accesible de Uber interceptada ($eventPkg): '$fullText'")
+        com.uberprofit.calculator.util.AppLogger.i("DISPARO_OCR", "⚡ [NOTIFICACIÓN] Interceptada de '$eventPkg': '$fullText'")
 
         serviceScope.launch(Dispatchers.Default) {
             try {
@@ -915,6 +917,10 @@ class UberAccessibilityService : AccessibilityService() {
                 }
 
                 overlayManager.showOfferEvaluation(evaluation, "NOTIFICACIÓN (ACC)", autoDismissMs = 12_000L)
+                com.uberprofit.calculator.util.AppLogger.i(
+                    "DISPARO_OCR",
+                    "🎯 [OFERTA NOTIFICACIÓN] Evaluada directo: Tarifa=$${String.format(java.util.Locale.US, "%.2f", evaluation.offer.pay)} · ${evaluation.offer.totalDistanceKm}km -> ${evaluation.category}"
+                )
             } catch (e: IllegalArgumentException) {
                 val lower = fullText.lowercase()
 
@@ -935,6 +941,7 @@ class UberAccessibilityService : AccessibilityService() {
                                     lower.contains("orden")
 
                 if (isRideRequest) {
+                    com.uberprofit.calculator.util.AppLogger.i("DISPARO_OCR", "🚀 [DISPARO OCR] Notificación de viaje detectada -> Activando ráfaga OCR de 4s")
                     overlayManager.showIncomingNotificationAlert(
                         notificationText = fullText,
                         pendingIntent = notification?.contentIntent
