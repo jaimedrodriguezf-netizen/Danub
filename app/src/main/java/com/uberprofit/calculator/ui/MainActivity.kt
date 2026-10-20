@@ -38,7 +38,6 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.uberprofit.calculator.BuildConfig
 import com.uberprofit.calculator.R
-import com.uberprofit.calculator.data.local.AppDatabase
 import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseFeedbackPayload
@@ -50,7 +49,6 @@ import com.uberprofit.calculator.service.ScreenOcrService
 import com.uberprofit.calculator.service.UberAccessibilityService
 import com.uberprofit.calculator.util.AppLogger
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -1540,11 +1538,6 @@ class MainActivity : AppCompatActivity() {
 
         const val KEY_FUEL_PRICE_GALLON = "fuel_price_gallon"
         const val KEY_LITERS_PER_100KM = "liters_per_100km"
-
-        const val KEY_DAILY_ODOMETER_START = "daily_odometer_start"
-        const val KEY_DAILY_ODOMETER_END = "daily_odometer_end"
-        const val KEY_DAILY_FUEL_DOLLARS = "daily_fuel_dollars"
-        const val KEY_DAILY_LOG_DATE = "daily_log_date"
 
         const val DEFAULT_FUEL_PRICE_GALLON = 3.21f  // Gasolina Extra Ecuador ($3.21/galón oficial)
         const val DEFAULT_LITERS_PER_100KM = 7.0f    // Chevrolet Groove 1.5L (7.0 L/100km en tablero)
