@@ -42,7 +42,6 @@ import com.uberprofit.calculator.data.local.AppDatabase
 import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseFeedbackPayload
-import com.uberprofit.calculator.data.repository.TripRepository
 import com.uberprofit.calculator.domain.CostConfiguration
 import com.uberprofit.calculator.domain.OperationMode
 import com.uberprofit.calculator.domain.OperationModeConfig
@@ -180,7 +179,6 @@ class MainActivity : AppCompatActivity() {
     private var currentOperationMode: OperationMode = OperationMode.DEFAULT
 
     // Feedback Views
-    private lateinit var tripRepository: TripRepository
     private lateinit var etFeedbackNotes: EditText
     private lateinit var btnAttachScreenshot: Button
     private lateinit var tvScreenshotStatus: TextView
@@ -200,8 +198,6 @@ class MainActivity : AppCompatActivity() {
         tvFuelPricePerLiterCalc = findViewById(R.id.tvFuelPricePerLiterCalc)
         etLitersPer100Km = findViewById(R.id.etLitersPer100Km)
         tvKmPerLiterCalc = findViewById(R.id.tvKmPerLiterCalc)
-
-        tripRepository = TripRepository(this)
 
         etFuelPriceGallon.doAfterTextChanged { updateFuelCalculationsLive() }
         etLitersPer100Km.doAfterTextChanged { updateFuelCalculationsLive() }
@@ -1433,10 +1429,6 @@ class MainActivity : AppCompatActivity() {
             apply()
         }
         invalidateConfigCache()
-
-        if (supabaseUrl.isNotBlank() && supabaseKey.isNotBlank()) {
-            TripRepository(this).scheduleCloudSync()
-        }
 
         Toast.makeText(this, "Configuración guardada con éxito", Toast.LENGTH_SHORT).show()
     }

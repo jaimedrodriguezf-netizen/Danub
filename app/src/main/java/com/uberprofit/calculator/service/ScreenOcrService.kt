@@ -30,11 +30,6 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.uberprofit.calculator.BuildConfig
-import com.uberprofit.calculator.data.remote.SupabaseClient
-import com.uberprofit.calculator.data.remote.SupabaseConfig
-import com.uberprofit.calculator.data.remote.SupabaseCompletedTripPayload
-import com.uberprofit.calculator.data.repository.TripRepository
-import com.uberprofit.calculator.domain.CompletedTripRecord
 import com.uberprofit.calculator.domain.OfferCardAnchorValidator
 import com.uberprofit.calculator.domain.OfferStabilizer
 import com.uberprofit.calculator.domain.StabilizationResult
@@ -69,7 +64,6 @@ class ScreenOcrService : Service() {
     private val anchorValidator = OfferCardAnchorValidator()
     private val roiCalculator = ScreenRoiCalculator()
     private lateinit var overlayManager: OverlayManager
-    private lateinit var tripRepository: TripRepository
 
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private var backgroundThread: HandlerThread? = null
@@ -96,21 +90,8 @@ class ScreenOcrService : Service() {
         onStateChanged = { _, newState ->
             throttlePolicy.isInTrip = (newState == UberDriverState.IN_TRIP)
         },
-        onTripCompleted = { record ->
+        onTripCompleted = { _ ->
             throttlePolicy.isInTrip = false
-            overlayManager.showTripCompletedPrompt(record) { verdict, notes ->
-                record.driverVerdict = verdict
-                record.driverNotes = notes
-                serviceScope.launch(Dispatchers.IO) {
-                    val localId = try {
-                        tripRepository.saveCompletedTrip(record, isSynced = false)
-                    } catch (e: Exception) {
-                        AppLogger.e(TAG, "Error guardando viaje completado localmente: ${e.message}")
-                        null
-                    }
-                    syncCompletedTripToSupabase(record, localId)
-                }
-            }
         }
     )
 
@@ -128,7 +109,6 @@ class ScreenOcrService : Service() {
         super.onCreate()
         activeInstance = this
         overlayManager = OverlayManager.getInstance(this)
-        tripRepository = TripRepository(this)
 
         backgroundThread = HandlerThread("ScreenOcrWorker").apply { start() }
         backgroundHandler = Handler(backgroundThread!!.looper)
@@ -682,49 +662,6 @@ class ScreenOcrService : Service() {
         backgroundThread?.quitSafely()
         activeInstance = null
         AppLogger.i(TAG, "ScreenOcrService destruido y recursos liberados")
-    }
-
-    private fun syncCompletedTripToSupabase(record: CompletedTripRecord, localId: Long? = null) {
-        serviceScope.launch(Dispatchers.IO) {
-            try {
-                val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-                val supabaseUrl = prefs.getString(MainActivity.KEY_SUPABASE_URL, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_URL
-                val supabaseKey = prefs.getString(MainActivity.KEY_SUPABASE_KEY, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_KEY
-                val client = SupabaseClient(SupabaseConfig(supabaseUrl, supabaseKey))
-
-                val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("UTC")
-                }
-
-                val payload = SupabaseCompletedTripPayload(
-                    startedAt = isoFormat.format(Date(record.startedAt)),
-                    completedAt = isoFormat.format(Date(record.completedAt)),
-                    estimatedPay = record.estimatedPay,
-                    actualPay = record.actualPay,
-                    estimatedDistanceKm = record.estimatedDistanceKm,
-                    estimatedDurationMin = record.estimatedDurationMin,
-                    actualDurationMin = record.actualDurationMin,
-                    profitCategory = record.profitCategory,
-                    driverVerdict = record.driverVerdict,
-                    driverNotes = record.driverNotes,
-                    offerRawText = record.offerRawText,
-                    appVersion = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                    deviceInfo = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})"
-                )
-
-                val res = client.recordCompletedTrip(payload)
-                if (res.isSuccess) {
-                    AppLogger.i(TAG, "🏆 Viaje completado registrado en Supabase: +$${record.actualPay} (${record.actualDurationMin} min, veredicto=${record.driverVerdict})")
-                    if (localId != null) {
-                        tripRepository.markCompletedTripAsSynced(localId)
-                    }
-                } else {
-                    AppLogger.w(TAG, "Error guardando viaje completado en Supabase: ${res.exceptionOrNull()?.message}")
-                }
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Excepción sincronizando viaje completado: ${e.message}")
-            }
-        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

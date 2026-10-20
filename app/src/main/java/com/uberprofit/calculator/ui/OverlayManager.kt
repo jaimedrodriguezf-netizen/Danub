@@ -23,7 +23,6 @@ import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseFeedbackPayload
 import com.uberprofit.calculator.domain.Category
-import com.uberprofit.calculator.domain.CompletedTripRecord
 import com.uberprofit.calculator.domain.SafetyFlag
 import com.uberprofit.calculator.domain.TripEvaluation
 import com.uberprofit.calculator.domain.ZoneTier
@@ -79,15 +78,6 @@ class OverlayManager(context: Context) {
     private var btnCategoryCancel: TextView? = null
     private var errorCountdownRunnable: Runnable? = null
     private var countdownSeconds = 5
-
-    // Trip Completed Feedback
-    private var layoutTripCompleted: View? = null
-    private var tvCompletedTitle: TextView? = null
-    private var tvCompletedDetails: TextView? = null
-    private var btnTripCompletedOk: TextView? = null
-    private var btnTripCompletedProblem: TextView? = null
-    private var tripCompletedDismissRunnable: Runnable? = null
-    private var pendingCompletedTripConfirmation: ((verdict: String, notes: String?) -> Unit)? = null
 
     @Volatile
     private var lastEvaluation: TripEvaluation? = null
@@ -391,11 +381,9 @@ class OverlayManager(context: Context) {
         if (isCollapsed) {
             btnToggleCollapse?.text = "+"
             cancelErrorCountdown()
-            dismissTripCompleted()
             layoutOfferSection?.visibility = View.GONE
             layoutOfferDetailsExpanded?.visibility = View.GONE
             layoutErrorCategories?.visibility = View.GONE
-            layoutTripCompleted?.visibility = View.GONE
             tvLiveStatusMessage?.visibility = View.GONE
             btnOpenUberAction?.visibility = View.GONE
             btnQuickFeedback?.visibility = View.GONE
@@ -845,94 +833,12 @@ class OverlayManager(context: Context) {
         }
     }
 
-    fun showTripCompletedPrompt(
-        record: CompletedTripRecord,
-        onConfirmed: ((verdict: String, notes: String?) -> Unit)? = null
-    ) {
-        pendingCompletedTripConfirmation?.invoke("OK", "Auto-confirmado por nuevo evento")
-        pendingCompletedTripConfirmation = onConfirmed
-        tripCompletedDismissRunnable?.let { mainHandler.removeCallbacks(it) }
-
-        mainHandler.post {
-            ensureHudAttached()
-            hudView?.visibility = View.VISIBLE
-            if (isCollapsed) {
-                isCollapsed = false
-                btnToggleCollapse?.text = "—"
-            }
-
-            tvStatusBadge?.text = "🎉"
-            tvStatusBadge?.background?.mutate()?.setTint(Color.parseColor("#059669"))
-
-            layoutOfferSection?.visibility = View.GONE
-            layoutErrorCategories?.visibility = View.GONE
-            layoutTripCompleted?.visibility = View.VISIBLE
-
-            tvCompletedTitle?.text = "🎉"
-            val fareStr = String.format(Locale.US, "$%.1f", record.actualPay)
-            tvCompletedDetails?.text = "+$fareStr\n${record.actualDurationMin}m"
-            btnTripCompletedOk?.text = "👍"
-            btnTripCompletedProblem?.text = "👎"
-
-            btnTripCompletedOk?.setOnClickListener {
-                val cb = pendingCompletedTripConfirmation
-                pendingCompletedTripConfirmation = null
-                dismissTripCompleted()
-                cb?.invoke("OK", null)
-                Toast.makeText(appContext, "✅ Viaje registrado: $fareStr", Toast.LENGTH_SHORT).show()
-            }
-
-            btnTripCompletedProblem?.setOnClickListener {
-                val cb = pendingCompletedTripConfirmation
-                pendingCompletedTripConfirmation = null
-                dismissTripCompleted()
-                cb?.invoke("PROBLEM", "Discrepancia o problema reportado por el chofer")
-                sendQuickFeedback(
-                    isPositive = false,
-                    errorCategory = "GENERAL_BUG",
-                    driverNotes = "VOTE_NEGATIVE (Problema fin de viaje)"
-                )
-            }
-
-            // Auto-dismiss after 12s as OK
-            val autoDismiss = Runnable {
-                val cb = pendingCompletedTripConfirmation
-                pendingCompletedTripConfirmation = null
-                dismissTripCompleted()
-                cb?.invoke("OK", "Auto-confirmado")
-            }
-            tripCompletedDismissRunnable = autoDismiss
-            mainHandler.postDelayed(autoDismiss, 12_000L)
-        }
-    }
-
-    fun dismissTripCompleted() {
-        val cb = pendingCompletedTripConfirmation
-        pendingCompletedTripConfirmation = null
-        tripCompletedDismissRunnable?.let { mainHandler.removeCallbacks(it) }
-        tripCompletedDismissRunnable = null
-        mainHandler.post {
-            layoutTripCompleted?.visibility = View.GONE
-            ensureHudAttached()
-            hudView?.visibility = View.VISIBLE
-            if (!isCollapsed) {
-                layoutOfferSection?.visibility = View.VISIBLE
-                resetIdleBadgesIfNecessary()
-            }
-        }
-        cb?.invoke("OK", "Auto-confirmado")
-    }
-
     fun clearOfferEvaluation() {
         isOfferActive = false
         isAlertActive = false
         currentPendingIntent = null
         lastEvaluation = null
         cancelErrorCountdown()
-        dismissTripCompleted()
-        alertDismissRunnable?.let { mainHandler.removeCallbacks(it) }
-        offerDismissRunnable?.let { mainHandler.removeCallbacks(it) }
-
         mainHandler.post {
             ensureHudAttached()
             hudView?.visibility = View.VISIBLE
@@ -945,7 +851,6 @@ class OverlayManager(context: Context) {
             }
             layoutOfferDetailsExpanded?.visibility = View.GONE
             layoutErrorCategories?.visibility = View.GONE
-            layoutTripCompleted?.visibility = View.GONE
             tvLiveStatusMessage?.visibility = View.GONE
             btnOpenUberAction?.visibility = View.GONE
             btnQuickFeedback?.visibility = View.GONE

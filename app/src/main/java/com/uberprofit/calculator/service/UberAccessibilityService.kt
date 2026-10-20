@@ -9,7 +9,6 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
-import com.uberprofit.calculator.data.repository.TripRepository
 import com.uberprofit.calculator.domain.OfferCardAnchorValidator
 import com.uberprofit.calculator.domain.TripProfitabilityCalculator
 import com.uberprofit.calculator.ui.MainActivity
@@ -29,7 +28,6 @@ class UberAccessibilityService : AccessibilityService() {
     private val anchorValidator = OfferCardAnchorValidator()
     private val stateEvaluator = UberAppStateEvaluator()
     private lateinit var overlayManager: OverlayManager
-    private lateinit var tripRepository: TripRepository
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     private var lastEventTimestamp = 0L
@@ -41,7 +39,6 @@ class UberAccessibilityService : AccessibilityService() {
         super.onCreate()
         isAccessibilityRunning = true
         overlayManager = OverlayManager.getInstance(this)
-        tripRepository = TripRepository(this)
     }
 
     override fun onServiceConnected() {

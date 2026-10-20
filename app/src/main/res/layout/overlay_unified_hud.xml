@@ -300,69 +300,6 @@
         android:layout_height="wrap_content"
         android:visibility="gone" />
 
-    <!-- Trip completed feedback card -->
-    <LinearLayout
-        android:id="@+id/layoutTripCompleted"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
-        android:background="@drawable/bg_debug_tag"
-        android:orientation="vertical"
-        android:padding="2dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/tvCompletedTitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:text="🎉"
-            android:textColor="#34D399"
-            android:textSize="10sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvCompletedDetails"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="1dp"
-            android:gravity="center"
-            android:text="+$5.5"
-            android:textColor="#F8FAFC"
-            android:textSize="9sp" />
-
-        <TextView
-            android:id="@+id/btnTripCompletedOk"
-            android:layout_width="match_parent"
-            android:layout_height="24dp"
-            android:layout_marginTop="2dp"
-            android:background="@drawable/bg_btn_feedback_positive"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:text="👍"
-            android:textColor="#86EFAC"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnTripCompletedProblem"
-            android:layout_width="match_parent"
-            android:layout_height="24dp"
-            android:layout_marginTop="2dp"
-            android:background="@drawable/bg_btn_feedback_negative"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:text="👎"
-            android:textColor="#FCA5A5"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-    </LinearLayout>
-
     <!-- Action button to open Uber if notification lacks upfront data -->
     <Button
         android:id="@+id/btnOpenUberAction"
