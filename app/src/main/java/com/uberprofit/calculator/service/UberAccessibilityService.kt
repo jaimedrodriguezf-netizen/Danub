@@ -58,11 +58,11 @@ class UberAccessibilityService : AccessibilityService() {
 
         val eventPkg = event.packageName?.toString().orEmpty()
         val isUber = isUberPackage(eventPkg)
+        val hasOfferHint = if (isUber) eventContainsOfferHint(event) else false
 
         // Fast-path: Trigger OCR burst on window state changes OR when event hints at an offer popup
         if (isUber) {
             val isWindowState = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-            val hasOfferHint = eventContainsOfferHint(event)
             if (isWindowState || hasOfferHint) {
                 val reason = if (isWindowState && hasOfferHint) "Ventana + Tarjeta de oferta" else if (isWindowState) "Cambio de ventana" else "Indicio de oferta en pantalla"
                 com.uberprofit.calculator.util.AppLogger.i("DISPARO_OCR", "📱 [EVENTO UBER] $reason -> Activando ráfaga OCR")
@@ -78,13 +78,15 @@ class UberAccessibilityService : AccessibilityService() {
             overlayManager.setUberForeground(true)
         }
 
-        // 2. Strict Throttling: Ignore rapid events (e.g. map animations, pulsars)
-        // Never throttle user clicks or window state changes!
-        val isPriorityEvent = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+        // 2. Strict Throttling: Ignore rapid idle map animations & pulsars
+        // Never throttle user clicks, window state changes, or offer hints!
+        val isPriorityEvent = hasOfferHint ||
+                              event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                               event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
                               event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
         val now = SystemClock.uptimeMillis()
-        if (!isPriorityEvent && now - lastEventTimestamp < MIN_EVENT_INTERVAL_MS) {
+        val minInterval = if (isPriorityEvent) 0L else IDLE_MAP_THROTTLE_MS
+        if (now - lastEventTimestamp < minInterval) {
             return
         }
         lastEventTimestamp = now
@@ -1049,6 +1051,7 @@ class UberAccessibilityService : AccessibilityService() {
         )
 
         private const val MIN_EVENT_INTERVAL_MS = 120L // Maximum ~8 inspections per second for high-speed offer detection
+        private const val IDLE_MAP_THROTTLE_MS = 1500L // Relax idle map rendering to protect battery and prevent overheating
         private const val MAX_HIERARCHY_DEPTH = 35     // Deep inspection for Compose & BottomSheet views
         private const val MAX_NODES_TO_VISIT = 450     // Expanded node cap to ensure full offer card is read
         private const val DEDUPLICATION_WINDOW_MS = 30_000L

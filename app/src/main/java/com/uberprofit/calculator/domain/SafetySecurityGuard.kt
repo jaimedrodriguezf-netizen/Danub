@@ -196,6 +196,25 @@ class SafetySecurityGuard(
         RegexOption.IGNORE_CASE
     )
 
+    private val sortedDangerZones by lazy {
+        dangerZones.map { it to normalize(it) }.filter { it.second.isNotBlank() }.sortedByDescending { it.second.length }
+    }
+    private val sortedGoodZones by lazy {
+        goodZones.map { it to normalize(it) }.filter { it.second.isNotBlank() }.sortedByDescending { it.second.length }
+    }
+    private val sortedMountainZones by lazy {
+        mountainZones.map { it to normalize(it) }.filter { it.second.isNotBlank() }.sortedByDescending { it.second.length }
+    }
+    private val sortedNoReturnZones by lazy {
+        noReturnZones.map { it to normalize(it) }.filter { it.second.isNotBlank() }.sortedByDescending { it.second.length }
+    }
+    private val sortedExclusiveZones by lazy {
+        exclusiveZones.map { it to normalize(it) }.filter { it.second.isNotBlank() }.sortedByDescending { it.second.length }
+    }
+    private val sortedResidentialZones by lazy {
+        residentialZones.map { it to normalize(it) }.filter { it.second.isNotBlank() }.sortedByDescending { it.second.length }
+    }
+
     fun evaluate(text: String): SafetyEvaluation {
         val flags = mutableListOf<SafetyFlag>()
         val warnings = mutableListOf<String>()
@@ -262,16 +281,12 @@ class SafetySecurityGuard(
         val normalizedDestination = destinationText?.let { normalize(it) }
 
         var matchedZone: String? = null
-        for (zone in dangerZones.sortedByDescending { it.length }) {
-            val normalizedZone = normalize(zone)
-            if (normalizedZone.isNotBlank()) {
-                val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
-                if (pattern.containsMatchIn(normalizedText)) {
-                    matchedZone = zone
-                    flags.add(SafetyFlag.DANGER_ZONE)
-                    warnings.add("ZONA DE RIESGO: ${zone.uppercase(Locale.US)} ⚠️")
-                    break
-                }
+        for ((original, normZone) in sortedDangerZones) {
+            if (containsWord(normalizedText, normZone)) {
+                matchedZone = original
+                flags.add(SafetyFlag.DANGER_ZONE)
+                warnings.add("ZONA DE RIESGO: ${original.uppercase(Locale.US)} ⚠️")
+                break
             }
         }
 
@@ -279,42 +294,30 @@ class SafetySecurityGuard(
         var matchedGoodZone: String? = null
         if (matchedZone == null) {
             val targetGoodText = normalizedDestination ?: normalizedText
-            for (zone in goodZones.sortedByDescending { it.length }) {
-                val normalizedZone = normalize(zone)
-                if (normalizedZone.isNotBlank()) {
-                    val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
-                    if (pattern.containsMatchIn(targetGoodText)) {
-                        matchedGoodZone = zone
-                        break
-                    }
+            for ((original, normZone) in sortedGoodZones) {
+                if (containsWord(targetGoodText, normZone)) {
+                    matchedGoodZone = original
+                    break
                 }
             }
         }
 
         // 6. Check Steep Mountain Incline Zones (⛰️ Pendientes de Quito para Groove 1.5L)
         var matchedMountainZone: String? = null
-        for (zone in mountainZones.sortedByDescending { it.length }) {
-            val normalizedZone = normalize(zone)
-            if (normalizedZone.isNotBlank()) {
-                val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
-                if (pattern.containsMatchIn(normalizedText)) {
-                    matchedMountainZone = zone
-                    break
-                }
+        for ((original, normZone) in sortedMountainZones) {
+            if (containsWord(normalizedText, normZone)) {
+                matchedMountainZone = original
+                break
             }
         }
 
         // 7. Check No-Return / Deadhead Trap Zones (🟠 Sectores Sin Retorno / Kilómetros Muertos)
         var matchedNoReturnZone: String? = null
         val targetNoReturnText = normalizedDestination ?: normalizedText
-        for (zone in noReturnZones.sortedByDescending { it.length }) {
-            val normalizedZone = normalize(zone)
-            if (normalizedZone.isNotBlank()) {
-                val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
-                if (pattern.containsMatchIn(targetNoReturnText)) {
-                    matchedNoReturnZone = zone
-                    break
-                }
+        for ((original, normZone) in sortedNoReturnZones) {
+            if (containsWord(targetNoReturnText, normZone)) {
+                matchedNoReturnZone = original
+                break
             }
         }
 
@@ -323,14 +326,10 @@ class SafetySecurityGuard(
         var isOutsideExclusiveZone = false
         if (exclusiveZoneEnabled) {
             val targetExclusiveText = normalizedDestination ?: normalizedText
-            for (zone in exclusiveZones.sortedByDescending { it.length }) {
-                val normalizedZone = normalize(zone)
-                if (normalizedZone.isNotBlank()) {
-                    val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
-                    if (pattern.containsMatchIn(targetExclusiveText)) {
-                        matchedExclusiveZone = zone
-                        break
-                    }
+            for ((original, normZone) in sortedExclusiveZones) {
+                if (containsWord(targetExclusiveText, normZone)) {
+                    matchedExclusiveZone = original
+                    break
                 }
             }
             if (matchedExclusiveZone == null) {
@@ -348,14 +347,10 @@ class SafetySecurityGuard(
         var matchedResidentialZone: String? = null
         if (matchedZone == null && effectiveGoodZone == null) {
             val targetResText = normalizedDestination ?: normalizedText
-            for (zone in residentialZones.sortedByDescending { it.length }) {
-                val normalizedZone = normalize(zone)
-                if (normalizedZone.isNotBlank()) {
-                    val pattern = Regex("\\b" + Regex.escape(normalizedZone) + "\\b")
-                    if (pattern.containsMatchIn(targetResText)) {
-                        matchedResidentialZone = zone
-                        break
-                    }
+            for ((original, normZone) in sortedResidentialZones) {
+                if (containsWord(targetResText, normZone)) {
+                    matchedResidentialZone = original
+                    break
                 }
             }
         }
@@ -416,13 +411,31 @@ class SafetySecurityGuard(
 
     private fun normalize(str: String): String {
         return Normalizer.normalize(str, Normalizer.Form.NFD)
-            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
-            .replace(Regex("[ \\t\\r\\n]+"), " ")
+            .replace(DIACRITICAL_MARKS_REGEX, "")
+            .replace(WHITESPACE_REGEX, " ")
             .lowercase(Locale.ROOT)
             .trim()
     }
 
     companion object {
+        private val DIACRITICAL_MARKS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+        private val WHITESPACE_REGEX = Regex("[ \\t\\r\\n]+")
+
+        fun containsWord(text: String, word: String): Boolean {
+            var startIndex = 0
+            while (startIndex < text.length) {
+                val index = text.indexOf(word, startIndex)
+                if (index < 0) return false
+                val startBoundary = index == 0 || !text[index - 1].isLetterOrDigit()
+                val endIndex = index + word.length
+                val endBoundary = endIndex == text.length || !text[endIndex].isLetterOrDigit()
+                if (startBoundary && endBoundary) {
+                    return true
+                }
+                startIndex = index + 1
+            }
+            return false
+        }
         const val DEFAULT_MIN_RATING = 4.80
         const val DEFAULT_MIN_TRIPS = 25
 

@@ -276,26 +276,24 @@ class ScreenOcrService : Service() {
     private var totalFramesScanned: Long = 0L
 
     private fun handleIncomingImage(reader: ImageReader) {
-        val image = try {
-            reader.acquireLatestImage()
-        } catch (e: Exception) {
-            null
-        } ?: return
-
         val now = SystemClock.uptimeMillis()
 
         // Watchdog: If frame processing has been stuck for > 4000ms, force release lock
-        if (isProcessingFrame && (now - frameProcessingStartTime > 4000L)) {
-            AppLogger.w(TAG, "⚠️ Watchdog OCR: Frame anterior trabado por más de 4s. Forzando liberación.")
-            isProcessingFrame = false
-            frameProcessingStartTime = 0L
+        if (isProcessingFrame) {
+            if (now - frameProcessingStartTime > 4000L) {
+                AppLogger.w(TAG, "⚠️ Watchdog OCR: Frame anterior trabado por más de 4s. Forzando liberación.")
+                isProcessingFrame = false
+                frameProcessingStartTime = 0L
+            } else {
+                try { reader.acquireLatestImage()?.close() } catch (_: Exception) {}
+                return
+            }
         }
 
         val isImmediate = throttlePolicy.isImmediateRequested
-
         throttlePolicy.isAccessibilityActive = UberAccessibilityService.isAccessibilityRunning
 
-        // Decoupled throttle evaluation via OcrThrottlePolicy
+        // Fast evaluate without acquiring heavy JNI buffers if throttled
         val shouldScan = throttlePolicy.shouldProcess(
             currentTimeMs = now,
             lastScanTimeMs = lastScanTimestamp,
@@ -303,9 +301,15 @@ class ScreenOcrService : Service() {
         )
 
         if (!shouldScan) {
-            image.close()
+            try { reader.acquireLatestImage()?.close() } catch (_: Exception) {}
             return
         }
+
+        val image = try {
+            reader.acquireLatestImage()
+        } catch (e: Exception) {
+            null
+        } ?: return
 
         isProcessingFrame = true
         frameProcessingStartTime = now

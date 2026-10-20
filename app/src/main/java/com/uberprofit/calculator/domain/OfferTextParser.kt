@@ -143,46 +143,46 @@ class OfferTextParser {
         // Strip out background map traffic range bubbles and ETA surge chips:
         // e.g. "a 1-18 min", "G1-6 min", "1-10 min", "1-6 min", "^ 1-9 min", "a 1-7min", "1-12 min"
         // Uses negative lookbehind (?<![.,0-9$]) so standard hyphenated formats like "$18.50 - 25 min" are never touched
-        cleanedText = cleanedText.replace(Regex("""(?<![.,0-9$])(?:[a-zA-Z^~]\s*)?[0-9]{1,2}\s*[-–—]\s*[0-9]{1,2}\s*(?:min|mins|minutos|m)\b""", RegexOption.IGNORE_CASE), " ")
+        cleanedText = cleanedText.replace(trafficRangeRegex, " ")
 
         // Strip out system status bar (clock, battery, VPN, etc.)
         cleanedText = cleanedText.replace(statusBarRegex, " ")
 
         // Normalize OCR artifacts right after currency symbols:
         // 1. Multi-digit currency with 'l', 'I', '|', or 'i': e.g. "$1l.88" -> "$ 11.88", "$2l.50" -> "$ 21.50"
-        cleanedText = cleanedText.replace(Regex("""([${'$'}€£¥]|USD)\s*([0-9])[l|I!i](?=[.,][0-9])"""), "$1 $21")
-        cleanedText = cleanedText.replace(Regex("""([${'$'}€£¥]|USD)\s*[l|I!i]([0-9])(?=[.,][0-9])"""), "$1 1$2")
-        cleanedText = cleanedText.replace(Regex("""([${'$'}€£¥]|USD)\s*[l|I!i]{2}(?=[.,][0-9])"""), "$1 11")
+        cleanedText = cleanedText.replace(currencyMultiDigitL1, "$1 $21")
+        cleanedText = cleanedText.replace(currencyMultiDigitL2, "$1 1$2")
+        cleanedText = cleanedText.replace(currencyMultiDigitL3, "$1 11")
 
         // 2. Single-digit currency with 'l', 'I', '|', or 'i': e.g. "$l.77" -> "$ 1.77", "$|.89" -> "$ 1.89"
-        cleanedText = cleanedText.replace(Regex("""(?<=[${'$'}€£¥]|USD)\s*[l|I!i](?=[.,][0-9])"""), " 1")
+        cleanedText = cleanedText.replace(currencySingleDigitL, " 1")
 
         // 3. Missing leading digit before decimal after currency: e.g. "$.89" -> "$ 1.89"
-        cleanedText = cleanedText.replace(Regex("""([${'$'}€£¥]|USD)\s*[.,]([0-9]{2})\b"""), "$1 1.$2")
+        cleanedText = cleanedText.replace(currencyMissingLeadingDigit, "$1 1.$2")
 
         // 3. Digit '1' misrecognized as 'l' or 'I' after preposition 'A' in pickup duration:
         // e.g. "Almin", "Al min", "A l min", "A I min" -> "A 1 min"
-        cleanedText = cleanedText.replace(Regex("""\b[aA]\s*[l|I!i]\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE), "A 1 ")
-        cleanedText = cleanedText.replace(Regex("""\b[aA]([0-9]+)\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE), "A $1 ")
+        cleanedText = cleanedText.replace(pickupDurationL1, "A 1 ")
+        cleanedText = cleanedText.replace(pickupDurationA, "A $1 ")
 
         // Digit '1' misrecognized as 'l', 'I', '|', or '!' before hours:
         // e.g. "Viaje:l h", "Viaje: l h", "l h", "I h", "| h", "lh" -> "1 h"
-        cleanedText = cleanedText.replace(Regex("""(?<=[:\s]|^)[lI!|]\s*(?=(?:h|hr|hrs|hora|horas)\b)""", RegexOption.IGNORE_CASE), "1 ")
-        cleanedText = cleanedText.replace(Regex("""\b([0-9]+)\s*(?=(?:h|hr|hrs|hora|horas)\b)""", RegexOption.IGNORE_CASE), "$1 ")
+        cleanedText = cleanedText.replace(hourL, "1 ")
+        cleanedText = cleanedText.replace(hourNumber, "$1 ")
 
         // Multi-digit numbers with misrecognized '1' before duration units:
         // e.g. "1l min" -> "11 min", "2l min" -> "21 min", "ll min" -> "11 min", "l5 min" -> "15 min"
-        cleanedText = cleanedText.replace(Regex("""\b([0-9]+)[l|I!i]\b(?=\s*(?:min|mins|minutos|minutes))""", RegexOption.IGNORE_CASE), "$11")
-        cleanedText = cleanedText.replace(Regex("""\b[l|I!i]([0-9]+)\b(?=\s*(?:min|mins|minutos|minutes))""", RegexOption.IGNORE_CASE), "1$1")
-        cleanedText = cleanedText.replace(Regex("""\b[l|I!i]{2}\b(?=\s*(?:min|mins|minutos|minutes))""", RegexOption.IGNORE_CASE), "11")
+        cleanedText = cleanedText.replace(durationNumberL1, "$11")
+        cleanedText = cleanedText.replace(durationNumberL2, "1$1")
+        cleanedText = cleanedText.replace(durationNumberL3, "11")
 
         // 4. Trailing OCR characters on numbers before distance/duration units:
         // e.g. "21,1l km" -> "21.1 km", "5,6l km" -> "5.6 km"
-        cleanedText = cleanedText.replace(Regex("""\b([0-9]+[.,][0-9]+)[l|I!i](?=\s*(?:km|kms|kil|mi|mis|min|mins|h|hr))""", RegexOption.IGNORE_CASE), "$1")
+        cleanedText = cleanedText.replace(distanceTrailingL1, "$1")
         // e.g. "21,l km" -> "21.1 km", "5,l km" -> "5.1 km"
-        cleanedText = cleanedText.replace(Regex("""\b([0-9]+)[.,][l|I!i](?=\s*(?:km|kms|kil|mi|mis|min|mins|h|hr))""", RegexOption.IGNORE_CASE), "$1.1")
+        cleanedText = cleanedText.replace(distanceTrailingL2, "$1.1")
         // e.g. "l.5 km" -> "1.5 km"
-        cleanedText = cleanedText.replace(Regex("""\b[l|I!i][.,]([0-9]+)(?=\s*(?:km|kms|kil|mi|mis|min|mins|h|hr))""", RegexOption.IGNORE_CASE), "1.$1")
+        cleanedText = cleanedText.replace(distanceLeadingL, "1.$1")
 
         // Extract estimated unit rate ($0.39/km) before stripping, useful for fallback pay recovery
         val unitRateMatch = unitRateExtractionRegex.find(cleanedText)
@@ -340,8 +340,7 @@ class OfferTextParser {
                 .replace(unifiedDistanceRegex, " ")
                 .replace(unifiedDurationRegex, " ")
 
-            val numberRegex = Regex("""\b([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\b""")
-            val candidateMatches = numberRegex.findAll(candidateText).map { it.groupValues[1] }.toList()
+            val candidateMatches = candidateNumberRegex.findAll(candidateText).map { it.groupValues[1] }.toList()
 
             val candidateNumbers = candidateMatches.mapNotNull { raw ->
                 val parsed = parseAmount(raw) ?: return@mapNotNull null
@@ -475,5 +474,25 @@ class OfferTextParser {
             }
             correctedDist
         }
+    }
+
+    companion object {
+        private val trafficRangeRegex = Regex("""(?<![.,0-9$])(?:[a-zA-Z^~]\s*)?[0-9]{1,2}\s*[-–—]\s*[0-9]{1,2}\s*(?:min|mins|minutos|m)\b""", RegexOption.IGNORE_CASE)
+        private val currencyMultiDigitL1 = Regex("""([$€£¥]|USD)\s*([0-9])[l|I!i](?=[.,][0-9])""")
+        private val currencyMultiDigitL2 = Regex("""([$€£¥]|USD)\s*[l|I!i]([0-9])(?=[.,][0-9])""")
+        private val currencyMultiDigitL3 = Regex("""([$€£¥]|USD)\s*[l|I!i]{2}(?=[.,][0-9])""")
+        private val currencySingleDigitL = Regex("""(?<=[$€£¥]|USD)\s*[l|I!i](?=[.,][0-9])""")
+        private val currencyMissingLeadingDigit = Regex("""([$€£¥]|USD)\s*[.,]([0-9]{2})\b""")
+        private val pickupDurationL1 = Regex("""\b[aA]\s*[l|I!i]\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE)
+        private val pickupDurationA = Regex("""\b[aA]([0-9]+)\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE)
+        private val hourL = Regex("""(?<=[:\s]|^)[lI!|]\s*(?=(?:h|hr|hrs|hora|horas)\b)""", RegexOption.IGNORE_CASE)
+        private val hourNumber = Regex("""\b([0-9]+)\s*(?=(?:h|hr|hrs|hora|horas)\b)""", RegexOption.IGNORE_CASE)
+        private val durationNumberL1 = Regex("""\b([0-9]+)[l|I!i]\b(?=\s*(?:min|mins|minutos|minutes))""", RegexOption.IGNORE_CASE)
+        private val durationNumberL2 = Regex("""\b[l|I!i]([0-9]+)\b(?=\s*(?:min|mins|minutos|minutes))""", RegexOption.IGNORE_CASE)
+        private val durationNumberL3 = Regex("""\b[l|I!i]{2}\b(?=\s*(?:min|mins|minutos|minutes))""", RegexOption.IGNORE_CASE)
+        private val distanceTrailingL1 = Regex("""\b([0-9]+[.,][0-9]+)[l|I!i](?=\s*(?:km|kms|kil|mi|mis|min|mins|h|hr))""", RegexOption.IGNORE_CASE)
+        private val distanceTrailingL2 = Regex("""\b([0-9]+)[.,][l|I!i](?=\s*(?:km|kms|kil|mi|mis|min|mins|h|hr))""", RegexOption.IGNORE_CASE)
+        private val distanceLeadingL = Regex("""\b[l|I!i][.,]([0-9]+)(?=\s*(?:km|kms|kil|mi|mis|min|mins|h|hr))""", RegexOption.IGNORE_CASE)
+        private val candidateNumberRegex = Regex("""\b([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\b""")
     }
 }
