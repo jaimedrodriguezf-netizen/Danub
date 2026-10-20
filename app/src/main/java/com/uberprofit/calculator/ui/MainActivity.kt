@@ -755,33 +755,33 @@ class MainActivity : AppCompatActivity() {
         if (allOk) {
             cardPermissionWarning.visibility = View.GONE
             tvAssistantStatusChip.text = "🟢 ACTIVO"
-            tvAssistantStatusChip.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#059669"))
-            tvBotStatusBadge.text = "🟢 BOT ACTIVADO"
-            tvBotStatusBadge.setTextColor(Color.parseColor("#10B981"))
-            tvBotStatusTitle.text = "BOT ACTIVADO"
+            tvAssistantStatusChip.backgroundTintList = STATE_LIST_ACTIVE
+            tvBotStatusBadge.text = getString(R.string.bot_status_active)
+            tvBotStatusBadge.setTextColor(COLOR_HEX_ACTIVE)
+            tvBotStatusTitle.text = getString(R.string.bot_title_activated)
             tvBotStatusSubtitle.text = "Asistente escaneando ofertas en pantalla automáticamente."
-            btnOcrPermission.text = "Detener bot"
-            btnOcrPermission.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#EF4444"))
+            btnOcrPermission.text = getString(R.string.btn_stop_bot)
+            btnOcrPermission.backgroundTintList = STATE_LIST_STOP
         } else if (hasOverlay && hasAccessibility) {
             cardPermissionWarning.visibility = View.GONE
             tvAssistantStatusChip.text = "⭕ INICIAR"
-            tvAssistantStatusChip.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#F59E0B"))
-            tvBotStatusBadge.text = "🟡 TOCA PARA ACTIVAR"
-            tvBotStatusBadge.setTextColor(Color.parseColor("#F59E0B"))
-            tvBotStatusTitle.text = "BOT DESACTIVADO"
+            tvAssistantStatusChip.backgroundTintList = STATE_LIST_WARNING
+            tvBotStatusBadge.text = getString(R.string.bot_status_touch_to_activate)
+            tvBotStatusBadge.setTextColor(COLOR_HEX_WARNING)
+            tvBotStatusTitle.text = getString(R.string.bot_title_deactivated)
             tvBotStatusSubtitle.text = "Toca para activar el asistente de análisis automático de viajes."
-            btnOcrPermission.text = "Activar bot"
-            btnOcrPermission.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#EA580C"))
+            btnOcrPermission.text = getString(R.string.btn_activate_bot)
+            btnOcrPermission.backgroundTintList = STATE_LIST_START
         } else {
             cardPermissionWarning.visibility = View.VISIBLE
             tvAssistantStatusChip.text = "⚠️ PERMISOS"
-            tvAssistantStatusChip.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#DC2626"))
-            tvBotStatusBadge.text = "⚠️ SE REQUIEREN PERMISOS"
-            tvBotStatusBadge.setTextColor(Color.parseColor("#EF4444"))
-            tvBotStatusTitle.text = "PERMISOS PENDIENTES"
+            tvAssistantStatusChip.backgroundTintList = STATE_LIST_DANGER
+            tvBotStatusBadge.text = getString(R.string.bot_status_permissions_needed)
+            tvBotStatusBadge.setTextColor(COLOR_HEX_DANGER)
+            tvBotStatusTitle.text = getString(R.string.bot_title_permissions_pending)
             tvBotStatusSubtitle.text = "Concedé ventana flotante y accesibilidad para continuar."
-            btnOcrPermission.text = "Activar bot"
-            btnOcrPermission.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#EA580C"))
+            btnOcrPermission.text = getString(R.string.btn_activate_bot)
+            btnOcrPermission.backgroundTintList = STATE_LIST_START
         }
     }
 
@@ -1440,6 +1440,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        val COLOR_HEX_ACTIVE: Int = Color.parseColor("#10B981")
+        val COLOR_HEX_INACTIVE: Int = Color.parseColor("#F87171")
+        val COLOR_HEX_WARNING: Int = Color.parseColor("#F59E0B")
+        val COLOR_HEX_DANGER: Int = Color.parseColor("#DC2626")
+
+        val STATE_LIST_ACTIVE: ColorStateList by lazy { ColorStateList.valueOf(Color.parseColor("#059669")) }
+        val STATE_LIST_STOP: ColorStateList by lazy { ColorStateList.valueOf(Color.parseColor("#EF4444")) }
+        val STATE_LIST_START: ColorStateList by lazy { ColorStateList.valueOf(Color.parseColor("#EA580C")) }
+        val STATE_LIST_WARNING: ColorStateList by lazy { ColorStateList.valueOf(COLOR_HEX_WARNING) }
+        val STATE_LIST_DANGER: ColorStateList by lazy { ColorStateList.valueOf(COLOR_HEX_DANGER) }
+
         const val KEY_OPERATION_MODE = "key_operation_mode"
         const val KEY_SELECTED_DESTINATION = "key_selected_destination"
         const val KEY_MAX_DESTINATION_DEVIATION = "key_max_destination_deviation"

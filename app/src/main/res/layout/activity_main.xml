@@ -39,7 +39,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="v1.0.131 (Build 132)"
+                android:text="v1.0.x"
                 android:textColor="@color/text_muted"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -51,12 +51,12 @@
             android:layout_height="36dp"
             android:layout_marginStart="8dp"
             android:background="@drawable/bg_card_rounded"
-            android:backgroundTint="#334155"
+            android:backgroundTint="@color/bg_card_border"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
-            android:text="⚙ Ajustes"
+            android:text="@string/btn_ajustes"
             android:textColor="@color/white"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -194,8 +194,8 @@
                         android:id="@+id/tvBotStatusBadge"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="🟡 TOCA PARA ACTIVAR"
-                        android:textColor="#F59E0B"
+                        android:text="@string/bot_status_touch_to_activate"
+                        android:textColor="@color/status_warning"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -204,7 +204,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:text="BOT DESACTIVADO"
+                        android:text="@string/bot_title_deactivated"
                         android:textColor="@color/text_primary"
                         android:textSize="22sp"
                         android:textStyle="bold" />
@@ -225,8 +225,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="52dp"
                         android:layout_marginTop="16dp"
-                        android:backgroundTint="#EA580C"
-                        android:text="Activar bot"
+                        android:backgroundTint="@color/accent_orange"
+                        android:text="@string/btn_activate_bot"
                         android:textColor="@color/white"
                         android:textSize="16sp"
                         android:textStyle="bold" />
@@ -294,7 +294,7 @@
                             android:layout_weight="1"
                             android:background="@drawable/bg_mode_pill_rendimiento_selected"
                             android:gravity="center"
-                            android:text="Rendimiento"
+                            android:text="@string/mode_title_rendimiento"
                             android:textColor="@color/white"
                             android:textSize="12.5sp"
                             android:textStyle="bold" />
@@ -309,7 +309,7 @@
                             android:layout_weight="1"
                             android:background="@drawable/bg_mode_pill_unselected"
                             android:gravity="center"
-                            android:text="Velocidad"
+                            android:text="@string/mode_title_velocidad"
                             android:textColor="@color/text_secondary"
                             android:textSize="12.5sp"
                             android:textStyle="bold" />
@@ -323,7 +323,7 @@
                             android:layout_weight="1"
                             android:background="@drawable/bg_mode_pill_unselected"
                             android:gravity="center"
-                            android:text="Destino"
+                            android:text="@string/mode_title_destino"
                             android:textColor="@color/text_secondary"
                             android:textSize="12.5sp"
                             android:textStyle="bold" />
@@ -335,7 +335,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="Solo carreras de alta rentabilidad ($/km y $/h) que superen tus márgenes."
+                        android:text="@string/mode_desc_rendimiento"
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -361,7 +361,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Seleccionar destino"
+                            android:text="@string/label_select_destination"
                             android:textColor="@color/text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -377,7 +377,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="Destino guardado"
+                        android:text="@string/label_saved_destination"
                         android:textColor="@color/text_secondary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -395,7 +395,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="Distancia máxima de desvío"
+                        android:text="@string/label_max_deviation"
                         android:textColor="@color/text_secondary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -454,7 +454,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Ingreso mínimo por hora ?"
+                            android:text="@string/label_min_hourly"
                             android:textColor="@color/text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -465,7 +465,7 @@
                             android:layout_height="wrap_content"
                             android:gravity="end"
                             android:text="$10.00/hora\n(recomendado)"
-                            android:textColor="#38BDF8"
+                            android:textColor="@color/accent_blue"
                             android:textSize="13.5sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -477,8 +477,8 @@
                         android:layout_marginTop="10dp"
                         android:max="30"
                         android:progress="10"
-                        android:progressTint="#38BDF8"
-                        android:thumbTint="#38BDF8" />
+                        android:progressTint="@color/accent_blue"
+                        android:thumbTint="@color/accent_blue" />
 
                     <!-- Control 2: Limitar recogida por distancia (km) -->
                     <LinearLayout
@@ -492,7 +492,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Limitar recogida por distancia (km)"
+                            android:text="@string/label_limit_pickup_distance"
                             android:textColor="@color/text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -523,7 +523,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Distancia máxima de recogida ?"
+                                android:text="@string/label_max_pickup_distance"
                                 android:textColor="@color/text_primary"
                                 android:textSize="14.5sp"
                                 android:textStyle="bold" />
@@ -534,7 +534,7 @@
                                 android:layout_height="wrap_content"
                                 android:gravity="end"
                                 android:text="1.5 km\n(recomendado)"
-                                android:textColor="#38BDF8"
+                                android:textColor="@color/accent_blue"
                                 android:textSize="13.5sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
@@ -546,8 +546,8 @@
                             android:layout_marginTop="8dp"
                             android:max="45"
                             android:progress="10"
-                            android:progressTint="#38BDF8"
-                            android:thumbTint="#38BDF8" />
+                            android:progressTint="@color/accent_blue"
+                            android:thumbTint="@color/accent_blue" />
                     </LinearLayout>
 
                     <!-- Control 3: Tiempo máximo total (con recogida) ? -->
@@ -563,7 +563,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Tiempo máximo total (con recogida) ?"
+                            android:text="@string/label_max_total_time"
                             android:textColor="@color/text_primary"
                             android:textSize="14.5sp"
                             android:textStyle="bold" />
@@ -574,7 +574,7 @@
                             android:layout_height="wrap_content"
                             android:gravity="end"
                             android:text="Sin límite\n(recomendado)"
-                            android:textColor="#38BDF8"
+                            android:textColor="@color/accent_blue"
                             android:textSize="13.5sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -586,8 +586,8 @@
                         android:layout_marginTop="10dp"
                         android:max="50"
                         android:progress="0"
-                        android:progressTint="#38BDF8"
-                        android:thumbTint="#38BDF8" />
+                        android:progressTint="@color/accent_blue"
+                        android:thumbTint="@color/accent_blue" />
 
                     <!-- Campos ocultos para retrocompatibilidad -->
                     <EditText
@@ -625,7 +625,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Precio objetivo ?"
+                            android:text="@string/label_target_price"
                             android:textColor="@color/text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -635,7 +635,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="$0.50/km (recomendado)"
-                            android:textColor="#10B981"
+                            android:textColor="@color/accent"
                             android:textSize="13.5sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -647,8 +647,8 @@
                         android:layout_marginTop="10dp"
                         android:max="120"
                         android:progress="20"
-                        android:progressTint="#10B981"
-                        android:thumbTint="#10B981" />
+                        android:progressTint="@color/accent"
+                        android:thumbTint="@color/accent" />
 
                     <!-- Control 2: Ingreso mínimo por hora ? -->
                     <LinearLayout
@@ -663,7 +663,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Ingreso mínimo por hora ?"
+                            android:text="@string/label_min_hourly"
                             android:textColor="@color/text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -673,7 +673,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="$8.00/hora (recomendado)"
-                            android:textColor="#10B981"
+                            android:textColor="@color/accent"
                             android:textSize="13.5sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -685,8 +685,8 @@
                         android:layout_marginTop="10dp"
                         android:max="30"
                         android:progress="6"
-                        android:progressTint="#10B981"
-                        android:thumbTint="#10B981" />
+                        android:progressTint="@color/accent"
+                        android:thumbTint="@color/accent" />
 
                     <!-- Control 3: Limitar recogida por distancia (km) -->
                     <LinearLayout
@@ -700,7 +700,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Limitar recogida por distancia (km)"
+                            android:text="@string/label_limit_pickup_distance"
                             android:textColor="@color/text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -731,7 +731,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Distancia máxima de recogida ?"
+                                android:text="@string/label_max_pickup_distance"
                                 android:textColor="@color/text_primary"
                                 android:textSize="14.5sp"
                                 android:textStyle="bold" />
@@ -741,7 +741,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="1.5 km (recomendado)"
-                                android:textColor="#10B981"
+                                android:textColor="@color/accent"
                                 android:textSize="13.5sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
@@ -753,8 +753,8 @@
                             android:layout_marginTop="8dp"
                             android:max="45"
                             android:progress="10"
-                            android:progressTint="#10B981"
-                            android:thumbTint="#10B981" />
+                            android:progressTint="@color/accent"
+                            android:thumbTint="@color/accent" />
                     </LinearLayout>
 
                     <!-- Control 4: Distancia máxima del viaje ? -->
@@ -770,7 +770,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Distancia máxima del viaje ?"
+                            android:text="@string/label_max_trip_distance"
                             android:textColor="@color/text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -780,7 +780,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Sin límite (recomendado)"
-                            android:textColor="#10B981"
+                            android:textColor="@color/accent"
                             android:textSize="13.5sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -792,8 +792,8 @@
                         android:layout_marginTop="10dp"
                         android:max="35"
                         android:progress="0"
-                        android:progressTint="#10B981"
-                        android:thumbTint="#10B981" />
+                        android:progressTint="@color/accent"
+                        android:thumbTint="@color/accent" />
 
                     <!-- Campo oculto para mantener compatibilidad si se requiere -->
                     <EditText
@@ -823,7 +823,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="📟 Consola de Disparos OCR"
+                            android:text="@string/title_live_ocr_console"
                             android:textColor="@color/text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -833,12 +833,12 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:background="@drawable/bg_debug_tag"
-                            android:backgroundTint="#059669"
+                            android:backgroundTint="@color/accent_emerald"
                             android:paddingStart="8dp"
                             android:paddingTop="2dp"
                             android:paddingEnd="8dp"
                             android:paddingBottom="2dp"
-                            android:text="EN VIVO"
+                            android:text="@string/badge_live"
                             android:textColor="@color/white"
                             android:textSize="10.5sp"
                             android:textStyle="bold" />
@@ -848,7 +848,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
-                        android:text="Muestra en tiempo real qué evento o notificación activa la lectura."
+                        android:text="@string/desc_live_ocr_console"
                         android:textColor="@color/text_muted"
                         android:textSize="11.5sp" />
 
@@ -867,7 +867,7 @@
                             android:layout_height="wrap_content"
                             android:fontFamily="monospace"
                             android:text="Esperando eventos de Uber..."
-                            android:textColor="#38BDF8"
+                            android:textColor="@color/status_info"
                             android:textSize="11sp" />
                     </ScrollView>
 
@@ -884,10 +884,10 @@
                             android:layout_marginEnd="4dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_card_rounded"
-                            android:backgroundTint="#334155"
+                            android:backgroundTint="@color/bg_card_border"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
-                            android:text="Limpiar"
+                            android:text="@string/btn_clear"
                             android:textColor="@color/white"
                             android:textSize="11.5sp" />
 
@@ -898,10 +898,10 @@
                             android:layout_marginStart="4dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_card_rounded"
-                            android:backgroundTint="#334155"
+                            android:backgroundTint="@color/bg_card_border"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
-                            android:text="Copiar"
+                            android:text="@string/btn_copy"
                             android:textColor="@color/white"
                             android:textSize="11.5sp" />
                     </LinearLayout>

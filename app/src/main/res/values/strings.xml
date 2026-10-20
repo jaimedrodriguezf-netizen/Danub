@@ -2,4 +2,49 @@
     <string name="app_name">Danub</string>
     <string name="accessibility_service_name">Danub Monitor Service</string>
     <string name="accessibility_service_description">Asistente en tiempo real para optimización de viajes y rutas.</string>
+
+    <!-- General Navigation -->
+    <string name="nav_inicio">Inicio</string>
+    <string name="nav_filtros">Filtros</string>
+    <string name="nav_zonas">Zonas</string>
+    <string name="nav_soporte">Soporte</string>
+    <string name="btn_ajustes">⚙ Ajustes</string>
+
+    <!-- Master Bot Status -->
+    <string name="bot_status_touch_to_activate">🟡 TOCA PARA ACTIVAR</string>
+    <string name="bot_status_active">🟢 BOT ACTIVADO</string>
+    <string name="bot_status_permissions_needed">⚠️ SE REQUIEREN PERMISOS</string>
+    <string name="bot_title_deactivated">BOT DESACTIVADO</string>
+    <string name="bot_title_activated">BOT ACTIVADO</string>
+    <string name="bot_title_permissions_pending">PERMISOS PENDIENTES</string>
+    <string name="btn_activate_bot">Activar bot</string>
+    <string name="btn_stop_bot">Detener bot</string>
+
+    <!-- Operation Modes -->
+    <string name="mode_title_rendimiento">Rendimiento</string>
+    <string name="mode_title_velocidad">Velocidad</string>
+    <string name="mode_title_destino">Destino</string>
+    <string name="mode_desc_rendimiento">Optimiza tus kilómetros</string>
+    <string name="mode_desc_velocidad">Optimiza tu tiempo. Solo abre si alcanza tu mínimo por hora.</string>
+    <string name="mode_desc_destino">Solo carreras que te acerquen a tu destino y cumplan tus límites.</string>
+
+    <!-- Mode Controls -->
+    <string name="label_target_price">Precio objetivo ?</string>
+    <string name="label_min_hourly">Ingreso mínimo por hora ?</string>
+    <string name="label_limit_pickup_distance">Limitar recogida por distancia (km)</string>
+    <string name="label_max_pickup_distance">Distancia máxima de recogida ?</string>
+    <string name="label_max_trip_distance">Distancia máxima del viaje ?</string>
+    <string name="label_max_total_time">Tiempo máximo total (con recogida) ?</string>
+    <string name="label_select_destination">Seleccionar destino</string>
+    <string name="label_saved_destination">Destino guardado</string>
+    <string name="label_max_deviation">Distancia máxima de desvío</string>
+    <string name="badge_recommended">(recomendado)</string>
+    <string name="val_unlimited_recommended">Sin límite (recomendado)</string>
+
+    <!-- Live Console -->
+    <string name="title_live_ocr_console">📟 Consola de Disparos OCR</string>
+    <string name="desc_live_ocr_console">Muestra en tiempo real qué evento o notificación activa la lectura.</string>
+    <string name="badge_live">EN VIVO</string>
+    <string name="btn_clear">Limpiar</string>
+    <string name="btn_copy">Copiar</string>
 </resources>

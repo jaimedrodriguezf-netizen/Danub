@@ -3,20 +3,20 @@
     <item
         android:id="@+id/nav_turno"
         android:icon="@drawable/ic_flag_dashboard"
-        android:title="Inicio" />
+        android:title="@string/nav_inicio" />
 
     <item
         android:id="@+id/nav_filtros"
         android:icon="@drawable/ic_filters"
-        android:title="Filtros" />
+        android:title="@string/nav_filtros" />
 
     <item
         android:id="@+id/nav_zonas"
         android:icon="@drawable/ic_shield_security"
-        android:title="Zonas" />
+        android:title="@string/nav_zonas" />
 
     <item
         android:id="@+id/nav_ajustes"
         android:icon="@drawable/ic_support"
-        android:title="Soporte" />
+        android:title="@string/nav_soporte" />
 </menu>
