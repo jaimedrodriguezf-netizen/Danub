@@ -30,7 +30,7 @@
         android:gravity="center"
         android:includeFontPadding="false"
         android:text="—"
-        android:textColor="#64748B"
+        android:textColor="@color/text_muted"
         android:textSize="7sp"
         android:textStyle="bold" />
 
@@ -38,7 +38,7 @@
         android:id="@+id/tvSourceBadge"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="DANUB"
+        android:text="@string/app_name"
         android:visibility="gone" />
 
     <!-- Idle mode quick negative feedback button (deprecated in favor of permanent btnVoteNegative) -->
@@ -51,7 +51,7 @@
         android:gravity="center"
         android:includeFontPadding="false"
         android:text="👎"
-        android:textColor="#FCA5A5"
+        android:textColor="@color/status_inactive"
         android:textSize="12sp"
         android:visibility="gone" />
 
@@ -78,7 +78,7 @@
             android:paddingEnd="1dp"
             android:paddingBottom="2dp"
             android:text="🟢\nZONA"
-            android:textColor="#94A3B8"
+            android:textColor="@color/text_secondary"
             android:textSize="10.5sp"
             android:textStyle="bold" />
 
@@ -97,7 +97,7 @@
             android:paddingEnd="1dp"
             android:paddingBottom="2dp"
             android:text="--\n/h"
-            android:textColor="#94A3B8"
+            android:textColor="@color/text_secondary"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -116,7 +116,7 @@
             android:paddingEnd="1dp"
             android:paddingBottom="2dp"
             android:text="$--\nNETO"
-            android:textColor="#94A3B8"
+            android:textColor="@color/text_secondary"
             android:textSize="10.5sp"
             android:textStyle="bold" />
 
@@ -130,7 +130,7 @@
             android:gravity="center"
             android:includeFontPadding="false"
             android:text="👎"
-            android:textColor="#FCA5A5"
+            android:textColor="@color/status_inactive"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -153,7 +153,7 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="+$3.5"
-                android:textColor="#34D399"
+                android:textColor="@color/accent"
                 android:textSize="10sp"
                 android:textStyle="bold" />
 
@@ -166,7 +166,7 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="$0.5/k"
-                android:textColor="#F8FAFC"
+                android:textColor="@color/text_primary"
                 android:textSize="8.5sp" />
 
             <TextView
@@ -178,7 +178,7 @@
                 android:includeFontPadding="false"
                 android:maxLines="2"
                 android:text="4.2k\n12m"
-                android:textColor="#94A3B8"
+                android:textColor="@color/text_secondary"
                 android:textSize="8sp" />
 
             <TextView
@@ -191,7 +191,7 @@
                 android:includeFontPadding="false"
                 android:maxLines="2"
                 android:padding="1dp"
-                android:textColor="#FDE047"
+                android:textColor="@color/status_warning"
                 android:textSize="7.5sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
@@ -204,7 +204,7 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:maxLines="2"
-                android:textColor="#93C5FD"
+                android:textColor="@color/text_tip"
                 android:textSize="8sp"
                 android:visibility="gone" />
 
@@ -229,7 +229,7 @@
             android:layout_height="wrap_content"
             android:gravity="center"
             android:text="🚨 (5s)"
-            android:textColor="#FCA5A5"
+            android:textColor="@color/status_inactive"
             android:textSize="8sp"
             android:textStyle="bold" />
 
@@ -242,7 +242,7 @@
             android:focusable="true"
             android:gravity="center"
             android:text="✕"
-            android:textColor="#94A3B8"
+            android:textColor="@color/text_secondary"
             android:textSize="9sp"
             android:textStyle="bold" />
 
@@ -257,7 +257,7 @@
             android:gravity="center"
             android:includeFontPadding="false"
             android:text="💵\nTarifa"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/white"
             android:textSize="8sp"
             android:textStyle="bold" />
 
@@ -272,7 +272,7 @@
             android:gravity="center"
             android:includeFontPadding="false"
             android:text="📍\nKm"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/white"
             android:textSize="8sp"
             android:textStyle="bold" />
 
@@ -287,7 +287,7 @@
             android:gravity="center"
             android:includeFontPadding="false"
             android:text="❄️\nPegado"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/white"
             android:textSize="8sp"
             android:textStyle="bold" />
 
@@ -306,10 +306,10 @@
         android:layout_width="match_parent"
         android:layout_height="28dp"
         android:layout_marginTop="2dp"
-        android:backgroundTint="#2563EB"
+        android:backgroundTint="@color/primary"
         android:padding="0dp"
         android:text="📲"
-        android:textColor="#FFFFFF"
+        android:textColor="@color/white"
         android:textSize="11sp"
         android:textStyle="bold"
         android:visibility="gone" />

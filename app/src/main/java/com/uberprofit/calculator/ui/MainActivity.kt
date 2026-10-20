@@ -572,7 +572,7 @@ class MainActivity : AppCompatActivity() {
                 if (overlayMgr.isHudAttached) {
                     overlayMgr.updateStatus(
                         status = "⏸️ EN ESPERA",
-                        pillColor = Color.parseColor("#64748B"),
+                        pillColor = COLOR_HEX_MUTED,
                         source = "ACTIVO",
                         message = "Asistente listo. Monitoreando Uber..."
                     )
@@ -623,7 +623,7 @@ class MainActivity : AppCompatActivity() {
             if (uri != null) {
                 selectedScreenshotUri = uri
                 tvScreenshotStatus.text = "✅ Captura lista"
-                tvScreenshotStatus.setTextColor(Color.parseColor("#10B981"))
+                tvScreenshotStatus.setTextColor(COLOR_HEX_ACTIVE)
             }
         }
 
@@ -676,7 +676,7 @@ class MainActivity : AppCompatActivity() {
                             etFeedbackNotes.setText("")
                             selectedScreenshotUri = null
                             tvScreenshotStatus.text = "Sin captura"
-                            tvScreenshotStatus.setTextColor(Color.parseColor("#64748B"))
+                            tvScreenshotStatus.setTextColor(COLOR_HEX_MUTED)
                         } else {
                             Toast.makeText(this@MainActivity, "❌ Error al enviar a Supabase: ${sendRes.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
                         }
@@ -724,31 +724,31 @@ class MainActivity : AppCompatActivity() {
         val hasOverlay = Settings.canDrawOverlays(this)
         if (hasOverlay) {
             tvOverlayStatus.text = "Ventana Flotante: Concedido ✅"
-            tvOverlayStatus.setTextColor(Color.parseColor("#10B981"))
+            tvOverlayStatus.setTextColor(COLOR_HEX_ACTIVE)
         } else {
             tvOverlayStatus.text = "Ventana Flotante: Pendiente ❌"
-            tvOverlayStatus.setTextColor(Color.parseColor("#F87171"))
+            tvOverlayStatus.setTextColor(COLOR_HEX_INACTIVE)
         }
 
         val hasAccessibility = isAccessibilityServiceEnabled()
         if (hasAccessibility) {
             tvAccessibilityStatus.text = "Servicio Accesibilidad: Activo ✅"
-            tvAccessibilityStatus.setTextColor(Color.parseColor("#10B981"))
+            tvAccessibilityStatus.setTextColor(COLOR_HEX_ACTIVE)
         } else {
             tvAccessibilityStatus.text = "Servicio Accesibilidad: Desactivado ❌"
-            tvAccessibilityStatus.setTextColor(Color.parseColor("#F87171"))
+            tvAccessibilityStatus.setTextColor(COLOR_HEX_INACTIVE)
         }
 
         if (ScreenOcrService.isServiceRunning) {
             tvOcrStatus.text = "Lector OCR: Activo y Escaneando ✅"
-            tvOcrStatus.setTextColor(Color.parseColor("#10B981"))
+            tvOcrStatus.setTextColor(COLOR_HEX_ACTIVE)
             btnOcrPermission.text = "🛑 DETENER"
-            btnOcrPermission.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#EF4444"))
+            btnOcrPermission.backgroundTintList = STATE_LIST_STOP
         } else {
             tvOcrStatus.text = "Lector OCR: Inactivo ⭕"
-            tvOcrStatus.setTextColor(Color.parseColor("#F59E0B"))
+            tvOcrStatus.setTextColor(COLOR_HEX_WARNING)
             btnOcrPermission.text = "▶ INICIAR"
-            btnOcrPermission.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#059669"))
+            btnOcrPermission.backgroundTintList = STATE_LIST_ACTIVE
         }
 
         val allOk = hasOverlay && hasAccessibility && ScreenOcrService.isServiceRunning
@@ -795,7 +795,7 @@ class MainActivity : AppCompatActivity() {
         )
         btnModeRendimiento.setTextColor(
             if (mode == OperationMode.RENDIMIENTO) Color.WHITE
-            else Color.parseColor("#94A3B8")
+            else COLOR_HEX_SECONDARY
         )
 
         btnModeVelocidad.setBackgroundResource(
@@ -804,7 +804,7 @@ class MainActivity : AppCompatActivity() {
         )
         btnModeVelocidad.setTextColor(
             if (mode == OperationMode.VELOCIDAD) Color.WHITE
-            else Color.parseColor("#94A3B8")
+            else COLOR_HEX_SECONDARY
         )
 
         btnModeDestino.setBackgroundResource(
@@ -813,7 +813,7 @@ class MainActivity : AppCompatActivity() {
         )
         btnModeDestino.setTextColor(
             if (mode == OperationMode.DESTINO) Color.WHITE
-            else Color.parseColor("#94A3B8")
+            else COLOR_HEX_SECONDARY
         )
 
         // Update description caption
@@ -1440,14 +1440,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        val COLOR_HEX_ACTIVE: Int = Color.parseColor("#10B981")
-        val COLOR_HEX_INACTIVE: Int = Color.parseColor("#F87171")
-        val COLOR_HEX_WARNING: Int = Color.parseColor("#F59E0B")
-        val COLOR_HEX_DANGER: Int = Color.parseColor("#DC2626")
+        const val COLOR_HEX_ACTIVE: Int = 0xFF10B981.toInt()
+        const val COLOR_HEX_INACTIVE: Int = 0xFFF87171.toInt()
+        const val COLOR_HEX_WARNING: Int = 0xFFF59E0B.toInt()
+        const val COLOR_HEX_DANGER: Int = 0xFFDC2626.toInt()
+        const val COLOR_HEX_MUTED: Int = 0xFF64748B.toInt()
+        const val COLOR_HEX_SECONDARY: Int = 0xFF94A3B8.toInt()
+        const val COLOR_HEX_START: Int = 0xFFEA580C.toInt()
+        const val COLOR_HEX_STOP: Int = 0xFFEF4444.toInt()
+        const val COLOR_HEX_EMERALD: Int = 0xFF059669.toInt()
 
-        val STATE_LIST_ACTIVE: ColorStateList by lazy { ColorStateList.valueOf(Color.parseColor("#059669")) }
-        val STATE_LIST_STOP: ColorStateList by lazy { ColorStateList.valueOf(Color.parseColor("#EF4444")) }
-        val STATE_LIST_START: ColorStateList by lazy { ColorStateList.valueOf(Color.parseColor("#EA580C")) }
+        val STATE_LIST_ACTIVE: ColorStateList by lazy { ColorStateList.valueOf(COLOR_HEX_EMERALD) }
+        val STATE_LIST_STOP: ColorStateList by lazy { ColorStateList.valueOf(COLOR_HEX_STOP) }
+        val STATE_LIST_START: ColorStateList by lazy { ColorStateList.valueOf(COLOR_HEX_START) }
         val STATE_LIST_WARNING: ColorStateList by lazy { ColorStateList.valueOf(COLOR_HEX_WARNING) }
         val STATE_LIST_DANGER: ColorStateList by lazy { ColorStateList.valueOf(COLOR_HEX_DANGER) }
 
