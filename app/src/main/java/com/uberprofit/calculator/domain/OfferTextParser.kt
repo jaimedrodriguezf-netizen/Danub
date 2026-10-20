@@ -284,8 +284,17 @@ class OfferTextParser {
                 tripDistance = sanitizedDistances.drop(1).sum()
             }
         } else if (sanitizedDistances.size == 2) {
-            pickupDistance = sanitizedDistances[0]
-            tripDistance = sanitizedDistances[1]
+            val d0 = sanitizedDistances[0]
+            val d1 = sanitizedDistances[1]
+            val tripMatch = tripLegPrefixRegex.find(cleanedText)?.range?.first ?: -1
+            val pickupMatch = pickupLegPrefixRegex.find(cleanedText)?.range?.first ?: -1
+            if (tripMatch in 0 until pickupMatch) {
+                pickupDistance = d1
+                tripDistance = d0
+            } else {
+                pickupDistance = d0
+                tripDistance = d1
+            }
         } else if (sanitizedDistances.isNotEmpty()) {
             tripDistance = sanitizedDistances[0]
         }
@@ -306,8 +315,17 @@ class OfferTextParser {
                 tripDuration = distinctDurations.drop(1).sum()
             }
         } else if (distinctDurations.size == 2) {
-            pickupDuration = distinctDurations[0]
-            tripDuration = distinctDurations[1]
+            val t0 = distinctDurations[0]
+            val t1 = distinctDurations[1]
+            val tripMatch = tripLegPrefixRegex.find(cleanedText)?.range?.first ?: -1
+            val pickupMatch = pickupLegPrefixRegex.find(cleanedText)?.range?.first ?: -1
+            if (tripMatch in 0 until pickupMatch) {
+                pickupDuration = t1
+                tripDuration = t0
+            } else {
+                pickupDuration = t0
+                tripDuration = t1
+            }
         } else if (distinctDurations.isNotEmpty()) {
             tripDuration = distinctDurations[0]
         }
@@ -477,6 +495,8 @@ class OfferTextParser {
     }
 
     companion object {
+        private val tripLegPrefixRegex = Regex("""\bviaje\s*:\s*[0-9]|\bviaje\s+[0-9]+\s*min""", RegexOption.IGNORE_CASE)
+        private val pickupLegPrefixRegex = Regex("""\b[aA]\s*[0-9]+\s*min|\brecogida\b""", RegexOption.IGNORE_CASE)
         private val trafficRangeRegex = Regex("""(?<![.,0-9$])(?:[a-zA-Z^~]\s*)?[0-9]{1,2}\s*[-–—]\s*[0-9]{1,2}\s*(?:min|mins|minutos|m)\b""", RegexOption.IGNORE_CASE)
         private val currencyMultiDigitL1 = Regex("""([$€£¥]|USD)\s*([0-9])[l|I!i](?=[.,][0-9])""")
         private val currencyMultiDigitL2 = Regex("""([$€£¥]|USD)\s*[l|I!i]([0-9])(?=[.,][0-9])""")

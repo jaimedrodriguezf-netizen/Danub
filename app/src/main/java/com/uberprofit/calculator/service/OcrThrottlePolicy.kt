@@ -6,10 +6,10 @@ package com.uberprofit.calculator.service
  */
 class OcrThrottlePolicy(
     var scanIntervalMs: Long = 1800L,
-    var activeOfferScanIntervalMs: Long = 1200L,
+    var activeOfferScanIntervalMs: Long = 1000L,
     var inTripScanIntervalMs: Long = 2000L,
     var burstScanIntervalMs: Long = 150L,
-    var backgroundScanIntervalMs: Long = 2200L,
+    var backgroundScanIntervalMs: Long = 2000L,
     var isDriverOffline: Boolean = false
 ) {
     @Volatile
@@ -53,18 +53,13 @@ class OcrThrottlePolicy(
         if (isBurstActive(currentTimeMs)) {
             return (currentTimeMs - lastScanTimeMs) >= burstScanIntervalMs
         }
-        // When accessibility service is active, OCR is 100% event-driven by incoming offer notifications / events.
-        // It remains completely dormant (0% CPU, 0 battery waste, 0 heat) until accessibility triggers an offer.
-        if (isAccessibilityActive) {
-            return false
-        }
-        if (isOfferActive) {
-            return (currentTimeMs - lastScanTimeMs) >= activeOfferScanIntervalMs
-        }
         // When driver is explicitly offline (DESCONECTADO),
         // OCR remains 100% dormant (0% CPU usage, 0 heat, maximum battery preservation)
         if (isDriverOffline) {
             return false
+        }
+        if (isOfferActive) {
+            return (currentTimeMs - lastScanTimeMs) >= activeOfferScanIntervalMs
         }
         // In trip: scan at responsive cadence (2.0s) to detect stacked offers and trip completion,
         // even when navigation (Google Maps / Waze) is on screen
@@ -76,6 +71,7 @@ class OcrThrottlePolicy(
         if (!isUberForeground) {
             return (currentTimeMs - lastScanTimeMs) >= backgroundScanIntervalMs
         }
+        // When waiting in foreground: scan at relaxed cadence (1.8s) so no offer is ever missed
         return (currentTimeMs - lastScanTimeMs) >= scanIntervalMs
     }
 

@@ -9,6 +9,49 @@ class OfferTextParserTest {
     private val parser = OfferTextParser()
 
     @Test
+    fun testParseReportAd9c42f5_radarOffer() {
+        val text = """
+sp
+Av
+Basílica del
+Voto Nacional
+GoogleR0
+HISTÓRICo
+Av. la Gasca
+2 UberX
+Mercad
+$1.98
+anal
+La Ma )cal
+$0.32/km (estimado)
+* 4.85 (1990)
+Viaje: 15 min (4.1 km)
+Av. 10 de Agc
+A8 min (2.0 km)
+Versalles, Belisario Quevedo
+Centro Historico
+ldentidad digital verificadao Tarje...
+LA PRADERA
+Parque Itchimbía
+Me interesa
+LA FLOREST
+X
+uniñahi
+        """.trimIndent()
+        val offer = parser.parse(text)
+        val anchorValidator = OfferCardAnchorValidator()
+        assertTrue(anchorValidator.isOfferCardPresent(text))
+        println("PARSED OFFER: pay=${offer.pay}, pickupDist=${offer.pickupDistanceKm}, pickupDur=${offer.pickupDurationMinutes}, tripDist=${offer.tripDistanceKm}, tripDur=${offer.tripDurationMinutes}, totalDist=${offer.totalDistanceKm}, totalDur=${offer.totalDurationMinutes}")
+        assertEquals(1.98, offer.pay, 0.001)
+        assertEquals(2.0, offer.pickupDistanceKm, 0.001)
+        assertEquals(8, offer.pickupDurationMinutes)
+        assertEquals(4.1, offer.tripDistanceKm, 0.001)
+        assertEquals(15, offer.tripDurationMinutes)
+        assertEquals(6.1, offer.totalDistanceKm, 0.001)
+        assertEquals(23, offer.totalDurationMinutes)
+    }
+
+    @Test
     fun testParseValidStandardOffer() {
         val input = "$18.50 - 25 min (8.2 km)"
         val result = parser.parse(input)

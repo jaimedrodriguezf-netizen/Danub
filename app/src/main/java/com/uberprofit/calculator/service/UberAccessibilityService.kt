@@ -78,14 +78,14 @@ class UberAccessibilityService : AccessibilityService() {
             overlayManager.setUberForeground(true)
         }
 
-        // 2. Strict Throttling: Ignore rapid idle map animations & pulsars
+        // 2. Strict Throttling: Ignore rapid events (e.g. map animations, pulsars)
         // Never throttle user clicks, window state changes, or offer hints!
         val isPriorityEvent = hasOfferHint ||
                               event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                               event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
                               event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
         val now = SystemClock.uptimeMillis()
-        val minInterval = if (isPriorityEvent) 0L else IDLE_MAP_THROTTLE_MS
+        val minInterval = if (isPriorityEvent) 0L else MIN_EVENT_INTERVAL_MS
         if (now - lastEventTimestamp < minInterval) {
             return
         }
@@ -93,6 +93,9 @@ class UberAccessibilityService : AccessibilityService() {
 
         // 3. Locate the single best Uber node (prioritizing offer cards and floating widgets)
         val targetInfo = findBestUberTargetNode(event)
+        if (targetInfo != null) {
+            ScreenOcrService.triggerBurstMode(durationMs = 3000L)
+        }
         val activeRootForState = rootInActiveWindow
         val activeWindowPackage = activeRootForState?.packageName?.toString()
         val appState = try {
@@ -1076,7 +1079,6 @@ class UberAccessibilityService : AccessibilityService() {
         )
 
         private const val MIN_EVENT_INTERVAL_MS = 120L // Maximum ~8 inspections per second for high-speed offer detection
-        private const val IDLE_MAP_THROTTLE_MS = 1500L // Relax idle map rendering to protect battery and prevent overheating
         private const val MAX_HIERARCHY_DEPTH = 35     // Deep inspection for Compose & BottomSheet views
         private const val MAX_NODES_TO_VISIT = 450     // Expanded node cap to ensure full offer card is read
         private const val DEDUPLICATION_WINDOW_MS = 30_000L
