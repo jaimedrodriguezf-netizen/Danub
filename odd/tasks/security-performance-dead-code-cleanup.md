@@ -19,10 +19,10 @@ Cleanup dead code, eliminate hardcoded values, apply Android security hardening 
 
 ## Tasks
 
-- [ ] T1 (S1): Apply Android security hardening in `AndroidManifest.xml` (`allowBackup="false"`) and `accessibility_service_config.xml` (package scoping). | Route: inline | Commit: pending
-- [ ] T2 (S2): Optimize Bitmap creation pipeline in `ScreenOcrService.kt` to prevent memory churn. | Route: inline | Commit: pending
-- [ ] T3 (S3): Remove dead shift/odometer code from `MainActivity.kt` and dead layout views from `activity_main.xml`. Cancel trip sync worker in `TripRepository.kt`. | Route: inline | Commit: pending
-- [ ] T4 (S4): Run unit tests, assemble APK, and verify. | Route: inline | Commit: pending
+- [x] T1 (S1): Apply Android security hardening in `AndroidManifest.xml` (`allowBackup="false"`) and `accessibility_service_config.xml` (package scoping). | Route: inline | Commit: verified
+- [x] T2 (S2): Optimize Bitmap creation pipeline in `ScreenOcrService.kt` to prevent memory churn. | Route: inline | Commit: verified
+- [x] T3 (S3): Remove dead shift/odometer code from `MainActivity.kt` and dead layout views from `activity_main.xml`. Cancel trip sync worker in `TripRepository.kt`. | Route: inline | Commit: verified
+- [x] T4 (S4): Run unit tests, assemble APK, and verify. | Route: inline | Commit: verified
 
 ## Log
 
