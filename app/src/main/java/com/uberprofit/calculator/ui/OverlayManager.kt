@@ -190,7 +190,7 @@ class OverlayManager(context: Context) {
         tvZonePill?.text = "🟢\nZONA"
         tvZonePill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
         tvZonePill?.setTextColor(COLOR_TEXT_MUTED)
-        tvTimePill?.text = "--\n/h"
+        tvTimePill?.text = "--\n/km"
         tvTimePill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
         tvTimePill?.setTextColor(COLOR_TEXT_MUTED)
         tvPickupPill?.text = "⏱️\n--m"
@@ -400,7 +400,7 @@ class OverlayManager(context: Context) {
                 tvZonePill?.text = "🟢\nZONA"
                 tvZonePill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
                 tvZonePill?.setTextColor(COLOR_TEXT_MUTED)
-                tvTimePill?.text = "--\n/h"
+                tvTimePill?.text = "--\n/km"
                 tvTimePill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
                 tvTimePill?.setTextColor(COLOR_TEXT_MUTED)
                 tvPickupPill?.text = "⏱️\n--m"
@@ -551,8 +551,8 @@ class OverlayManager(context: Context) {
             tvZonePill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
             tvZonePill?.setTextColor(COLOR_TEXT_MUTED)
         }
-        if (tvTimePill?.text != "--\n/h") {
-            tvTimePill?.text = "--\n/h"
+        if (tvTimePill?.text != "--\n/km") {
+            tvTimePill?.text = "--\n/km"
             tvTimePill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
             tvTimePill?.setTextColor(COLOR_TEXT_MUTED)
         }
@@ -675,62 +675,84 @@ class OverlayManager(context: Context) {
                 tvZonePill?.background?.mutate()?.setTint(zoneColor)
                 tvZonePill?.setTextColor(Color.WHITE)
 
-                // ⏱️ Pill 2: Time Feasibility & Hourly Rate ($/h)
-                val hourlyRate = evaluation.metrics.effectiveHourlyRate
-                val timeColor = when {
-                    hourlyRate >= 8.0 -> COLOR_EMERALD // Green (>= $8.0/h)
-                    hourlyRate >= 5.5 -> COLOR_AMBER   // Orange ($5.50 - $7.99/h)
-                    else -> COLOR_RED                  // Red (< $5.50/h)
+                // 💰 Pill 2: Tarifa Bruta Real $/KM (Modo Rendimiento)
+                val targetPrice = MainActivity.getRendimientoTargetPrice(appContext).toDouble()
+                val grossPerKm = evaluation.metrics.grossRatePerKm
+                val rateColor = when {
+                    grossPerKm >= targetPrice -> COLOR_EMERALD       // Cumple o supera el precio objetivo
+                    grossPerKm >= (targetPrice * 0.85) -> COLOR_AMBER // Cerca del objetivo
+                    else -> COLOR_RED                                // Por debajo de la meta
                 }
-                tvTimePill?.text = String.format(Locale.US, "$%.1f\n/h", hourlyRate)
-                tvTimePill?.background?.mutate()?.setTint(timeColor)
+                tvTimePill?.text = String.format(Locale.US, "$%.2f\n/km", grossPerKm)
+                tvTimePill?.background?.mutate()?.setTint(rateColor)
                 tvTimePill?.setTextColor(Color.WHITE)
 
-                // ⏱️ Pill 3A: Tiempo para ir a recoger al cliente (minutos)
+                // ⏱️ Pill 3A: Tiempo y Distancia de Recogida
+                val pDist = evaluation.offer.pickupDistanceKm
                 val pMin = evaluation.offer.pickupDurationMinutes
+                val costConfig = MainActivity.getCostConfig(appContext)
+                val maxPickupKm = costConfig.maxPickupDistanceKm
+
                 val pickupColor = when {
-                    pMin <= 5 -> COLOR_EMERALD // Rápido (<= 5 min)
-                    pMin <= 8 -> COLOR_AMBER   // Aceptable (6-8 min)
-                    else -> COLOR_RED          // Lejos (>= 9 min)
+                    pDist > 0.0 && pDist <= maxPickupKm && pMin <= 6 -> COLOR_EMERALD // Rápido
+                    (pDist > 0.0 && pDist <= maxPickupKm * 1.3) || (pMin in 1..8) -> COLOR_AMBER // Aceptable
+                    pDist > 0.0 -> COLOR_RED // Lejos
+                    pMin <= 5 -> COLOR_EMERALD
+                    pMin <= 8 -> COLOR_AMBER
+                    else -> COLOR_RED
                 }
-                tvPickupPill?.text = if (pMin > 0) "⏱️\n${pMin}m" else "⏱️\n--m"
+                val pickupText = when {
+                    pDist > 0.0 && pMin > 0 -> String.format(Locale.US, "%.1fk\n%dm", pDist, pMin)
+                    pMin > 0 -> "⏱️\n${pMin}m"
+                    pDist > 0.0 -> String.format(Locale.US, "%.1fk\nrec", pDist)
+                    else -> "⏱️\n--m"
+                }
+                tvPickupPill?.text = pickupText
                 tvPickupPill?.background?.mutate()?.setTint(pickupColor)
                 tvPickupPill?.setTextColor(Color.WHITE)
 
-                // ⚡ Pill 3B: Velocidad estimada del viaje en km/h
+                // ⚡ Pill 3B: Viaje (km) & Tráfico (km/h) (Opción B)
+                val tripKm = if (evaluation.offer.tripDistanceKm > 0.0) {
+                    evaluation.offer.tripDistanceKm
+                } else {
+                    evaluation.offer.totalDistanceKm
+                }
                 val speed = evaluation.metrics.estimatedSpeedKmH.toInt().coerceAtLeast(0)
+                val minSpeed = MainActivity.getRendimientoMinSpeed(appContext).toInt()
+
                 val speedColor = when {
-                    speed >= 22 -> COLOR_EMERALD // Fluido (>= 22 km/h)
-                    speed >= 16 -> COLOR_AMBER   // Moderado (16-21 km/h)
-                    speed > 0 -> COLOR_RED       // Trancón (< 16 km/h)
+                    speed >= 24 -> COLOR_EMERALD           // Fluido (>= 24 km/h)
+                    speed >= minSpeed -> COLOR_AMBER       // Moderado (entre minSpeed y 23 km/h)
+                    speed > 0 -> COLOR_RED                 // Trancón (< minSpeed)
                     else -> COLOR_GRAY_SLATE
                 }
-                tvSpeedPill?.text = if (speed > 0) "$speed\nkm/h" else "--\nkm/h"
+                val speedText = if (speed > 0) {
+                    String.format(Locale.US, "%.1fk\n%dkm/h", tripKm, speed)
+                } else {
+                    String.format(Locale.US, "%.1fk\nviaje", tripKm)
+                }
+                tvSpeedPill?.text = speedText
                 tvSpeedPill?.background?.mutate()?.setTint(speedColor)
                 tvSpeedPill?.setTextColor(Color.WHITE)
 
-                // Collapsed secondary details setup (compact format for 52dp dock)
-                val net = evaluation.metrics.netProfit
-                val sign = if (net >= 0) "+" else ""
-                tvNetProfit?.text = String.format(
-                    Locale.US,
-                    "%s$%.1f",
-                    sign,
-                    evaluation.metrics.netProfit
-                )
-                tvNetProfit?.setTextColor(if (evaluation.metrics.netProfit >= 0) COLOR_PROFIT_GREEN else COLOR_LOSS_RED)
+                // Collapsed secondary details setup: totales claros sin restas confusas
+                tvNetProfit?.text = String.format(Locale.US, "Tarifa: $%.2f", evaluation.offer.pay)
+                tvNetProfit?.setTextColor(COLOR_PROFIT_GREEN)
 
                 tvRateDetails?.text = String.format(
                     Locale.US,
-                    "$%.2f/k",
-                    evaluation.metrics.netRatePerKm
+                    "Total: %.1f km (%dm)",
+                    evaluation.offer.totalDistanceKm,
+                    evaluation.offer.totalDurationMinutes
                 )
 
                 tvOfferSummary?.text = String.format(
                     Locale.US,
-                    "%.1fk\n%dm",
-                    evaluation.offer.totalDistanceKm,
-                    evaluation.offer.totalDurationMinutes
+                    "Rec: %.1fk (%dm)\nViaje: %.1fk (%dm)",
+                    evaluation.offer.pickupDistanceKm,
+                    evaluation.offer.pickupDurationMinutes,
+                    evaluation.offer.tripDistanceKm,
+                    evaluation.offer.tripDurationMinutes
                 )
             }
             tvLiveStatusMessage?.visibility = View.GONE

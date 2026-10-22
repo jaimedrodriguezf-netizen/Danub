@@ -47,6 +47,7 @@ data class OperationModeConfig(
     val rendimientoLimitPickupDistance: Boolean = true,
     val rendimientoMaxPickupKm: Double = 1.5,
     val rendimientoMaxTripKm: Double = 0.0, // 0.0 = Sin límite
+    val rendimientoMinSpeedKmH: Double = 16.0,
 
     // Velocidad mode
     val velocidadMinHourly: Double = 10.0,

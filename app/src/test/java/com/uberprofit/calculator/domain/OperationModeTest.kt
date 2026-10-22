@@ -41,6 +41,7 @@ class OperationModeTest {
         assertEquals(true, config.rendimientoLimitPickupDistance)
         assertEquals(1.5, config.rendimientoMaxPickupKm, 0.001)
         assertEquals(0.0, config.rendimientoMaxTripKm, 0.001)
+        assertEquals(16.0, config.rendimientoMinSpeedKmH, 0.001)
 
         // Velocidad defaults
         assertEquals(10.0, config.velocidadMinHourly, 0.001)

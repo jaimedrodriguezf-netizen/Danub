@@ -150,10 +150,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sbRendimientoPickup: SeekBar
     private lateinit var tvRendimientoTripValue: TextView
     private lateinit var sbRendimientoTrip: SeekBar
+    private lateinit var tvRendimientoSpeedValue: TextView
+    private lateinit var sbRendimientoSpeed: SeekBar
     private lateinit var tvRendimientoPriceHelp: View
     private lateinit var tvRendimientoHourlyHelp: View
     private lateinit var tvRendimientoPickupHelp: View
     private lateinit var tvRendimientoTripHelp: View
+    private lateinit var tvRendimientoSpeedHelp: View
 
     // Velocidad Views
     private lateinit var tvVelocidadHourlyValue: TextView
@@ -305,10 +308,13 @@ class MainActivity : AppCompatActivity() {
         sbRendimientoPickup = findViewById(R.id.sbRendimientoPickup)
         tvRendimientoTripValue = findViewById(R.id.tvRendimientoTripValue)
         sbRendimientoTrip = findViewById(R.id.sbRendimientoTrip)
+        tvRendimientoSpeedValue = findViewById(R.id.tvRendimientoSpeedValue)
+        sbRendimientoSpeed = findViewById(R.id.sbRendimientoSpeed)
         tvRendimientoPriceHelp = findViewById(R.id.tvRendimientoPriceHelp)
         tvRendimientoHourlyHelp = findViewById(R.id.tvRendimientoHourlyHelp)
         tvRendimientoPickupHelp = findViewById(R.id.tvRendimientoPickupHelp)
         tvRendimientoTripHelp = findViewById(R.id.tvRendimientoTripHelp)
+        tvRendimientoSpeedHelp = findViewById(R.id.tvRendimientoSpeedHelp)
 
         // Velocidad SeekBars Binding
         tvVelocidadHourlyValue = findViewById(R.id.tvVelocidadHourlyValue)
@@ -999,6 +1005,33 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
 
+        // 6. Velocidad mínima de tráfico (10 - 25 km/h, paso 1, default 16 km/h)
+        val savedSpeed = prefs.getFloat(KEY_RENDIMIENTO_MIN_SPEED, DEFAULT_RENDIMIENTO_MIN_SPEED)
+        val speedProgress = (savedSpeed.toInt() - 10).coerceIn(0, 15)
+        sbRendimientoSpeed.progress = speedProgress
+        tvRendimientoSpeedValue.text = if (Math.abs(savedSpeed - 16.0f) < 0.5f) "16 km/h (recomendado)" else "%.0f km/h".format(Locale.US, savedSpeed)
+
+        sbRendimientoSpeed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val speed = (10 + progress).toFloat()
+                tvRendimientoSpeedValue.text = if (Math.abs(speed - 16.0f) < 0.5f) "16 km/h (recomendado)" else "%.0f km/h".format(Locale.US, speed)
+                if (fromUser) {
+                    prefs.edit().putFloat(KEY_RENDIMIENTO_MIN_SPEED, speed).apply()
+                    invalidateConfigCache()
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        tvRendimientoSpeedHelp.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("🚦 Velocidad mínima (Filtro de Trancón)")
+                .setMessage("Establece la velocidad promedio mínima estimada para el viaje. Si el viaje avanza más lento que este valor (por embotellamientos o tráfico pesado), la cápsula de tráfico se pintará de rojo para alertarte que vas a perder tiempo.")
+                .setPositiveButton("Entendido", null)
+                .show()
+        }
+
         tvRendimientoPriceHelp.setOnClickListener {
             AlertDialog.Builder(this)
                 .setTitle("💰 Precio objetivo")
@@ -1466,11 +1499,13 @@ class MainActivity : AppCompatActivity() {
         const val KEY_RENDIMIENTO_LIMIT_PICKUP = "rendimiento_limit_pickup"
         const val KEY_RENDIMIENTO_MAX_PICKUP = "rendimiento_max_pickup"
         const val KEY_RENDIMIENTO_MAX_TRIP = "rendimiento_max_trip"
+        const val KEY_RENDIMIENTO_MIN_SPEED = "rendimiento_min_speed"
         const val DEFAULT_RENDIMIENTO_PRICE = 0.50f
         const val DEFAULT_RENDIMIENTO_MIN_HOURLY = 8.0f
         const val DEFAULT_RENDIMIENTO_LIMIT_PICKUP = true
         const val DEFAULT_RENDIMIENTO_MAX_PICKUP = 1.5f
         const val DEFAULT_RENDIMIENTO_MAX_TRIP = 0f
+        const val DEFAULT_RENDIMIENTO_MIN_SPEED = 16.0f
 
         const val KEY_VELOCIDAD_MIN_HOURLY = "velocidad_min_hourly"
         const val KEY_VELOCIDAD_LIMIT_PICKUP = "velocidad_limit_pickup"
@@ -1627,6 +1662,16 @@ class MainActivity : AppCompatActivity() {
             )
             cachedSafetyGuard = guard
             return guard
+        }
+
+        fun getRendimientoMinSpeed(context: Context): Float {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return prefs.getFloat(KEY_RENDIMIENTO_MIN_SPEED, DEFAULT_RENDIMIENTO_MIN_SPEED)
+        }
+
+        fun getRendimientoTargetPrice(context: Context): Float {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return prefs.getFloat(KEY_RENDIMIENTO_PRICE_OBJECTIVE, DEFAULT_RENDIMIENTO_PRICE)
         }
     }
 }
