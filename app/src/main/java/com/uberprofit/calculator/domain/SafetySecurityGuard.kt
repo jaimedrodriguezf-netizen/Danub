@@ -470,7 +470,15 @@ class SafetySecurityGuard(
             "la colmena",
             "el inca",
             "inca",
-            "san isidro del inca"
+            "san isidro del inca",
+            "puengasi",
+            "puengasí",
+            "cumbaya",
+            "cumbayá",
+            "valle",
+            "el valle",
+            "valles",
+            "valle de los chillos"
         )
 
         val DEFAULT_QUITO_GOOD_ZONES = setOf(
@@ -478,7 +486,6 @@ class SafetySecurityGuard(
             "inaquito",
             "iñaquito",
             "gonzalez suarez",
-            "cumbaya",
             "el batan",
             "batan",
             "bellavista",
@@ -564,7 +571,6 @@ class SafetySecurityGuard(
             "toctiuco",
             "nono",
             "lloa",
-            "puengasi",
             "libertad",
             "san diego",
             "mena del hierro",

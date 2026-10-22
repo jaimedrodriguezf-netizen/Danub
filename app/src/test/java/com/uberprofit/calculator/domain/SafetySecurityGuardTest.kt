@@ -226,7 +226,7 @@ class SafetySecurityGuardTest {
     @Test
     fun evaluate_detectsPlusFormatInTripsCount() {
         val guard25 = SafetySecurityGuard(minPassengerTrips = 25)
-        val text = "UberX $5.00 · 12 min (4.0 km) 4.92 (50+) · Destino Cumbayá"
+        val text = "UberX $5.00 · 12 min (4.0 km) 4.92 (50+) · Destino La Carolina"
         val result = guard25.evaluate(text)
 
         assertTrue(result.isSafe)
@@ -723,7 +723,7 @@ class SafetySecurityGuardTest {
         assertEquals("🔒\nBAJA", lowRatingResult.safetyLock.pill3Text)
 
         // Multiple stops lock
-        val multiStopOffer = "UberX $6.00 · 20 min (8.0 km) ★ 4.95 (100) · 2 paradas múltiples · Destino: Cumbayá"
+        val multiStopOffer = "UberX $6.00 · 20 min (8.0 km) ★ 4.95 (100) · 2 paradas múltiples · Destino: La Carolina"
         val multiStopResult = guard.evaluate(multiStopOffer)
         assertTrue(multiStopResult.safetyLock.isLocked)
         assertEquals("MULTIPLE_STOPS", multiStopResult.safetyLock.reasonCode)
@@ -857,6 +857,27 @@ class SafetySecurityGuardTest {
         val bartoloResult = guard.evaluate(bartoloOffer)
         assertTrue("San Bartolo debe ser zona residencial", bartoloResult.isSafe)
         assertEquals(ZoneTier.RESIDENTIAL, bartoloResult.zoneTier)
+
+        // Puengasí -> Red / Danger
+        val puengasiOffer = "UberX $3.50 · 12 min (4.0 km) ★ 4.88 · Destino: Puengasí"
+        val puengasiResult = guard.evaluate(puengasiOffer)
+        assertFalse("Puengasí debe ser zona roja", puengasiResult.isSafe)
+        assertTrue(puengasiResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals(ZoneTier.DANGER, puengasiResult.zoneTier)
+
+        // Cumbayá -> Red / Danger
+        val cumbayaOffer = "UberX $7.00 · 20 min (10.0 km) ★ 4.90 · Destino: Cumbayá"
+        val cumbayaResult = guard.evaluate(cumbayaOffer)
+        assertFalse("Cumbayá debe ser zona roja", cumbayaResult.isSafe)
+        assertTrue(cumbayaResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals(ZoneTier.DANGER, cumbayaResult.zoneTier)
+
+        // El Valle -> Red / Danger
+        val valleOffer = "UberX $8.00 · 25 min (12.0 km) ★ 4.95 · Destino: El Valle"
+        val valleResult = guard.evaluate(valleOffer)
+        assertFalse("El Valle debe ser zona roja", valleResult.isSafe)
+        assertTrue(valleResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals(ZoneTier.DANGER, valleResult.zoneTier)
     }
 }
 
