@@ -689,7 +689,7 @@ class ScreenOcrService : Service() {
         private const val SCAN_INTERVAL_IDLE_MS = 650L
         private const val SCAN_INTERVAL_ACTIVE_OFFER_MS = 1000L
         private const val SCAN_INTERVAL_IN_TRIP_MS = 2000L
-        private const val SCAN_INTERVAL_BURST_MS = 120L
+        private const val SCAN_INTERVAL_BURST_MS = 50L
         private const val SCAN_INTERVAL_BACKGROUND_MS = 2200L
         private const val DEDUPLICATION_WINDOW_MS = 30_000L
         private const val DISMISS_GRACE_PERIOD_MS = 6000L

@@ -8,7 +8,7 @@ class OcrThrottlePolicy(
     var scanIntervalMs: Long = 650L,
     var activeOfferScanIntervalMs: Long = 1000L,
     var inTripScanIntervalMs: Long = 2000L,
-    var burstScanIntervalMs: Long = 120L,
+    var burstScanIntervalMs: Long = 50L,
     var backgroundScanIntervalMs: Long = 2000L,
     var isDriverOffline: Boolean = false
 ) {
