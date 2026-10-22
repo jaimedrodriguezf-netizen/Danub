@@ -240,7 +240,7 @@ class ScreenOcrService : Service() {
             captureWidth,
             captureHeight,
             PixelFormat.RGBA_8888,
-            2
+            3
         )
 
         imageReader?.setOnImageAvailableListener({ reader ->
@@ -400,10 +400,21 @@ class ScreenOcrService : Service() {
                     bitmap.recycle()
                     isProcessingFrame = false
                     frameProcessingStartTime = 0L
+                    val completionNow = SystemClock.uptimeMillis()
                     if (throttlePolicy.isImmediateRequested) {
-                        imageReader?.let { reader ->
-                            handleIncomingImage(reader)
+                        backgroundHandler?.post {
+                            imageReader?.let { reader ->
+                                handleIncomingImage(reader)
+                            }
                         }
+                    } else if (throttlePolicy.isBurstActive(completionNow) && !throttlePolicy.isOfferActive) {
+                        backgroundHandler?.postDelayed({
+                            if (isServiceRunning && !isProcessingFrame && throttlePolicy.isBurstActive(SystemClock.uptimeMillis()) && !throttlePolicy.isOfferActive) {
+                                imageReader?.let { reader ->
+                                    handleIncomingImage(reader)
+                                }
+                            }
+                        }, SCAN_INTERVAL_BURST_MS)
                     }
                 }
         } catch (t: Throwable) {
@@ -689,7 +700,7 @@ class ScreenOcrService : Service() {
         private const val SCAN_INTERVAL_IDLE_MS = 650L
         private const val SCAN_INTERVAL_ACTIVE_OFFER_MS = 1000L
         private const val SCAN_INTERVAL_IN_TRIP_MS = 2000L
-        private const val SCAN_INTERVAL_BURST_MS = 50L
+        private const val SCAN_INTERVAL_BURST_MS = 100L
         private const val SCAN_INTERVAL_BACKGROUND_MS = 2200L
         private const val DEDUPLICATION_WINDOW_MS = 30_000L
         private const val DISMISS_GRACE_PERIOD_MS = 6000L

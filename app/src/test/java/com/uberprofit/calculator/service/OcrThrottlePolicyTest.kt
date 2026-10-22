@@ -170,7 +170,7 @@ class OcrThrottlePolicyTest {
     @Test
     fun shouldProcessRapidlyInBurstModeWhenTriggered() {
         policy.scanIntervalMs = 2400L
-        policy.burstScanIntervalMs = 50L
+        policy.burstScanIntervalMs = 100L
 
         // Trigger burst mode for 3500ms at t=1000ms
         policy.triggerBurst(currentTimeMs = 1000L, durationMs = 3500L)
@@ -179,13 +179,13 @@ class OcrThrottlePolicyTest {
         val firstCheck = policy.shouldProcess(currentTimeMs = 1050L, lastScanTimeMs = 1000L, isProcessing = false)
         assertTrue("En el primer ciclo de burst debe procesar de inmediato", firstCheck)
 
-        // Second check: at t=1060ms (60ms elapsed since lastScan at 1000, >= burstScanIntervalMs of 50ms)
-        val secondCheck = policy.shouldProcess(currentTimeMs = 1060L, lastScanTimeMs = 1000L, isProcessing = false)
-        assertTrue("Durante la ráfaga (burst) debe procesar cada 50ms", secondCheck)
+        // Second check: at t=1110ms (110ms elapsed since lastScan at 1000, >= burstScanIntervalMs of 100ms)
+        val secondCheck = policy.shouldProcess(currentTimeMs = 1110L, lastScanTimeMs = 1000L, isProcessing = false)
+        assertTrue("Durante la ráfaga (burst) debe procesar cada 100ms", secondCheck)
 
-        // Third check: at t=1030ms (only 30ms elapsed since lastScan at 1000, < 50ms)
-        val tooFastCheck = policy.shouldProcess(currentTimeMs = 1030L, lastScanTimeMs = 1000L, isProcessing = false)
-        assertFalse("Dentro del burst debe respetar los 50ms mínimos", tooFastCheck)
+        // Third check: at t=1060ms (only 60ms elapsed since lastScan at 1000, < 100ms)
+        val tooFastCheck = policy.shouldProcess(currentTimeMs = 1060L, lastScanTimeMs = 1000L, isProcessing = false)
+        assertFalse("Dentro del burst debe respetar los 100ms mínimos", tooFastCheck)
 
         // Fourth check: after burst expires at t=5000ms (1000 + 3500 = 4500ms is expiry)
         assertFalse("El burst ya no debe estar activo tras expirar el tiempo", policy.isBurstActive(5000L))
