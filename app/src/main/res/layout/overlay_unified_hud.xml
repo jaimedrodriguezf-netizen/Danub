@@ -101,23 +101,42 @@
             android:textSize="11sp"
             android:textStyle="bold" />
 
-        <!-- Pill 3: Net Profit (Ganancia Neta Limpia en Mano - Descontando Gasolina) -->
+        <!-- Pill 3A: Tiempo de recogida al cliente (minutos) -->
         <TextView
-            android:id="@+id/tvProfitPill"
+            android:id="@+id/tvPickupPill"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="32dp"
             android:layout_marginTop="3dp"
             android:background="@drawable/bg_overlay_badge"
             android:gravity="center"
             android:includeFontPadding="false"
             android:maxLines="2"
             android:paddingStart="1dp"
-            android:paddingTop="2dp"
+            android:paddingTop="1dp"
             android:paddingEnd="1dp"
-            android:paddingBottom="2dp"
-            android:text="$--\nNETO"
+            android:paddingBottom="1dp"
+            android:text="⏱️\n--m"
             android:textColor="@color/text_secondary"
-            android:textSize="10.5sp"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+
+        <!-- Pill 3B: Velocidad estimada del viaje en km/h -->
+        <TextView
+            android:id="@+id/tvSpeedPill"
+            android:layout_width="match_parent"
+            android:layout_height="32dp"
+            android:layout_marginTop="3dp"
+            android:background="@drawable/bg_overlay_badge"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="2"
+            android:paddingStart="1dp"
+            android:paddingTop="1dp"
+            android:paddingEnd="1dp"
+            android:paddingBottom="1dp"
+            android:text="--\nkm/h"
+            android:textColor="@color/text_secondary"
+            android:textSize="9.5sp"
             android:textStyle="bold" />
 
         <!-- Quick Negative Feedback / Error Report (Permanent 👎 button) -->

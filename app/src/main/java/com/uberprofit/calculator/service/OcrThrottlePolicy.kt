@@ -5,10 +5,10 @@ package com.uberprofit.calculator.service
  * Decoupled from Android Framework APIs to guarantee unit testability under TDD.
  */
 class OcrThrottlePolicy(
-    var scanIntervalMs: Long = 1800L,
+    var scanIntervalMs: Long = 650L,
     var activeOfferScanIntervalMs: Long = 1000L,
     var inTripScanIntervalMs: Long = 2000L,
-    var burstScanIntervalMs: Long = 150L,
+    var burstScanIntervalMs: Long = 120L,
     var backgroundScanIntervalMs: Long = 2000L,
     var isDriverOffline: Boolean = false
 ) {

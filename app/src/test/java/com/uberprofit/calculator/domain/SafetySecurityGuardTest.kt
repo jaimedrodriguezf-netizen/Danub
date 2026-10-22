@@ -754,14 +754,12 @@ class SafetySecurityGuardTest {
         assertEquals(ZoneTier.RESIDENTIAL, solandaResult.zoneTier)
         assertFalse(solandaResult.safetyLock.isLocked)
 
-        // 2. Solanda Baja (Specific danger subsector)
+        // 2. Solanda Baja / Solanda (Residential zone towards driver's home)
         val solandaBaja = "UberX $3.00 · 9 min (2.8 km) ★ 4.85 (40) · Destino: Solanda Baja, La Isla"
         val bajaResult = guard.evaluate(solandaBaja)
-        assertFalse("Solanda Baja debe ser zona de riesgo", bajaResult.isSafe)
-        assertTrue(bajaResult.flags.contains(SafetyFlag.DANGER_ZONE))
-        assertEquals("solanda baja", bajaResult.matchedDangerZone)
-        assertEquals(ZoneTier.DANGER, bajaResult.zoneTier)
-        assertTrue(bajaResult.safetyLock.isLocked)
+        assertTrue("Solanda Baja debe ser zona residencial para retorno a casa", bajaResult.isSafe)
+        assertEquals(ZoneTier.RESIDENTIAL, bajaResult.zoneTier)
+        assertFalse(bajaResult.safetyLock.isLocked)
 
         // 3. Chillogallo central / comercial (Residential, not blanket danger)
         val chillogalloCentral = "UberX $3.80 · 12 min (4.2 km) ★ 4.90 (85) · Destino: Chillogallo Central, Plaza Cinto"
@@ -811,6 +809,54 @@ class SafetySecurityGuardTest {
         assertTrue(ponceanoAltoResult.isSafe)
         assertEquals("ponceano alto", ponceanoAltoResult.matchedGoodZone)
         assertEquals(ZoneTier.COMMERCIAL_BARS, ponceanoAltoResult.zoneTier)
+    }
+
+    @Test
+    fun testUserRequestedQuitoZonesIncaRedAndHomeRoutesOrange() {
+        val guard = SafetySecurityGuard()
+
+        // El Inca -> Red / Danger
+        val incaOffer = "UberX $4.50 · 15 min (5.0 km) ★ 4.90 · Destino: Av. El Inca y 6 de Diciembre"
+        val incaResult = guard.evaluate(incaOffer)
+        assertFalse("El Inca debe ser zona roja", incaResult.isSafe)
+        assertTrue(incaResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals(ZoneTier.DANGER, incaResult.zoneTier)
+
+        // San Isidro del Inca -> Red / Danger
+        val sanIsidroInca = "UberX $5.00 · 18 min (6.0 km) ★ 4.88 · Destino: San Isidro del Inca"
+        val sanIsidroResult = guard.evaluate(sanIsidroInca)
+        assertFalse("San Isidro del Inca debe ser zona roja", sanIsidroResult.isSafe)
+        assertEquals(ZoneTier.DANGER, sanIsidroResult.zoneTier)
+
+        // Quitumbe -> Orange / Residential
+        val quitumbeOffer = "UberX $6.00 · 20 min (8.0 km) ★ 4.92 · Destino: Quitumbe Terminal"
+        val quitumbeResult = guard.evaluate(quitumbeOffer)
+        assertTrue("Quitumbe debe ser zona residencial segura", quitumbeResult.isSafe)
+        assertEquals(ZoneTier.RESIDENTIAL, quitumbeResult.zoneTier)
+
+        // La Magdalena -> Orange / Residential
+        val magdalenaOffer = "UberX $3.50 · 12 min (4.0 km) ★ 4.85 · Destino: La Magdalena"
+        val magdalenaResult = guard.evaluate(magdalenaOffer)
+        assertTrue("La Magdalena debe ser zona residencial", magdalenaResult.isSafe)
+        assertEquals(ZoneTier.RESIDENTIAL, magdalenaResult.zoneTier)
+
+        // Chimbacalle -> Orange / Residential
+        val chimbacalleOffer = "UberX $3.00 · 10 min (3.2 km) ★ 4.89 · Destino: Chimbacalle"
+        val chimbacalleResult = guard.evaluate(chimbacalleOffer)
+        assertTrue("Chimbacalle debe ser zona residencial", chimbacalleResult.isSafe)
+        assertEquals(ZoneTier.RESIDENTIAL, chimbacalleResult.zoneTier)
+
+        // La Mena -> Orange / Residential
+        val menaOffer = "UberX $3.80 · 14 min (4.5 km) ★ 4.90 · Destino: La Mena"
+        val menaResult = guard.evaluate(menaOffer)
+        assertTrue("La Mena debe ser zona residencial", menaResult.isSafe)
+        assertEquals(ZoneTier.RESIDENTIAL, menaResult.zoneTier)
+
+        // San Bartolo -> Orange / Residential
+        val bartoloOffer = "UberX $4.00 · 15 min (5.0 km) ★ 4.88 · Destino: San Bartolo"
+        val bartoloResult = guard.evaluate(bartoloOffer)
+        assertTrue("San Bartolo debe ser zona residencial", bartoloResult.isSafe)
+        assertEquals(ZoneTier.RESIDENTIAL, bartoloResult.zoneTier)
     }
 }
 

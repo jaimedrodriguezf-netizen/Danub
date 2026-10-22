@@ -58,7 +58,8 @@ class OverlayManager(context: Context) {
     private var layoutOfferSection: View? = null
     private var tvZonePill: TextView? = null
     private var tvTimePill: TextView? = null
-    private var tvProfitPill: TextView? = null
+    private var tvPickupPill: TextView? = null
+    private var tvSpeedPill: TextView? = null
     private var tvNetProfit: TextView? = null
     private var tvRateDetails: TextView? = null
     private var tvContextBadge: TextView? = null
@@ -127,7 +128,8 @@ class OverlayManager(context: Context) {
         layoutOfferSection = hudView?.findViewById(R.id.layoutOfferSection)
         tvZonePill = hudView?.findViewById(R.id.tvZonePill)
         tvTimePill = hudView?.findViewById(R.id.tvTimePill)
-        tvProfitPill = hudView?.findViewById(R.id.tvProfitPill)
+        tvPickupPill = hudView?.findViewById(R.id.tvPickupPill)
+        tvSpeedPill = hudView?.findViewById(R.id.tvSpeedPill)
         tvNetProfit = hudView?.findViewById(R.id.tvNetProfit)
         tvRateDetails = hudView?.findViewById(R.id.tvRateDetails)
         tvContextBadge = hudView?.findViewById(R.id.tvContextBadge)
@@ -152,7 +154,8 @@ class OverlayManager(context: Context) {
         attachDragAndClick(btnToggleCollapse) { toggleCollapse() }
         attachDragAndClick(tvZonePill, toggleDetailsAction)
         attachDragAndClick(tvTimePill, toggleDetailsAction)
-        attachDragAndClick(tvProfitPill, toggleDetailsAction)
+        attachDragAndClick(tvPickupPill, toggleDetailsAction)
+        attachDragAndClick(tvSpeedPill, toggleDetailsAction)
         attachDragAndClick(btnVoteNegative) {
             sendQuickFeedback(
                 isPositive = false,
@@ -190,9 +193,12 @@ class OverlayManager(context: Context) {
         tvTimePill?.text = "--\n/h"
         tvTimePill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
         tvTimePill?.setTextColor(COLOR_TEXT_MUTED)
-        tvProfitPill?.text = "$--\nNETO"
-        tvProfitPill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
-        tvProfitPill?.setTextColor(COLOR_TEXT_MUTED)
+        tvPickupPill?.text = "⏱️\n--m"
+        tvPickupPill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
+        tvPickupPill?.setTextColor(COLOR_TEXT_MUTED)
+        tvSpeedPill?.text = "--\nkm/h"
+        tvSpeedPill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
+        tvSpeedPill?.setTextColor(COLOR_TEXT_MUTED)
         layoutOfferSection?.visibility = View.VISIBLE
         btnQuickFeedback?.visibility = View.GONE
 
@@ -397,9 +403,12 @@ class OverlayManager(context: Context) {
                 tvTimePill?.text = "--\n/h"
                 tvTimePill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
                 tvTimePill?.setTextColor(COLOR_TEXT_MUTED)
-                tvProfitPill?.text = "$--\nNETO"
-                tvProfitPill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
-                tvProfitPill?.setTextColor(COLOR_TEXT_MUTED)
+                tvPickupPill?.text = "⏱️\n--m"
+                tvPickupPill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
+                tvPickupPill?.setTextColor(COLOR_TEXT_MUTED)
+                tvSpeedPill?.text = "--\nkm/h"
+                tvSpeedPill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
+                tvSpeedPill?.setTextColor(COLOR_TEXT_MUTED)
             }
             if (isAlertActive) {
                 btnOpenUberAction?.visibility = View.VISIBLE
@@ -547,10 +556,15 @@ class OverlayManager(context: Context) {
             tvTimePill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
             tvTimePill?.setTextColor(COLOR_TEXT_MUTED)
         }
-        if (tvProfitPill?.text != "$--\nNETO") {
-            tvProfitPill?.text = "$--\nNETO"
-            tvProfitPill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
-            tvProfitPill?.setTextColor(COLOR_TEXT_MUTED)
+        if (tvPickupPill?.text != "⏱️\n--m") {
+            tvPickupPill?.text = "⏱️\n--m"
+            tvPickupPill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
+            tvPickupPill?.setTextColor(COLOR_TEXT_MUTED)
+        }
+        if (tvSpeedPill?.text != "--\nkm/h") {
+            tvSpeedPill?.text = "--\nkm/h"
+            tvSpeedPill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
+            tvSpeedPill?.setTextColor(COLOR_TEXT_MUTED)
         }
     }
 
@@ -626,9 +640,13 @@ class OverlayManager(context: Context) {
                 tvTimePill?.background?.mutate()?.setTint(redLockColor)
                 tvTimePill?.setTextColor(Color.WHITE)
 
-                tvProfitPill?.text = lock.pill3Text
-                tvProfitPill?.background?.mutate()?.setTint(redLockColor)
-                tvProfitPill?.setTextColor(Color.WHITE)
+                tvPickupPill?.text = "🔒\nREC"
+                tvPickupPill?.background?.mutate()?.setTint(redLockColor)
+                tvPickupPill?.setTextColor(Color.WHITE)
+
+                tvSpeedPill?.text = "🔒\nKM/H"
+                tvSpeedPill?.background?.mutate()?.setTint(redLockColor)
+                tvSpeedPill?.setTextColor(Color.WHITE)
 
                 tvNetProfit?.text = "🔒 VETO"
                 tvNetProfit?.setTextColor(COLOR_LOSS_RED)
@@ -668,21 +686,32 @@ class OverlayManager(context: Context) {
                 tvTimePill?.background?.mutate()?.setTint(timeColor)
                 tvTimePill?.setTextColor(Color.WHITE)
 
-                // 💵 Pill 3: Net Profit (Ganancia Neta Limpia en Mano - Descontando Gasolina y Desgaste)
-                val net = evaluation.metrics.netProfit
-                val profitColor = when (evaluation.category) {
-                    Category.GREAT -> COLOR_EMERALD
-                    Category.GOOD -> COLOR_GREEN_LIGHT
-                    Category.ACCEPTABLE -> COLOR_AMBER
-                    Category.POOR -> COLOR_RED
+                // ⏱️ Pill 3A: Tiempo para ir a recoger al cliente (minutos)
+                val pMin = evaluation.offer.pickupDurationMinutes
+                val pickupColor = when {
+                    pMin <= 5 -> COLOR_EMERALD // Rápido (<= 5 min)
+                    pMin <= 8 -> COLOR_AMBER   // Aceptable (6-8 min)
+                    else -> COLOR_RED          // Lejos (>= 9 min)
+                }
+                tvPickupPill?.text = if (pMin > 0) "⏱️\n${pMin}m" else "⏱️\n--m"
+                tvPickupPill?.background?.mutate()?.setTint(pickupColor)
+                tvPickupPill?.setTextColor(Color.WHITE)
+
+                // ⚡ Pill 3B: Velocidad estimada del viaje en km/h
+                val speed = evaluation.metrics.estimatedSpeedKmH.toInt().coerceAtLeast(0)
+                val speedColor = when {
+                    speed >= 22 -> COLOR_EMERALD // Fluido (>= 22 km/h)
+                    speed >= 16 -> COLOR_AMBER   // Moderado (16-21 km/h)
+                    speed > 0 -> COLOR_RED       // Trancón (< 16 km/h)
                     else -> COLOR_GRAY_SLATE
                 }
-                val sign = if (net >= 0) "+" else ""
-                tvProfitPill?.text = String.format(Locale.US, "%s$%.1f\nNETO", sign, net)
-                tvProfitPill?.background?.mutate()?.setTint(profitColor)
-                tvProfitPill?.setTextColor(Color.WHITE)
+                tvSpeedPill?.text = if (speed > 0) "$speed\nkm/h" else "--\nkm/h"
+                tvSpeedPill?.background?.mutate()?.setTint(speedColor)
+                tvSpeedPill?.setTextColor(Color.WHITE)
 
                 // Collapsed secondary details setup (compact format for 52dp dock)
+                val net = evaluation.metrics.netProfit
+                val sign = if (net >= 0) "+" else ""
                 tvNetProfit?.text = String.format(
                     Locale.US,
                     "%s$%.1f",

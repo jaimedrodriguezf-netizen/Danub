@@ -195,26 +195,26 @@ class OcrThrottlePolicyTest {
 
     @Test
     fun shouldProcessAtRelaxedCadenceWhenWaitingInForeground() {
-        policy.scanIntervalMs = 1800L
+        policy.scanIntervalMs = 650L
         policy.isAccessibilityActive = true
         policy.isUberForeground = true
         policy.isInTrip = false
         policy.isOfferActive = false
 
-        // Before 1800ms elapsed, should not process
+        // Before 650ms elapsed, should not process
         val tooSoon = policy.shouldProcess(
-            currentTimeMs = 2000L,
+            currentTimeMs = 1400L,
             lastScanTimeMs = 1000L,
             isProcessing = false
         )
-        assertFalse("En espera no debe procesar antes de cumplir 1800ms", tooSoon)
+        assertFalse("En espera no debe procesar antes de cumplir 650ms", tooSoon)
 
-        // After 1800ms elapsed, should process to ensure no offer card is missed
+        // After 650ms elapsed, should process to ensure no offer card is missed
         val onTime = policy.shouldProcess(
-            currentTimeMs = 2900L,
+            currentTimeMs = 1750L,
             lastScanTimeMs = 1000L,
             isProcessing = false
         )
-        assertTrue("Tras 1800ms en espera debe procesar para atrapar ofertas en pantalla", onTime)
+        assertTrue("Tras 650ms en espera debe procesar para atrapar ofertas en pantalla", onTime)
     }
 }

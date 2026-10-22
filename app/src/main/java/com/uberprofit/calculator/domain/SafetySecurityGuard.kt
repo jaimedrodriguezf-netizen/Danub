@@ -462,13 +462,15 @@ class SafetySecurityGuard(
             "martha bucaram",
             "chillogallo alto",
             "buenaventura",
-            "solanda baja",
             "la libertad",
             "cima de la libertad",
             "libertad",
             "san diego",
             "toctiuco",
-            "la colmena"
+            "la colmena",
+            "el inca",
+            "inca",
+            "san isidro del inca"
         )
 
         val DEFAULT_QUITO_GOOD_ZONES = setOf(
@@ -499,14 +501,19 @@ class SafetySecurityGuard(
 
         val DEFAULT_QUITO_RESIDENTIAL_ZONES = setOf(
             "solanda",
+            "solanda baja",
             "chillogallo",
             "quitumbe",
             "turubamba",
             "san bartolo",
+            "la magdalena",
+            "magdalena",
+            "chimbacalle",
             "el recreo",
             "villaflora",
             "el calzado",
             "la mena",
+            "mena",
             "chilibulo",
             "ponceano",
             "ponceano bajo",
@@ -514,8 +521,6 @@ class SafetySecurityGuard(
             "san carlos",
             "cotocollao",
             "carcelen",
-            "el inca",
-            "san isidro del inca",
             "la florida",
             "san juan",
             "cochapamba",
@@ -625,7 +630,6 @@ class SafetySecurityGuard(
             "solca",
             "parque ingles",
             "bicentenario",
-            "san isidro del inca",
             "la concepcion",
             "cochapamba",
             "el pinar",
