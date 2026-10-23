@@ -2,6 +2,9 @@ package com.uberprofit.calculator.data.remote
 
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
+import com.google.gson.reflect.TypeToken
+import com.uberprofit.calculator.domain.analytics.CompletedTripSample
+import com.uberprofit.calculator.domain.analytics.TripOfferSample
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -85,6 +88,102 @@ class SupabaseClient(
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    suspend fun fetchTrips(limit: Int = 200): Result<List<TripOfferSample>> = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) return@withContext Result.failure(IllegalStateException("Supabase not configured"))
+        val endpoint = "${config.supabaseUrl.trimEnd('/')}/rest/v1/trips?select=id,fare,pickup_distance_km,pickup_duration_min,trip_distance_km,trip_duration_min,total_distance_km,total_duration_min,raw_text,category&order=id.desc&limit=$limit"
+        val request = Request.Builder()
+            .url(endpoint)
+            .addHeader("apikey", config.supabaseAnonKey)
+            .addHeader("Authorization", "Bearer ${config.supabaseAnonKey}")
+            .build()
+        try {
+            httpClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    val body = response.body?.string().orEmpty()
+                    val type = object : TypeToken<List<SupabaseTripDto>>() {}.type
+                    val list: List<SupabaseTripDto> = gson.fromJson(body, type) ?: emptyList()
+                    Result.success(list.map { it.toDomain() })
+                } else {
+                    Result.failure(IOException("HTTP ${response.code}: ${response.message}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchCompletedTrips(limit: Int = 100): Result<List<CompletedTripSample>> = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) return@withContext Result.failure(IllegalStateException("Supabase not configured"))
+        val endpoint = "${config.supabaseUrl.trimEnd('/')}/rest/v1/completed_trips?select=id,estimated_pay,actual_pay,estimated_distance_km,estimated_duration_min,actual_duration_min,profit_category,offer_raw_text&order=created_at.desc&limit=$limit"
+        val request = Request.Builder()
+            .url(endpoint)
+            .addHeader("apikey", config.supabaseAnonKey)
+            .addHeader("Authorization", "Bearer ${config.supabaseAnonKey}")
+            .build()
+        try {
+            httpClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    val body = response.body?.string().orEmpty()
+                    val type = object : TypeToken<List<SupabaseCompletedTripDto>>() {}.type
+                    val list: List<SupabaseCompletedTripDto> = gson.fromJson(body, type) ?: emptyList()
+                    Result.success(list.map { it.toDomain() })
+                } else {
+                    Result.failure(IOException("HTTP ${response.code}: ${response.message}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    data class SupabaseTripDto(
+        val id: Long = 0L,
+        val fare: Double = 0.0,
+        val pickup_distance_km: Double = 0.0,
+        val pickup_duration_min: Int = 0,
+        val trip_distance_km: Double = 0.0,
+        val trip_duration_min: Int = 0,
+        val total_distance_km: Double = 0.0,
+        val total_duration_min: Int = 0,
+        val raw_text: String? = null,
+        val category: String? = null
+    ) {
+        fun toDomain() = TripOfferSample(
+            id = id,
+            fare = fare,
+            pickupDistanceKm = pickup_distance_km,
+            pickupDurationMin = pickup_duration_min,
+            tripDistanceKm = trip_distance_km,
+            tripDurationMin = trip_duration_min,
+            totalDistanceKm = total_distance_km,
+            totalDurationMin = total_duration_min,
+            rawText = raw_text,
+            category = category
+        )
+    }
+
+    data class SupabaseCompletedTripDto(
+        val id: String = "",
+        val estimated_pay: Double? = null,
+        val actual_pay: Double? = null,
+        val estimated_distance_km: Double? = null,
+        val estimated_duration_min: Int? = null,
+        val actual_duration_min: Int? = null,
+        val profit_category: String? = null,
+        val offer_raw_text: String? = null
+    ) {
+        fun toDomain() = CompletedTripSample(
+            id = id,
+            estimatedPay = estimated_pay ?: 0.0,
+            actualPay = actual_pay ?: estimated_pay ?: 0.0,
+            estimatedDistanceKm = estimated_distance_km ?: 0.0,
+            estimatedDurationMin = estimated_duration_min ?: 0,
+            actualDurationMin = actual_duration_min ?: estimated_duration_min ?: 0,
+            profitCategory = profit_category,
+            rawText = offer_raw_text
+        )
     }
 }
 

@@ -7,6 +7,7 @@
     <string name="nav_inicio">Inicio</string>
     <string name="nav_filtros">Filtros</string>
     <string name="nav_zonas">Zonas</string>
+    <string name="nav_analisis">Análisis</string>
     <string name="nav_soporte">Soporte</string>
     <string name="btn_ajustes">⚙ Ajustes</string>
 

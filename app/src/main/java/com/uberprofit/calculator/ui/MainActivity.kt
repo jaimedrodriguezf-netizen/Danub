@@ -45,6 +45,13 @@ import com.uberprofit.calculator.domain.CostConfiguration
 import com.uberprofit.calculator.domain.OperationMode
 import com.uberprofit.calculator.domain.OperationModeConfig
 import com.uberprofit.calculator.domain.SafetySecurityGuard
+import com.uberprofit.calculator.domain.analytics.CalibratedRecommendation
+import com.uberprofit.calculator.domain.analytics.DecisionAuditResult
+import com.uberprofit.calculator.domain.analytics.RealisticParametersCalibrator
+import com.uberprofit.calculator.domain.analytics.TripDecisionAuditor
+import com.uberprofit.calculator.domain.analytics.TripOfferSample
+import com.uberprofit.calculator.domain.analytics.ZoneProfitAnalytics
+import com.uberprofit.calculator.domain.analytics.ZoneProfitMetric
 import com.uberprofit.calculator.service.ScreenOcrService
 import com.uberprofit.calculator.service.UberAccessibilityService
 import com.uberprofit.calculator.util.AppLogger
@@ -113,6 +120,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scrollTabFiltros: ScrollView
     private lateinit var scrollTabZonas: ScrollView
     private lateinit var scrollTabAjustes: ScrollView
+    private lateinit var scrollTabAnalytics: ScrollView
     private lateinit var cardPermissionWarning: View
     private lateinit var tvAssistantStatusChip: TextView
     private lateinit var btnHelp: Button
@@ -176,6 +184,23 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvMainLiveLogs: TextView
     private lateinit var btnClearMainLogs: Button
     private lateinit var btnCopyMainLogs: Button
+
+    // Analytics Views
+    private lateinit var tvAnalyticsOffersCount: TextView
+    private lateinit var tvAnalyticsAvgRate: TextView
+    private lateinit var tvAnalyticsEfficiencyScore: TextView
+    private lateinit var btnRefreshAnalytics: Button
+    private lateinit var tvCalibratorRationale: TextView
+    private lateinit var tvCalibratorPrice: TextView
+    private lateinit var tvCalibratorPickup: TextView
+    private lateinit var tvCalibratorSpeed: TextView
+    private lateinit var btnApplyCalibratedSettings: Button
+    private lateinit var tvAuditScoreBadge: TextView
+    private lateinit var tvAuditSummaryText: TextView
+    private lateinit var layoutAuditedTripsContainer: LinearLayout
+    private lateinit var layoutTopZonesContainer: LinearLayout
+    private lateinit var tvTopZonesCount: TextView
+    private var latestCalibratedRecommendation: CalibratedRecommendation? = null
 
     private var currentOperationMode: OperationMode = OperationMode.DEFAULT
 
@@ -271,6 +296,7 @@ class MainActivity : AppCompatActivity() {
         scrollTabFiltros = findViewById(R.id.scrollTabFiltros)
         scrollTabZonas = findViewById(R.id.scrollTabZonas)
         scrollTabAjustes = findViewById(R.id.scrollTabAjustes)
+        scrollTabAnalytics = findViewById(R.id.scrollTabAnalytics)
         cardPermissionWarning = findViewById(R.id.cardPermissionWarning)
         tvAssistantStatusChip = findViewById(R.id.tvAssistantStatusChip)
         btnHelp = findViewById(R.id.btnHelp)
@@ -346,12 +372,37 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Logs copiados al portapapeles 📋", Toast.LENGTH_SHORT).show()
         }
 
+        // Analytics Views Binding
+        tvAnalyticsOffersCount = findViewById(R.id.tvAnalyticsOffersCount)
+        tvAnalyticsAvgRate = findViewById(R.id.tvAnalyticsAvgRate)
+        tvAnalyticsEfficiencyScore = findViewById(R.id.tvAnalyticsEfficiencyScore)
+        btnRefreshAnalytics = findViewById(R.id.btnRefreshAnalytics)
+        tvCalibratorRationale = findViewById(R.id.tvCalibratorRationale)
+        tvCalibratorPrice = findViewById(R.id.tvCalibratorPrice)
+        tvCalibratorPickup = findViewById(R.id.tvCalibratorPickup)
+        tvCalibratorSpeed = findViewById(R.id.tvCalibratorSpeed)
+        btnApplyCalibratedSettings = findViewById(R.id.btnApplyCalibratedSettings)
+        tvAuditScoreBadge = findViewById(R.id.tvAuditScoreBadge)
+        tvAuditSummaryText = findViewById(R.id.tvAuditSummaryText)
+        layoutAuditedTripsContainer = findViewById(R.id.layoutAuditedTripsContainer)
+        layoutTopZonesContainer = findViewById(R.id.layoutTopZonesContainer)
+        tvTopZonesCount = findViewById(R.id.tvTopZonesCount)
+
+        btnRefreshAnalytics.setOnClickListener {
+            loadAnalyticsDashboard()
+        }
+
+        btnApplyCalibratedSettings.setOnClickListener {
+            applyCalibratedRecommendation()
+        }
+
         bottomNavigation.setOnItemSelectedListener { item ->
             when (item.itemId) {
                 R.id.nav_turno -> {
                     scrollTabTurno.visibility = View.VISIBLE
                     scrollTabFiltros.visibility = View.GONE
                     scrollTabZonas.visibility = View.GONE
+                    scrollTabAnalytics.visibility = View.GONE
                     scrollTabAjustes.visibility = View.GONE
                     true
                 }
@@ -359,6 +410,7 @@ class MainActivity : AppCompatActivity() {
                     scrollTabTurno.visibility = View.GONE
                     scrollTabFiltros.visibility = View.VISIBLE
                     scrollTabZonas.visibility = View.GONE
+                    scrollTabAnalytics.visibility = View.GONE
                     scrollTabAjustes.visibility = View.GONE
                     true
                 }
@@ -366,13 +418,24 @@ class MainActivity : AppCompatActivity() {
                     scrollTabTurno.visibility = View.GONE
                     scrollTabFiltros.visibility = View.GONE
                     scrollTabZonas.visibility = View.VISIBLE
+                    scrollTabAnalytics.visibility = View.GONE
                     scrollTabAjustes.visibility = View.GONE
+                    true
+                }
+                R.id.nav_analytics -> {
+                    scrollTabTurno.visibility = View.GONE
+                    scrollTabFiltros.visibility = View.GONE
+                    scrollTabZonas.visibility = View.GONE
+                    scrollTabAnalytics.visibility = View.VISIBLE
+                    scrollTabAjustes.visibility = View.GONE
+                    loadAnalyticsDashboard()
                     true
                 }
                 R.id.nav_ajustes -> {
                     scrollTabTurno.visibility = View.GONE
                     scrollTabFiltros.visibility = View.GONE
                     scrollTabZonas.visibility = View.GONE
+                    scrollTabAnalytics.visibility = View.GONE
                     scrollTabAjustes.visibility = View.VISIBLE
                     true
                 }
@@ -1470,6 +1533,149 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton("Cerrar", null)
                 .show()
         }
+    }
+
+    private fun getSupabaseClient(): SupabaseClient {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val supabaseUrl = prefs.getString(KEY_SUPABASE_URL, null).takeUnless { it.isNullOrBlank() } ?: DEFAULT_SUPABASE_URL
+        val supabaseKey = prefs.getString(KEY_SUPABASE_KEY, null).takeUnless { it.isNullOrBlank() } ?: DEFAULT_SUPABASE_KEY
+        return SupabaseClient(SupabaseConfig(supabaseUrl, supabaseKey))
+    }
+
+    private var isAnalyticsLoading = false
+
+    private fun loadAnalyticsDashboard() {
+        if (isAnalyticsLoading) return
+        isAnalyticsLoading = true
+        btnRefreshAnalytics.isEnabled = false
+        btnRefreshAnalytics.text = "⏳ ..."
+
+        lifecycleScope.launch {
+            try {
+                val supabase = getSupabaseClient()
+                val offers = withContext(Dispatchers.IO) { supabase.fetchTrips(limit = 250).getOrDefault(emptyList()) }
+                val completed = withContext(Dispatchers.IO) { supabase.fetchCompletedTrips(limit = 100).getOrDefault(emptyList()) }
+
+                if (offers.isNotEmpty()) {
+                    val analyticsEngine = ZoneProfitAnalytics(dangerZones = SafetySecurityGuard.DEFAULT_QUITO_DANGER_ZONES)
+                    val zoneMetrics = analyticsEngine.analyzeOffers(offers)
+                    val calibratorEngine = RealisticParametersCalibrator()
+                    val recommendation = calibratorEngine.calibrate(offers)
+                    latestCalibratedRecommendation = recommendation
+
+                    val auditorEngine = TripDecisionAuditor()
+                    val costConfig = getCostConfig(this@MainActivity)
+                    val auditResult = auditorEngine.auditTrips(completed, costConfig)
+
+                    renderAnalyticsUi(offers, zoneMetrics, auditResult, recommendation)
+                } else {
+                    Toast.makeText(this@MainActivity, "Sin viajes disponibles para analizar", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                AppLogger.e("ANALYTICS", "Error cargando métricas: ${e.message}")
+            } finally {
+                isAnalyticsLoading = false
+                btnRefreshAnalytics.isEnabled = true
+                btnRefreshAnalytics.text = "🔄 Analizar"
+            }
+        }
+    }
+
+    private fun renderAnalyticsUi(
+        offers: List<TripOfferSample>,
+        zoneMetrics: List<ZoneProfitMetric>,
+        auditResult: DecisionAuditResult,
+        recommendation: CalibratedRecommendation
+    ) {
+        // 1. Header KPIs
+        tvAnalyticsOffersCount.text = "${offers.size}"
+        tvAnalyticsAvgRate.text = "$%.2f/k".format(Locale.US, recommendation.recommendedTargetPricePerKm)
+        tvAnalyticsEfficiencyScore.text = "${auditResult.efficiencyScorePercent}%"
+
+        // 2. Calibrador Card
+        tvCalibratorRationale.text = recommendation.rationale
+        tvCalibratorPrice.text = "$%.2f/k".format(Locale.US, recommendation.recommendedTargetPricePerKm)
+        tvCalibratorPickup.text = "%.1f km".format(Locale.US, recommendation.recommendedMaxPickupKm)
+        tvCalibratorSpeed.text = "%.0f km/h".format(Locale.US, recommendation.recommendedMinSpeedKmH)
+
+        // 3. Auditoría Card
+        val badgeColor = if (auditResult.efficiencyScorePercent >= 70) "#10B981" else "#EF4444"
+        tvAuditScoreBadge.background.mutate().setTint(android.graphics.Color.parseColor(badgeColor))
+        tvAuditScoreBadge.text = "Efectividad: ${auditResult.efficiencyScorePercent}%"
+        tvAuditSummaryText.text = "${auditResult.goodDecisionsCount} aciertos · ${auditResult.badDecisionsCount} carreras trampa. Fuga estimada: -$${String.format(Locale.US, "%.2f", auditResult.estimatedMoneyLostToTraps)}."
+
+        layoutAuditedTripsContainer.removeAllViews()
+        val tripsToShow = auditResult.auditedTrips.take(6)
+        for (trip in tripsToShow) {
+            val tripView = TextView(this).apply {
+                val icon = if (trip.isGoodDecision) "✅" else "⚠️"
+                text = "$icon $${String.format(Locale.US, "%.2f", trip.pay)} · %.1f km (%dm) -> ${trip.reason}".format(Locale.US, trip.distanceKm, trip.durationMin)
+                setTextColor(if (trip.isGoodDecision) android.graphics.Color.parseColor("#E2E8F0") else android.graphics.Color.parseColor("#FCA5A5"))
+                textSize = 12f
+                setPadding(0, 8, 0, 8)
+            }
+            layoutAuditedTripsContainer.addView(tripView)
+        }
+
+        // 4. Top Zonas Card
+        tvTopZonesCount.text = "${zoneMetrics.size} Zonas Analizadas"
+        layoutTopZonesContainer.removeAllViews()
+        val zonesToShow = zoneMetrics.take(12)
+        for ((idx, zone) in zonesToShow.withIndex()) {
+            val rowView = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, 10, 0, 10)
+
+                val badgeView = TextView(this@MainActivity).apply {
+                    text = "${idx + 1}. ${zone.tier.badge} ${zone.zoneName}"
+                    setTextColor(android.graphics.Color.WHITE)
+                    textSize = 13f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f)
+                }
+                val rateView = TextView(this@MainActivity).apply {
+                    text = "$%.2f/k".format(Locale.US, zone.avgRatePerKm)
+                    setTextColor(android.graphics.Color.parseColor("#38BDF8"))
+                    textSize = 12.5f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.7f)
+                }
+                val speedView = TextView(this@MainActivity).apply {
+                    text = "%.0f km/h".format(Locale.US, zone.avgSpeedKmH)
+                    setTextColor(android.graphics.Color.parseColor("#94A3B8"))
+                    textSize = 12f
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.7f)
+                }
+                addView(badgeView)
+                addView(rateView)
+                addView(speedView)
+            }
+            layoutTopZonesContainer.addView(rowView)
+        }
+    }
+
+    private fun applyCalibratedRecommendation() {
+        val rec = latestCalibratedRecommendation
+        if (rec == null) {
+            Toast.makeText(this, "Primero carga el análisis presionando 'Analizar'", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val price = rec.recommendedTargetPricePerKm.toFloat()
+        val pickup = rec.recommendedMaxPickupKm.toFloat()
+        val speed = rec.recommendedMinSpeedKmH.toFloat()
+
+        prefs.edit()
+            .putFloat(KEY_RENDIMIENTO_PRICE_OBJECTIVE, price)
+            .putFloat(KEY_RENDIMIENTO_MAX_PICKUP, pickup)
+            .putFloat(KEY_RENDIMIENTO_MIN_SPEED, speed)
+            .putBoolean(KEY_RENDIMIENTO_LIMIT_PICKUP, true)
+            .apply()
+
+        invalidateConfigCache()
+        setupRendimientoSeekBars()
+        Toast.makeText(this, "🚀 Parámetros calibrados aplicados a Modo Rendimiento: $%.2f/km · %.1f km rec · %.0f km/h".format(Locale.US, price, pickup, speed), Toast.LENGTH_LONG).show()
     }
 
     companion object {

@@ -16,6 +16,11 @@
         android:title="@string/nav_zonas" />
 
     <item
+        android:id="@+id/nav_analytics"
+        android:icon="@drawable/ic_chart_analytics"
+        android:title="@string/nav_analisis" />
+
+    <item
         android:id="@+id/nav_ajustes"
         android:icon="@drawable/ic_support"
         android:title="@string/nav_soporte" />
