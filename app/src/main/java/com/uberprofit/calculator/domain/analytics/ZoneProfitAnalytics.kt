@@ -41,18 +41,22 @@ class ZoneProfitAnalytics(
         if (text.isNullOrBlank()) return "Otras Zonas"
         val lower = text.lowercase(Locale.ROOT)
         return when {
-            lower.contains("carolina") -> "La Carolina"
-            lower.contains("iñaquito") || lower.contains("inaquito") -> "Iñaquito"
+            lower.contains("carolina") || lower.contains("shyris") -> "La Carolina"
+            lower.contains("iñaquito") || lower.contains("inaquito") || lower.contains("pereira") -> "Iñaquito"
             lower.contains("gonzalez suarez") || lower.contains("gonzález suárez") -> "González Suárez"
-            lower.contains("mariscal") -> "La Mariscal"
+            lower.contains("mariscal") || lower.contains("foch") || lower.contains("reina victoria") -> "La Mariscal"
             lower.contains("floresta") -> "La Floresta"
             lower.contains("pradera") -> "La Pradera"
             lower.contains("batan") || lower.contains("batán") -> "El Batán"
             lower.contains("bellavista") -> "Bellavista"
             lower.contains("monteserrin") || lower.contains("monteserrín") -> "Monteserrín"
+            lower.contains("jipijapa") -> "Jipijapa"
+            lower.contains("rumipamba") || lower.contains("mariana de jesus") || lower.contains("mariana de jesús") -> "Rumipamba"
+            lower.contains("la paz") -> "La Paz"
+            lower.contains("gasca") || lower.contains("las casas") || lower.contains("belisario") || lower.contains("santa clara") -> "Belisario / La Gasca"
             lower.contains("solanda") -> "Solanda"
-            lower.contains("magdalena") -> "La Magdalena"
-            lower.contains("recreo") -> "El Recreo"
+            lower.contains("magdalena") || lower.contains("rodrigo de chavez") || lower.contains("rodrigo de chávez") -> "La Magdalena"
+            lower.contains("recreo") || lower.contains("maldonado") -> "El Recreo"
             lower.contains("villaflora") -> "Villaflora"
             lower.contains("chimbacalle") -> "Chimbacalle"
             lower.contains("san bartolo") -> "San Bartolo"
@@ -71,10 +75,18 @@ class ZoneProfitAnalytics(
             lower.contains("cotocollao") -> "Cotocollao"
             lower.contains("san carlos") -> "San Carlos"
             lower.contains("bosque") -> "El Bosque"
-            lower.contains("san roque") -> "San Roque"
-            lower.contains("tejar") || lower.contains("marin") -> "Centro / La Marín"
-            lower.contains("comite del pueblo") || lower.contains("comité del pueblo") -> "Comité del Pueblo"
+            lower.contains("carapungo") -> "Carapungo"
             lower.contains("calderon") || lower.contains("calderón") -> "Calderón"
+            lower.contains("san roque") -> "San Roque"
+            lower.contains("tejar") || lower.contains("marin") || lower.contains("marín") || lower.contains("centro historico") || lower.contains("centro histórico") -> "Centro / La Marín"
+            lower.contains("comite del pueblo") || lower.contains("comité del pueblo") -> "Comité del Pueblo"
+            lower.contains("vicentina") -> "La Vicentina"
+            lower.contains("itchimbia") || lower.contains("itchimbía") -> "Itchimbía"
+            lower.contains("guapulo") || lower.contains("guápulo") -> "Guápulo"
+            lower.contains("san juan") -> "San Juan"
+            lower.contains("pomasqui") || lower.contains("san antonio") || lower.contains("mitad del mundo") -> "Pomasqui / Mitad del Mundo"
+            lower.contains("sangolqui") || lower.contains("sangolquí") || lower.contains("san rafael") || lower.contains("el tingo") -> "Valle (Sangolquí / S. Rafael)"
+            lower.contains("aeropuerto") || lower.contains("tababela") -> "Aeropuerto / Tababela"
             else -> "Otras Zonas"
         }
     }
@@ -82,9 +94,14 @@ class ZoneProfitAnalytics(
     fun analyzeOffers(offers: List<TripOfferSample>): List<ZoneProfitMetric> {
         if (offers.isEmpty()) return emptyList()
 
-        val grouped = offers.filter { it.fare > 0 && it.totalDistanceKm > 0.4 }.groupBy { extractZone(it.rawText) }
+        val validOffers = offers.filter {
+            it.fare in 1.20..35.0 &&
+            it.totalDistanceKm in 0.5..45.0 &&
+            it.totalDurationMin in 3..90
+        }
+        val grouped = validOffers.groupBy { extractZone(it.rawText) }
 
-        return grouped.map { (zone, list) ->
+        return grouped.filter { it.key != "Otras Zonas" }.map { (zone, list) ->
             val count = list.size
             val avgFare = list.map { it.fare }.average()
             val avgDist = list.map { it.totalDistanceKm }.average()
