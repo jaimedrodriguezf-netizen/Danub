@@ -9,22 +9,26 @@ package com.uberprofit.calculator.domain
 enum class OperationMode(
     val id: String,
     val title: String,
-    val description: String
+    val description: String,
+    val borderStrokeColorHex: String = "#10B981"
 ) {
     RENDIMIENTO(
         id = "RENDIMIENTO",
         title = "Rendimiento",
-        description = "Optimiza tus kilómetros"
+        description = "Optimiza tus kilómetros",
+        borderStrokeColorHex = "#10B981" // Verde
     ),
     VELOCIDAD(
         id = "VELOCIDAD",
         title = "Velocidad",
-        description = "Optimiza tu tiempo. Solo abre si alcanza tu mínimo por hora."
+        description = "Optimiza tu tiempo. Solo abre si alcanza tu mínimo por hora.",
+        borderStrokeColorHex = "#38BDF8" // Celeste
     ),
     DESTINO(
         id = "DESTINO",
         title = "Destino",
-        description = "Solo carreras que te acerquen a tu destino y cumplan tus límites."
+        description = "Solo carreras que te acerquen a tu destino y cumplan tus límites.",
+        borderStrokeColorHex = "#EA580C" // Naranja
     );
 
     companion object {

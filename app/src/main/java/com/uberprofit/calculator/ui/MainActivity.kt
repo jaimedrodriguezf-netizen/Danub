@@ -897,6 +897,7 @@ class MainActivity : AppCompatActivity() {
             val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit().putString(KEY_OPERATION_MODE, mode.id).apply()
             invalidateConfigCache()
+            OverlayManager.getInstance(this).updateModeBorder()
             Toast.makeText(this, "Modo ${mode.title} activado 🎯", Toast.LENGTH_SHORT).show()
         }
     }

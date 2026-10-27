@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -15,6 +16,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.uberprofit.calculator.BuildConfig
@@ -23,6 +25,7 @@ import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseFeedbackPayload
 import com.uberprofit.calculator.domain.Category
+import com.uberprofit.calculator.domain.OperationMode
 import com.uberprofit.calculator.domain.SafetyFlag
 import com.uberprofit.calculator.domain.TripEvaluation
 import com.uberprofit.calculator.domain.ZoneTier
@@ -51,6 +54,7 @@ class OverlayManager(context: Context) {
     private var hudLayoutParams: WindowManager.LayoutParams? = null
 
     // Views inside HUD
+    private var hudRootContainer: LinearLayout? = null
     private var tvStatusBadge: TextView? = null
     private var tvSourceBadge: TextView? = null
     private var btnQuickFeedback: TextView? = null
@@ -122,6 +126,7 @@ class OverlayManager(context: Context) {
         val inflater = LayoutInflater.from(appContext)
         hudView = inflater.inflate(R.layout.overlay_unified_hud, null)
 
+        hudRootContainer = hudView?.findViewById(R.id.hudRootContainer)
         tvStatusBadge = hudView?.findViewById(R.id.tvStatusBadge)
         tvSourceBadge = hudView?.findViewById(R.id.tvSourceBadge)
         btnToggleCollapse = hudView?.findViewById(R.id.btnToggleCollapse)
@@ -278,11 +283,27 @@ class OverlayManager(context: Context) {
             hudView?.visibility = View.VISIBLE
             hudView?.alpha = 1.0f
             isHudAttached = true
+            updateModeBorder()
             com.uberprofit.calculator.util.AppLogger.i("HUD", "Ventana flotante añadida exitosamente a la pantalla (x=${params.x}, y=${params.y}) ✅")
         } catch (e: Exception) {
             isHudAttached = false
             com.uberprofit.calculator.util.AppLogger.e("HUD", "Error al añadir ventana flotante: ${e.javaClass.simpleName} - ${e.message}")
             e.printStackTrace()
+        }
+    }
+
+    fun updateModeBorder() {
+        val prefs = appContext.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+        val modeId = prefs.getString(MainActivity.KEY_OPERATION_MODE, OperationMode.DEFAULT.id)
+        val mode = OperationMode.fromId(modeId)
+        val strokeColor = Color.parseColor(mode.borderStrokeColorHex)
+
+        mainHandler.post {
+            val bg = hudRootContainer?.background?.mutate() as? GradientDrawable
+            if (bg != null) {
+                val strokeWidthPx = (2 * appContext.resources.displayMetrics.density).toInt().coerceAtLeast(2)
+                bg.setStroke(strokeWidthPx, strokeColor)
+            }
         }
     }
 
