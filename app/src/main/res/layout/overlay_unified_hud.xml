@@ -82,7 +82,7 @@
             android:textSize="10.5sp"
             android:textStyle="bold" />
 
-        <!-- Pill 2: Time Feasibility & Hourly Rate ($/h) -->
+        <!-- Pill 2: Tarifa Bruta Real $/KM (Métrica Reina 1: Auto) -->
         <TextView
             android:id="@+id/tvTimePill"
             android:layout_width="match_parent"
@@ -96,12 +96,31 @@
             android:paddingTop="2dp"
             android:paddingEnd="1dp"
             android:paddingBottom="2dp"
-            android:text="--\n/h"
+            android:text="--\n/km"
             android:textColor="@color/text_secondary"
             android:textSize="11sp"
             android:textStyle="bold" />
 
-        <!-- Pill 3A: Tiempo de recogida al cliente (minutos) -->
+        <!-- Pill 3: Ritmo de Facturación $/Hora (Métrica Reina 2: Tiempo) -->
+        <TextView
+            android:id="@+id/tvHourlyPill"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:layout_marginTop="3dp"
+            android:background="@drawable/bg_overlay_badge"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="2"
+            android:paddingStart="1dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="1dp"
+            android:paddingBottom="2dp"
+            android:text="--\n/h"
+            android:textColor="@color/text_secondary"
+            android:textSize="10.5sp"
+            android:textStyle="bold" />
+
+        <!-- Pill 4: Recogida al cliente (Distancia y Minutos) -->
         <TextView
             android:id="@+id/tvPickupPill"
             android:layout_width="match_parent"
@@ -116,25 +135,6 @@
             android:paddingEnd="1dp"
             android:paddingBottom="1dp"
             android:text="⏱️\n--m"
-            android:textColor="@color/text_secondary"
-            android:textSize="9.5sp"
-            android:textStyle="bold" />
-
-        <!-- Pill 3B: Velocidad estimada del viaje en km/h -->
-        <TextView
-            android:id="@+id/tvSpeedPill"
-            android:layout_width="match_parent"
-            android:layout_height="32dp"
-            android:layout_marginTop="3dp"
-            android:background="@drawable/bg_overlay_badge"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:maxLines="2"
-            android:paddingStart="1dp"
-            android:paddingTop="1dp"
-            android:paddingEnd="1dp"
-            android:paddingBottom="1dp"
-            android:text="--\nkm/h"
             android:textColor="@color/text_secondary"
             android:textSize="9.5sp"
             android:textStyle="bold" />
