@@ -278,11 +278,21 @@ class SafetySecurityGuard(
         // 4. Check Danger Zones (Quito)
         val normalizedText = normalize(text)
         val destinationText = extractDestinationText(text)
+        val pickupText = extractPickupText(text)
         val normalizedDestination = destinationText?.let { normalize(it) }
+
+        // Scope danger evaluation to the actual trip route (pickup + destination) if identified,
+        // preventing background map POIs (e.g. "EL INCA" in Google Maps background) from triggering false danger locks.
+        val targetDangerText = when {
+            destinationText != null && pickupText != null -> normalize("$pickupText $destinationText")
+            destinationText != null -> normalize(destinationText)
+            pickupText != null -> normalize(pickupText)
+            else -> normalizedText
+        }
 
         var matchedZone: String? = null
         for ((original, normZone) in sortedDangerZones) {
-            if (containsWord(normalizedText, normZone)) {
+            if (containsWord(targetDangerText, normZone)) {
                 matchedZone = original
                 flags.add(SafetyFlag.DANGER_ZONE)
                 warnings.add("ZONA DE RIESGO: ${original.uppercase(Locale.US)} ⚠️")
@@ -644,32 +654,109 @@ class SafetySecurityGuard(
             "san carlos"
         )
 
-        fun extractDestinationText(text: String): String? {
+        fun extractPickupText(text: String): String? {
             val lines = text.lines().map { it.trim() }.filter { it.isNotBlank() }
             val nonAddressKeywords = listOf(
                 "uber", "exclusivo", "tarjeta", "verificada", "identidad",
                 "inicio de viaje", "estimado", "aceptar", "rechazar", "desafío",
-                "radar", "solicitud", "conéctate", "ganancia", "viaje:", "viaje :"
+                "radar", "solicitud", "conéctate", "ganancia", "viaje:", "viaje :",
+                "compatibilidad", "me interesa"
+            )
+
+            val addressLineIndices = lines.mapIndexedNotNull { idx, line ->
+                val lower = line.lowercase(Locale.ROOT)
+                val isAddress = line.contains(',') &&
+                    !nonAddressKeywords.any { lower.contains(it) } &&
+                    !lower.startsWith("$") &&
+                    !lower.startsWith("★") &&
+                    !lower.startsWith("*")
+                if (isAddress) idx else null
+            }
+
+            if (addressLineIndices.isNotEmpty()) {
+                val pickupIdx = if (addressLineIndices.size >= 2) {
+                    addressLineIndices.first()
+                } else {
+                    val viajeIdx = text.indexOf("Viaje:", ignoreCase = true)
+                    val lineIdx = text.indexOf(lines[addressLineIndices[0]])
+                    if (viajeIdx == -1 || lineIdx < viajeIdx) addressLineIndices[0] else null
+                }
+
+                if (pickupIdx != null) {
+                    val pickupLines = mutableListOf<String>()
+                    for (i in pickupIdx until lines.size) {
+                        val line = lines[i]
+                        val lower = line.lowercase(Locale.ROOT)
+                        if (pickupLines.isNotEmpty() && (lower.startsWith("viaje") || nonAddressKeywords.any { lower.contains(it) })) {
+                            break
+                        }
+                        if (addressLineIndices.size >= 2 && i == addressLineIndices.last()) {
+                            break
+                        }
+                        pickupLines.add(line)
+                    }
+                    return pickupLines.joinToString("\n")
+                }
+            }
+
+            val pickupRegex = Regex("""\b[aA]\s*[0-9]+\s*min[^\n]*\n+([^\n]+)""", RegexOption.IGNORE_CASE)
+            val pickupMatch = pickupRegex.find(text)
+            if (pickupMatch != null) {
+                val candidate = pickupMatch.groupValues[1].trim()
+                if (!nonAddressKeywords.any { candidate.lowercase(Locale.ROOT).contains(it) }) {
+                    return candidate
+                }
+            }
+
+            return null
+        }
+
+        fun extractDestinationText(text: String): String? {
+            val destinoRegex = Regex("""\b(?:destino|hacia|dropoff)\s*[:·-]?\s*([^\n]+)""", RegexOption.IGNORE_CASE)
+            val destinoMatch = destinoRegex.find(text)
+            if (destinoMatch != null) {
+                return destinoMatch.groupValues[1].trim()
+            }
+
+            val lines = text.lines().map { it.trim() }.filter { it.isNotBlank() }
+            val nonAddressKeywords = listOf(
+                "uber", "exclusivo", "tarjeta", "verificada", "identidad",
+                "inicio de viaje", "estimado", "aceptar", "rechazar", "desafío",
+                "radar", "solicitud", "conéctate", "ganancia", "viaje:", "viaje :",
+                "compatibilidad", "me interesa"
             )
 
             // Look for explicit street address lines containing commas (e.g. "Bartolomé Sánchez, Ponceano", "Pichincha 2221, Llano Chico")
-            val addressLines = lines.filter { line ->
+            val addressLineIndices = lines.mapIndexedNotNull { idx, line ->
                 val lower = line.lowercase(Locale.ROOT)
-                line.contains(',') &&
-                !nonAddressKeywords.any { lower.contains(it) } &&
-                !lower.startsWith("$") &&
-                !lower.startsWith("★") &&
-                !lower.startsWith("*")
+                val isAddress = line.contains(',') &&
+                    !nonAddressKeywords.any { lower.contains(it) } &&
+                    !lower.startsWith("$") &&
+                    !lower.startsWith("★") &&
+                    !lower.startsWith("*")
+                if (isAddress) idx else null
             }
 
-            // In Uber offers with two comma-delimited addresses, the first is ALWAYS pickup, the second is ALWAYS destination
-            if (addressLines.size >= 2) {
-                return addressLines.last()
-            } else if (addressLines.size == 1) {
-                val viajeIdx = text.indexOf("Viaje:", ignoreCase = true)
-                val lineIdx = text.indexOf(addressLines[0])
-                if (viajeIdx != -1 && lineIdx > viajeIdx) {
-                    return addressLines[0]
+            if (addressLineIndices.isNotEmpty()) {
+                val destIdx = if (addressLineIndices.size >= 2) {
+                    addressLineIndices.last()
+                } else {
+                    val viajeIdx = text.indexOf("Viaje:", ignoreCase = true)
+                    val lineIdx = text.indexOf(lines[addressLineIndices[0]])
+                    if (viajeIdx != -1 && lineIdx > viajeIdx) addressLineIndices[0] else null
+                }
+
+                if (destIdx != null) {
+                    val destLines = mutableListOf<String>()
+                    for (i in destIdx until lines.size) {
+                        val line = lines[i]
+                        val lower = line.lowercase(Locale.ROOT)
+                        if (destLines.isNotEmpty() && (nonAddressKeywords.any { lower == it || lower.startsWith(it) } || line.length <= 2)) {
+                            break
+                        }
+                        destLines.add(line)
+                    }
+                    return destLines.joinToString("\n")
                 }
             }
 
@@ -681,11 +768,6 @@ class SafetySecurityGuard(
             val viajeNoColon = text.indexOf("Viaje :", ignoreCase = true)
             if (viajeNoColon != -1) {
                 return text.substring(viajeNoColon + 7).trim()
-            }
-            val destinoRegex = Regex("""\b(?:destino|hacia|dropoff)\s*[:·-]?\s*""", RegexOption.IGNORE_CASE)
-            val match = destinoRegex.find(text)
-            if (match != null) {
-                return text.substring(match.range.last + 1).trim()
             }
             return null
         }

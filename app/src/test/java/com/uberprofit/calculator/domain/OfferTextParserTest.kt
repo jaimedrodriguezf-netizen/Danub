@@ -1106,4 +1106,166 @@ uniñahi
         assertEquals(52, result.tripDurationMinutes)
         assertEquals(42.8, result.tripDistanceKm, 0.01)
     }
+
+    @Test
+    fun testParseNewUberInterface_report43a405a0_totalAtTopNotDuplicated() {
+        val input = """
+            Av Un
+            Asun
+            M
+            Cerlo de Arte
+            Co
+            emporáneo de Quit
+            2 UberX
+            BARRIO EL
+            DORADO
+            ${'$'}1.22
+            HIRIYACU
+            Parque Itchimbía
+            Mercado Artesanal
+            La Mariscal
+            * 4.81 (874)
+            Exclusivo
+            13 min 4.8 km ${'$'}0.25/km est.
+            olón
+            Viaje: 9 min (3.6 km)
+            C. E16 2-28, Itchimbía
+            LA FLORESTA
+            O Colised
+            ñaln
+            ldentidad digital verificada o Tarje..
+            Aceptar
+            A3 min (1.2 km) de distancia
+            Venezuela, San Juan
+            BALCON
+            VICENTINA
+            X
+            ALI
+            N
+        """.trimIndent()
+
+        val result = parser.parse(input)
+        assertEquals(1.22, result.pay, 0.001)
+        assertEquals(4.8, result.totalDistanceKm, 0.05)
+        assertEquals(13, result.totalDurationMinutes)
+        assertEquals(1.2, result.pickupDistanceKm, 0.05)
+        assertEquals(3, result.pickupDurationMinutes)
+        assertEquals(3.6, result.tripDistanceKm, 0.05)
+        assertEquals(9, result.tripDurationMinutes)
+    }
+
+    @Test
+    fun testParseNewUberInterface_report83c9de33_totalAtTopNotDuplicated() {
+        val input = """
+            AJA
+            Quicentro
+            LA CAROLN
+            ${'$'}2.02
+            KADERA
+            GUÁPULO
+            LA FLORESTA
+            2 UberX Exclusivo
+            * 5.00 (42)
+            22 min 9.2 km • ${'$'}0.22/km est.
+            Parque
+            Metropolitano
+            Guangüiltagua
+            ldentidad digital verificada o Tarje...
+            A6 min (2.0 km) de distancia
+            9 de Octubre, Mariscal Sucre
+            o Viaje: 16 min (7.2 km)
+            Aceptar
+            V, Simón Bolivar
+            X
+            Lu
+        """.trimIndent()
+
+        val result = parser.parse(input)
+        assertEquals(2.02, result.pay, 0.001)
+        assertEquals(9.2, result.totalDistanceKm, 0.05)
+        assertEquals(22, result.totalDurationMinutes)
+        assertEquals(2.0, result.pickupDistanceKm, 0.05)
+        assertEquals(6, result.pickupDurationMinutes)
+        assertEquals(7.2, result.tripDistanceKm, 0.05)
+        assertEquals(16, result.tripDurationMinutes)
+    }
+
+    @Test
+    fun testParseNewUberInterface_reportB47e382c_totalAtTopNotDuplicated() {
+        val input = """
+            blógico Rumipamba
+            lasílica del)
+            cre
+            de
+            Av. la Gasca
+            Selva Alegre
+            1ercado Artesanal
+            La Mariscal
+            M
+            ${'$'}2.17
+            Av. Améric
+            2 UberX Exclusivo
+            Av. 10 de Agost
+            * 4.83 (531)
+            LA PRADERA
+            de Diciembre
+            21 min • 7.0 km• ${'$'}0.31/kmn est.
+            LA CAROLINA
+            La Habana, San Juan
+            Viaje: 19 min (6.2 km)
+            LA FLORESTA
+            ldentidad digital verificada o Tarje..
+            A2 min (0.8 km) de distancia
+            Aceptar
+            GUÁPULO
+            X
+            Av. 6 de Diciembre S/Ny, Iñaquito
+        """.trimIndent()
+
+        val result = parser.parse(input)
+        assertEquals(2.17, result.pay, 0.001)
+        assertEquals(7.0, result.totalDistanceKm, 0.05)
+        assertEquals(21, result.totalDurationMinutes)
+        assertEquals(0.8, result.pickupDistanceKm, 0.05)
+        assertEquals(2, result.pickupDurationMinutes)
+        assertEquals(6.2, result.tripDistanceKm, 0.05)
+        assertEquals(19, result.tripDurationMinutes)
+    }
+
+    @Test
+    fun testParseNewUberInterface_report9fced3ec_largeTripSanityPreserved() {
+        val input = """
+            Hospital del Sur H
+            Enrique Garcés
+            Goody
+            Comfort
+            ${'$'}4.43
+            BasilicaD
+            Voto Naç
+            * 4.83 (114)
+            Exclusivo
+            San Juan
+            44 min 13.7 km ${'$'}0.32/km est.
+            Quito
+            AECILLo
+            ldentidad digital verificada o Tarje...
+            Viaje: 36 min (11.1 km)
+            A8 min (2.6 km) de distancia
+            Centro Comercial
+            El Recreo
+            Aceptar
+            Umina 424, Mena 2, La Mena
+            X
+            Av. Gral r
+        """.trimIndent()
+
+        val result = parser.parse(input)
+        assertEquals(4.43, result.pay, 0.001)
+        assertEquals(13.7, result.totalDistanceKm, 0.05)
+        assertEquals(44, result.totalDurationMinutes)
+        assertEquals(2.6, result.pickupDistanceKm, 0.05)
+        assertEquals(8, result.pickupDurationMinutes)
+        assertEquals(11.1, result.tripDistanceKm, 0.05)
+        assertEquals(36, result.tripDurationMinutes)
+    }
 }

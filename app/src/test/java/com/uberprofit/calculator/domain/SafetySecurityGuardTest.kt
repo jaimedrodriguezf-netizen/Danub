@@ -879,5 +879,46 @@ class SafetySecurityGuardTest {
         assertTrue(valleResult.flags.contains(SafetyFlag.DANGER_ZONE))
         assertEquals(ZoneTier.DANGER, valleResult.zoneTier)
     }
+
+    @Test
+    fun testMapPoiElIncaDoesNotTriggerDangerZone_whenDestinationIsSafeQuitoTennis() {
+        val guard = SafetySecurityGuard()
+
+        // Real text from Supabase feedback report a5584c98
+        // Notice "EL INCA" is a background map POI, but pickup is Av. América, Rumipamba and destination is Brasil Ave 45-237, Quito Tennis, Rumipamba
+        val rawOcrText = """
+            Vo
+            Centro Comercial
+            El Bosque
+            Google
+            2 UberX
+            ${'$'}2.92
+            ${'$'}0.68/km est.
+            EL INCA
+            Aicentro
+            LA CAROLINA
+            LnPRADERA
+            * 4.90 (34) 9 +${'$'}0.50 incluido
+            ${'$'}0.88 Turbo+ incluido
+            Evaluación de seguridad o Tarjeta..
+            A7 min (1.1 km) de distancia
+            Av. América, Rumipamba
+            Viaje: 21 min (3.2 km)
+            Brasil Ave 45-237, Quito Tennis,
+            Rumipamba
+            Compatibilidad
+            Parque
+            Metropolita
+            Guangüilta
+            Conocoto
+            X
+            X
+        """.trimIndent()
+
+        val result = guard.evaluate(rawOcrText)
+        assertFalse("No debe marcar zona roja por etiqueta 'EL INCA' en el mapa cuando el destino es Quito Tennis", result.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertNull(result.matchedDangerZone)
+        assertTrue(result.isSafe)
+    }
 }
 

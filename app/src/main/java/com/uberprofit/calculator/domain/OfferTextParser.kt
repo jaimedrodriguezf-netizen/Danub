@@ -75,7 +75,7 @@ class OfferTextParser {
 
     // Regex to ignore unit rates like "$0.22/km" or "$15/h" so they are never confused with total trip pay
     private val unitRateRegex = Regex(
-        """(?:$currencyPrefixPattern\s*[0-9]+(?:[.,][0-9]+)?|[0-9]+(?:[.,][0-9]+)?\s*$currencyPrefixPattern)\s*\/\s*(?:km|kms|mi|mis|h|hr|hrs|hora|horas)""",
+        """(?:$currencyPrefixPattern\s*[0-9]+(?:[.,][0-9]+)?|[0-9]+(?:[.,][0-9]+)?\s*$currencyPrefixPattern)\s*\/\s*(?:km|kms|kmn|mi|mis|h|hr|hrs|hora|horas)""",
         RegexOption.IGNORE_CASE
     )
 
@@ -120,7 +120,13 @@ class OfferTextParser {
 
     // Regex to extract unit rate numbers like "$0.39/km" or "0.29$/km" before stripping
     private val unitRateExtractionRegex = Regex(
-        """(?:$currencyPrefixPattern\s*([0-9]+(?:[.,][0-9]+)?)|([0-9]+(?:[.,][0-9]+)?)\s*$currencyPrefixPattern)\s*\/\s*(?:km|kms|mi|mis)""",
+        """(?:$currencyPrefixPattern\s*([0-9]+(?:[.,][0-9]+)?)|([0-9]+(?:[.,][0-9]+)?)\s*$currencyPrefixPattern)\s*\/\s*(?:km|kms|kmn|mi|mis)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Regex for new Uber summary line at top: e.g. "22 min 9.2 km • $0.22/km est.", "21 min • 7.0 km• $0.31/kmn est."
+    private val uberSummaryLineRegex = Regex(
+        """(?:(?<![a-zA-Z0-9.,$])([0-9]+)\s*(?:h|hr|hrs|hora|horas)\b(?:\s*([0-9]+)\s*(?:min|mins|minutos)\b)?|(?:\b|[aA])([0-9]+)\s*(?:min|mins|minutos)\b)\s*[•·-]?\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:km|kms)\s*[•·-]?\s*(?:$currencyPrefixPattern[ \t]*)?[0-9]+(?:[.,][0-9]+)?\s*\/\s*(?:km|kms|kmn|mi)\s*est\.?""",
         RegexOption.IGNORE_CASE
     )
 
@@ -272,16 +278,31 @@ class OfferTextParser {
         var tripDistance = 0.0
 
         if (sanitizedDistances.size >= 3) {
-            val d1 = sanitizedDistances[0]
-            val d2 = sanitizedDistances[1]
-            val d3 = sanitizedDistances[2]
-            if (Math.abs((d1 + d2) - d3) < 0.25) {
-                // d3 is the total distance (d1 is pickup, d2 is trip)
-                pickupDistance = d1
-                tripDistance = d2
-            } else {
-                pickupDistance = d1
-                tripDistance = sanitizedDistances.drop(1).sum()
+            val d0 = sanitizedDistances[0]
+            val d1 = sanitizedDistances[1]
+            val d2 = sanitizedDistances[2]
+            when {
+                // Case A: Total is first (New Uber interface layout: d0 ≈ d1 + d2)
+                Math.abs((d1 + d2) - d0) < 0.35 -> {
+                    val tripMatch = tripLegPrefixRegex.find(cleanedText)?.range?.first ?: -1
+                    val pickupMatch = pickupLegPrefixRegex.find(cleanedText)?.range?.first ?: -1
+                    if (tripMatch in 0 until pickupMatch) {
+                        tripDistance = d1
+                        pickupDistance = d2
+                    } else {
+                        pickupDistance = d1
+                        tripDistance = d2
+                    }
+                }
+                // Case B: Total is last (Classic Uber interface layout: d2 ≈ d0 + d1)
+                Math.abs((d0 + d1) - d2) < 0.35 -> {
+                    pickupDistance = d0
+                    tripDistance = d1
+                }
+                else -> {
+                    pickupDistance = d0
+                    tripDistance = sanitizedDistances.drop(1).sum()
+                }
             }
         } else if (sanitizedDistances.size == 2) {
             val d0 = sanitizedDistances[0]
@@ -303,16 +324,31 @@ class OfferTextParser {
         var tripDuration = 0
 
         if (distinctDurations.size >= 3) {
-            val t1 = distinctDurations[0]
-            val t2 = distinctDurations[1]
-            val t3 = distinctDurations[2]
-            if (Math.abs((t1 + t2) - t3) <= 2) {
-                // t3 is the total duration (t1 is pickup, t2 is trip)
-                pickupDuration = t1
-                tripDuration = t2
-            } else {
-                pickupDuration = t1
-                tripDuration = distinctDurations.drop(1).sum()
+            val t0 = distinctDurations[0]
+            val t1 = distinctDurations[1]
+            val t2 = distinctDurations[2]
+            when {
+                // Case A: Total is first (New Uber interface layout: t0 ≈ t1 + t2)
+                Math.abs((t1 + t2) - t0) <= 3 -> {
+                    val tripMatch = tripLegPrefixRegex.find(cleanedText)?.range?.first ?: -1
+                    val pickupMatch = pickupLegPrefixRegex.find(cleanedText)?.range?.first ?: -1
+                    if (tripMatch in 0 until pickupMatch) {
+                        tripDuration = t1
+                        pickupDuration = t2
+                    } else {
+                        pickupDuration = t1
+                        tripDuration = t2
+                    }
+                }
+                // Case B: Total is last (Classic Uber interface layout: t2 ≈ t0 + t1)
+                Math.abs((t0 + t1) - t2) <= 3 -> {
+                    pickupDuration = t0
+                    tripDuration = t1
+                }
+                else -> {
+                    pickupDuration = t0
+                    tripDuration = distinctDurations.drop(1).sum()
+                }
             }
         } else if (distinctDurations.size == 2) {
             val t0 = distinctDurations[0]
@@ -330,8 +366,42 @@ class OfferTextParser {
             tripDuration = distinctDurations[0]
         }
 
-        var totalDist = if (sanitizedDistances.size >= 2) (pickupDistance + tripDistance) else (sanitizedDistances.firstOrNull() ?: 0.0)
-        var totalDur = if (distinctDurations.size >= 2) (pickupDuration + tripDuration) else (distinctDurations.firstOrNull() ?: 0)
+        // Extract total distance and duration, prioritizing explicit Uber summary line if present
+        val summaryMatch = uberSummaryLineRegex.find(cleanedText)
+        val summaryTotalDist = summaryMatch?.groupValues?.get(4)?.replace(',', '.')?.toDoubleOrNull()
+        val summaryTotalDur = summaryMatch?.let { m ->
+            if (m.groupValues[1].isNotEmpty()) {
+                val h = m.groupValues[1].toIntOrNull() ?: 0
+                val min = m.groupValues[2].toIntOrNull() ?: 0
+                h * 60 + min
+            } else if (m.groupValues[3].isNotEmpty()) {
+                m.groupValues[3].toIntOrNull()
+            } else {
+                null
+            }
+        }
+
+        var totalDist = summaryTotalDist
+            ?: if (sanitizedDistances.size >= 3 && Math.abs((sanitizedDistances[1] + sanitizedDistances[2]) - sanitizedDistances[0]) < 0.35) {
+                sanitizedDistances[0]
+            } else if (sanitizedDistances.size >= 3 && Math.abs((sanitizedDistances[0] + sanitizedDistances[1]) - sanitizedDistances[2]) < 0.35) {
+                sanitizedDistances[2]
+            } else if (sanitizedDistances.size >= 2) {
+                pickupDistance + tripDistance
+            } else {
+                sanitizedDistances.firstOrNull() ?: 0.0
+            }
+
+        var totalDur = summaryTotalDur
+            ?: if (distinctDurations.size >= 3 && Math.abs((distinctDurations[1] + distinctDurations[2]) - distinctDurations[0]) <= 3) {
+                distinctDurations[0]
+            } else if (distinctDurations.size >= 3 && Math.abs((distinctDurations[0] + distinctDurations[1]) - distinctDurations[2]) <= 3) {
+                distinctDurations[2]
+            } else if (distinctDurations.size >= 2) {
+                pickupDuration + tripDuration
+            } else {
+                distinctDurations.firstOrNull() ?: 0
+            }
 
         // 5. Intelligent Partial Metric Inference (assuming ~25 km/h average city speed)
         if (totalDist > 0.0 && totalDur == 0) {
@@ -484,8 +554,13 @@ class OfferTextParser {
                 // Check with estimatedRatePerKm from the card (e.g. $0.45/km)
                 if (correctedDist >= 10.0 && pay > 0.0 && estimatedRatePerKm != null && estimatedRatePerKm > 0.0) {
                     val expectedDist = pay / estimatedRatePerKm
-                    val candidateTotal = (distances.sum() - dist) + (dist / 10.0)
-                    if (Math.abs(candidateTotal - expectedDist) < Math.abs(distances.sum() - expectedDist) / 2.0) {
+                    val effectiveTotal = when {
+                        distances.size >= 3 && Math.abs((distances[1] + distances[2]) - distances[0]) < 0.5 -> distances[0]
+                        distances.size >= 3 && Math.abs((distances[0] + distances[1]) - distances[2]) < 0.5 -> distances[2]
+                        else -> distances.sum()
+                    }
+                    val candidateTotal = (effectiveTotal - dist) + (dist / 10.0)
+                    if (Math.abs(candidateTotal - expectedDist) < Math.abs(effectiveTotal - expectedDist) / 2.0) {
                         correctedDist = Math.round((dist / 10.0) * 10.0) / 10.0
                     }
                 }
