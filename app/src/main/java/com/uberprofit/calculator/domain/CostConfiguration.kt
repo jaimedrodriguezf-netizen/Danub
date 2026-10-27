@@ -13,7 +13,9 @@ data class CostConfiguration(
     val litersPer100Km: Double = if (kmPerLiter > 0.0) 100.0 / kmPerLiter else 0.0, // L/100km derivado
     val maxPickupMinutesDay: Int = DEFAULT_MAX_PICKUP_MINUTES_DAY,       // Tiempo máx. recogida de día (10 min)
     val maxPickupMinutesNight: Int = DEFAULT_MAX_PICKUP_MINUTES_NIGHT,   // Tiempo máx. recogida de noche (14 min)
-    val maxPickupDistanceKm: Double = DEFAULT_MAX_PICKUP_KM              // Distancia máx. recogida base (2.5 km)
+    val maxPickupDistanceKm: Double = DEFAULT_MAX_PICKUP_KM,             // Distancia máx. recogida base (2.5 km)
+    val activeOperationMode: OperationMode = OperationMode.RENDIMIENTO,   // Modo operativo activo (RENDIMIENTO, VELOCIDAD, DESTINO)
+    val maxTripDurationMinutes: Int = 0                                  // Duración máx. total en minutos (0 = sin límite)
 ) {
     companion object {
         const val LITERS_PER_GALLON = 3.785411784

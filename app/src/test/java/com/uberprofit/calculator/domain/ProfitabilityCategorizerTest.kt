@@ -325,5 +325,87 @@ class ProfitabilityCategorizerTest {
         val category = categorizer.categorize(goldTrip, config)
         assertEquals("Carrera corta oro debe ser promovida a GREAT", Category.GREAT, category)
     }
+
+    @Test
+    fun testVelocidadMode_rejectsBottleneckTrafficTrapWithoutSurge() {
+        val velocidadConfig = config.copy(
+            activeOperationMode = OperationMode.VELOCIDAD,
+            targetHourlyRate = 12.0
+        )
+
+        // Trip to Cumbayá / Valley in peak traffic: 12 km in 45 min ($16 km/h speed), net rate $0.48/km, hourly $7.50/h
+        val cumbayaPeakTrip = CalculationMetrics(
+            pay = 6.00,
+            totalDistanceKm = 12.0,
+            totalDurationMinutes = 45,
+            operatingCost = 1.80,
+            netProfit = 4.20,
+            profitMarginPercentage = 70.0,
+            grossRatePerKm = 0.50,
+            netRatePerKm = 0.48,
+            effectiveHourlyRate = 5.60,
+            estimatedSpeedKmH = 16.0,
+            isSevereTraffic = false
+        )
+
+        val noReturn = SafetyEvaluation(
+            isSafe = true,
+            flags = emptyList(),
+            matchedNoReturnZone = "cumbayá"
+        )
+
+        val category = categorizer.categorize(cumbayaPeakTrip, velocidadConfig, noReturn)
+        assertEquals("En Modo Velocidad, viaje a valle/cuello de botella sin tarifa premium debe vetarse a POOR", Category.POOR, category)
+    }
+
+    @Test
+    fun testVelocidadMode_promotesShortHighHourlyRotationToGreat() {
+        val velocidadConfig = config.copy(
+            activeOperationMode = OperationMode.VELOCIDAD,
+            targetHourlyRate = 10.0
+        )
+
+        // Short rotation trip in La Carolina: 2.2 km, 9 min, net profit $2.10 -> $14.00/hour
+        val microVuelta = CalculationMetrics(
+            pay = 2.45,
+            totalDistanceKm = 2.2,
+            totalDurationMinutes = 9,
+            operatingCost = 0.35,
+            netProfit = 2.10,
+            profitMarginPercentage = 85.0,
+            grossRatePerKm = 1.11,
+            netRatePerKm = 0.65,
+            effectiveHourlyRate = 14.00,
+            pickupDurationMinutes = 2,
+            isShortGoldTrip = true
+        )
+
+        val category = categorizer.categorize(microVuelta, velocidadConfig)
+        assertEquals("En Modo Velocidad, micro-vuelta de alta rotación (>= $12/h) debe ser GREAT", Category.GREAT, category)
+    }
+
+    @Test
+    fun testVelocidadMode_vetoesTripExceedingMaxTotalDuration() {
+        val velocidadConfig = config.copy(
+            activeOperationMode = OperationMode.VELOCIDAD,
+            maxTripDurationMinutes = 25
+        )
+
+        // Trip taking 38 minutes (exceeds 25 min limit)
+        val longTrip = CalculationMetrics(
+            pay = 9.00,
+            totalDistanceKm = 15.0,
+            totalDurationMinutes = 38,
+            operatingCost = 2.25,
+            netProfit = 6.75,
+            profitMarginPercentage = 75.0,
+            grossRatePerKm = 0.60,
+            netRatePerKm = 0.60,
+            effectiveHourlyRate = 10.65
+        )
+
+        val category = categorizer.categorize(longTrip, velocidadConfig)
+        assertEquals("En Modo Velocidad, viaje que excede tiempo máximo debe vetarse a POOR", Category.POOR, category)
+    }
 }
 

@@ -1821,6 +1821,12 @@ class MainActivity : AppCompatActivity() {
             val greenRate = maxOf(minRate + 0.15, DEFAULT_GREEN.toDouble())
             val orangeRate = maxOf(minRate, DEFAULT_ORANGE.toDouble())
 
+            val maxTotalMinutes = if (currentMode == OperationMode.VELOCIDAD) {
+                prefs.getInt(KEY_VELOCIDAD_MAX_TOTAL_TIME, DEFAULT_VELOCIDAD_MAX_TOTAL_TIME)
+            } else {
+                0
+            }
+
             val config = CostConfiguration(
                 fuelPricePerLiter = pricePerLiter,
                 kmPerLiter = kmPerL,
@@ -1834,7 +1840,9 @@ class MainActivity : AppCompatActivity() {
                 orangeRatePerKm = orangeRate,
                 maxPickupMinutesDay = maxPickupDay,
                 maxPickupMinutesNight = maxPickupNight,
-                maxPickupDistanceKm = maxPickup
+                maxPickupDistanceKm = maxPickup,
+                activeOperationMode = currentMode,
+                maxTripDurationMinutes = maxTotalMinutes
             )
             cachedCostConfig = config
             return config
