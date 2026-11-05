@@ -94,6 +94,12 @@ class UberAccessibilityService : AccessibilityService() {
         // 3. Locate the single best Uber node (prioritizing offer cards and floating widgets)
         val targetInfo = findBestUberTargetNode(event)
         if (targetInfo != null) {
+            val (node, _) = targetInfo
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            if (bounds.width() > 180 && bounds.height() > 180) {
+                ScreenOcrService.updateActiveCardBounds(bounds)
+            }
             ScreenOcrService.triggerBurstMode(durationMs = 3000L)
         }
         val activeRootForState = rootInActiveWindow
@@ -740,6 +746,32 @@ class UberAccessibilityService : AccessibilityService() {
     }
 
     private fun findOfferCard(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        // Fast-path 0ms: Direct lookup by native Uber Driver View IDs
+        val knownIds = listOf(
+            "com.ubercab.driver:id/primary_touch_area",
+            "com.ubercab.driver:id/driver_offers_job_board_recycler_view",
+            "primary_touch_area",
+            "driver_offers_job_board_recycler_view"
+        )
+        for (viewId in knownIds) {
+            try {
+                val nodes = root.findAccessibilityNodeInfosByViewId(viewId)
+                if (!nodes.isNullOrEmpty()) {
+                    for (node in nodes) {
+                        val bounds = Rect()
+                        node.getBoundsInScreen(bounds)
+                        if (bounds.width() > 180 && bounds.height() > 180) {
+                            com.uberprofit.calculator.util.AppLogger.i(TAG, "🎯 Tarjeta de oferta Uber detectada por ID nativo '$viewId' (${bounds.width()}x${bounds.height()}) en 0ms")
+                            return node
+                        }
+                        node.recycle()
+                    }
+                }
+            } catch (_: Exception) {
+                // Ignore fallback to full tree traversal
+            }
+        }
+
         return searchForOfferMarker(root, depth = 0)
     }
 

@@ -30,9 +30,15 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.uberprofit.calculator.BuildConfig
+import com.uberprofit.calculator.data.remote.SupabaseClient
+import com.uberprofit.calculator.data.remote.SupabaseConfig
+import com.uberprofit.calculator.data.remote.SupabaseCompletedTripPayload
+import com.uberprofit.calculator.data.remote.SupabaseFeedbackPayload
+import com.uberprofit.calculator.domain.CompletedTripRecord
 import com.uberprofit.calculator.domain.OfferCardAnchorValidator
 import com.uberprofit.calculator.domain.OfferStabilizer
 import com.uberprofit.calculator.domain.StabilizationResult
+import com.uberprofit.calculator.domain.TripEvaluation
 import com.uberprofit.calculator.domain.TripProfitabilityCalculator
 import com.uberprofit.calculator.domain.UberDriverState
 import com.uberprofit.calculator.domain.UberTripStateMachine
@@ -87,11 +93,13 @@ class ScreenOcrService : Service() {
     private val offerStabilizer = OfferStabilizer(offerWindowMs = 12_000L)
 
     private val stateMachine = UberTripStateMachine(
-        onStateChanged = { _, newState ->
+        onStateChanged = { oldState, newState ->
             throttlePolicy.isInTrip = (newState == UberDriverState.IN_TRIP)
+            AppLogger.i(TAG, "🔄 Estado del conductor: $oldState -> $newState")
         },
-        onTripCompleted = { _ ->
+        onTripCompleted = { record ->
             throttlePolicy.isInTrip = false
+            syncCompletedTripToSupabase(record)
         }
     )
 
@@ -338,22 +346,28 @@ class ScreenOcrService : Service() {
                 .addOnSuccessListener { visionText ->
                     totalFramesScanned++
 
-                    // Exclude HUD overlay bounding box
+                    // Exclude HUD overlay bounding box and sort lines vertically by geometric top coordinate
                     val hudBounds = overlayManager.getHudBounds()
                     val roiTop = (captureHeight * roiCalculator.topCropRatio).toInt()
 
-                    val cleanBlocks = visionText.textBlocks.filter { block ->
-                        val box = block.boundingBox ?: return@filter true
-                        val screenBox = Rect(box.left, box.top + roiTop, box.right, box.bottom + roiTop)
-                        if (hudBounds != null && hudBounds.contains(screenBox)) return@filter false
-                        true
+                    val cleanLines = ArrayList<com.google.mlkit.vision.text.Text.Line>()
+                    for (block in visionText.textBlocks) {
+                        for (line in block.lines) {
+                            val box = line.boundingBox
+                            if (box != null && hudBounds != null) {
+                                val screenBox = Rect(box.left, box.top + roiTop, box.right, box.bottom + roiTop)
+                                if (hudBounds.contains(screenBox)) continue
+                            }
+                            cleanLines.add(line)
+                        }
                     }
 
-                    val fullText = if (cleanBlocks.size == visionText.textBlocks.size) {
-                        visionText.text.trim()
-                    } else {
-                        cleanBlocks.joinToString("\n") { it.text }.trim()
+                    // Sort lines top-to-bottom so card reading order is 100% consistent and deterministic
+                    if (cleanLines.size > 1) {
+                        cleanLines.sortBy { it.boundingBox?.top ?: 0 }
                     }
+
+                    val fullText = cleanLines.joinToString("\n") { it.text }.trim()
 
                     latestOcrText = fullText
 
@@ -448,7 +462,19 @@ class ScreenOcrService : Service() {
             buffer.rewind()
             cached.copyPixelsFromBuffer(buffer)
 
-            val roi = roiCalculator.calculateOfferCardRoi(captureWidth, captureHeight)
+            val currentTime = SystemClock.uptimeMillis()
+            val roi = if (activeCardBounds != null && currentTime - lastCardBoundsUpdateTimestamp < 4500L) {
+                val b = activeCardBounds!!
+                val scale = captureWidth.toFloat() / screenWidth.toFloat()
+                val left = (b.left * scale).toInt().coerceIn(0, captureWidth - 1)
+                val top = (b.top * scale).toInt().coerceIn(0, captureHeight - 1)
+                val w = (b.width() * scale).toInt().coerceAtMost(captureWidth - left)
+                val h = (b.height() * scale).toInt().coerceAtMost(captureHeight - top)
+                if (w > 100 && h > 100) ScreenRoi(left, top, w, h) else roiCalculator.calculateOfferCardRoi(captureWidth, captureHeight)
+            } else {
+                roiCalculator.calculateOfferCardRoi(captureWidth, captureHeight)
+            }
+
             if (roi.height > 0 && roi.top >= 0 && roi.width > 0 && (roi.top + roi.height <= captureHeight) && (roi.left + roi.width <= targetWidth)) {
                 Bitmap.createBitmap(cached, roi.left, roi.top, roi.width, roi.height)
             } else {
@@ -514,6 +540,7 @@ class ScreenOcrService : Service() {
                             TAG,
                             "⚠️ Discrepancia OCR en misma tarjeta: actual=$${stabilization.current.offer.pay}, candidata=$${stabilization.candidate.offer.pay}. Esperando confirmación..."
                         )
+                        reportOcrDiscrepancyTelemetry(stabilization.current, stabilization.candidate)
                     }
                 }
             } catch (e: IllegalArgumentException) {
@@ -681,6 +708,114 @@ class ScreenOcrService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private var lastDiscrepancyReportTimestamp = 0L
+
+    private fun reportOcrDiscrepancyTelemetry(current: TripEvaluation, candidate: TripEvaluation) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastDiscrepancyReportTimestamp < 15_000L) {
+            return
+        }
+        lastDiscrepancyReportTimestamp = now
+
+        serviceScope.launch(Dispatchers.IO) {
+            try {
+                val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+                val supabaseUrl = prefs.getString(MainActivity.KEY_SUPABASE_URL, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_URL
+                val supabaseKey = prefs.getString(MainActivity.KEY_SUPABASE_KEY, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_KEY
+                val client = SupabaseClient(SupabaseConfig(supabaseUrl, supabaseKey))
+
+                val payDiff = Math.abs(current.offer.pay - candidate.offer.pay)
+                val distDiff = Math.abs(current.offer.totalDistanceKm - candidate.offer.totalDistanceKm)
+                val category = if (payDiff > 0.50) "FARE_MISREAD" else if (distDiff > 1.0) "ROUTE_MISREAD" else "GENERAL_BUG"
+
+                val notes = "AUTO_OCR_DISCREPANCY (Doble lectura conflictiva: Actual=$${current.offer.pay} vs Candidata=$${candidate.offer.pay})"
+                val detailedOcrText = buildString {
+                    append("=== LECTURA ACTUAL ESTABILIZADA ===\n")
+                    append("Tarifa: $${current.offer.pay} · Dist: ${current.offer.totalDistanceKm} km · Dur: ${current.offer.totalDurationMinutes} min\n")
+                    append("Veredicto: ${current.category}\n\n")
+                    append("=== LECTURA CANDIDATA DISCREPANTE ===\n")
+                    append("Tarifa: $${candidate.offer.pay} · Dist: ${candidate.offer.totalDistanceKm} km · Dur: ${candidate.offer.totalDurationMinutes} min\n")
+                    append("Veredicto: ${candidate.category}\n\n")
+                    append("=== OCR RAW CANDIDATA ===\n")
+                    append(candidate.offer.rawText)
+                }
+
+                var screenshotUrl: String? = null
+                val jpeg = latestScreenshotJpeg
+                if (jpeg != null && jpeg.isNotEmpty()) {
+                    val fileName = "discrepancy_${System.currentTimeMillis()}.jpg"
+                    val uploadResult = client.uploadScreenshot(fileName, jpeg)
+                    if (uploadResult.isSuccess) {
+                        screenshotUrl = uploadResult.getOrNull()
+                    }
+                }
+
+                val payload = SupabaseFeedbackPayload(
+                    appVersion = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    driverNotes = notes,
+                    ocrRawText = detailedOcrText,
+                    calculatedPay = candidate.offer.pay,
+                    calculatedDistanceKm = candidate.offer.totalDistanceKm,
+                    calculatedDurationMin = candidate.offer.totalDurationMinutes,
+                    verdict = candidate.category.name,
+                    screenshotUrl = screenshotUrl,
+                    deviceInfo = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})",
+                    screenState = "OFFER_ACTIVE",
+                    errorCategory = category
+                )
+
+                val sendRes = client.sendFeedback(payload)
+                if (sendRes.isSuccess) {
+                    AppLogger.i(TAG, "📡 Telemetría de discrepancia OCR subida a Supabase con éxito")
+                } else {
+                    AppLogger.w(TAG, "⚠️ No se pudo subir telemetría de discrepancia: ${sendRes.exceptionOrNull()?.message}")
+                }
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "Excepción en telemetría de discrepancia OCR: ${e.message}")
+            }
+        }
+    }
+
+    private fun syncCompletedTripToSupabase(record: CompletedTripRecord) {
+        serviceScope.launch(Dispatchers.IO) {
+            try {
+                val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+                val supabaseUrl = prefs.getString(MainActivity.KEY_SUPABASE_URL, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_URL
+                val supabaseKey = prefs.getString(MainActivity.KEY_SUPABASE_KEY, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_KEY
+                val client = SupabaseClient(SupabaseConfig(supabaseUrl, supabaseKey))
+
+                val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }
+
+                val payload = SupabaseCompletedTripPayload(
+                    startedAt = isoFormat.format(Date(record.startedAt)),
+                    completedAt = isoFormat.format(Date(record.completedAt)),
+                    estimatedPay = record.estimatedPay,
+                    actualPay = record.actualPay,
+                    estimatedDistanceKm = record.estimatedDistanceKm,
+                    estimatedDurationMin = record.estimatedDurationMin,
+                    actualDurationMin = record.actualDurationMin,
+                    profitCategory = record.profitCategory,
+                    driverVerdict = record.driverVerdict,
+                    driverNotes = record.driverNotes ?: "Auto-confirmado por ciclo de viaje",
+                    offerRawText = record.offerRawText,
+                    appVersion = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    deviceInfo = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})"
+                )
+
+                val res = client.recordCompletedTrip(payload)
+                if (res.isSuccess) {
+                    AppLogger.i(TAG, "🏆 Viaje completado registrado en Supabase: +$${record.actualPay} (${record.actualDurationMin} min, cat=${record.profitCategory})")
+                } else {
+                    AppLogger.w(TAG, "⚠️ No se pudo registrar viaje completado en Supabase: ${res.exceptionOrNull()?.message}")
+                }
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "Error sincronizando viaje completado: ${e.message}")
+            }
+        }
+    }
+
     companion object {
         const val TAG = "ScreenOcrService"
         const val CHANNEL_ID = "uber_ocr_channel"
@@ -778,6 +913,29 @@ class ScreenOcrService : Service() {
                     }
                 }
             }
+        }
+
+        @Volatile
+        private var activeCardBounds: Rect? = null
+        @Volatile
+        private var lastCardBoundsUpdateTimestamp: Long = 0L
+
+        fun updateActiveCardBounds(bounds: Rect) {
+            activeCardBounds = Rect(bounds)
+            lastCardBoundsUpdateTimestamp = SystemClock.uptimeMillis()
+        }
+
+        fun clearActiveCardBounds() {
+            activeCardBounds = null
+            lastCardBoundsUpdateTimestamp = 0L
+        }
+
+        fun getActiveCardBounds(): Rect? {
+            val b = activeCardBounds
+            if (b != null && SystemClock.uptimeMillis() - lastCardBoundsUpdateTimestamp < 4500L) {
+                return b
+            }
+            return null
         }
 
         @Volatile

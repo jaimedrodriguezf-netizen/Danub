@@ -79,6 +79,11 @@ class OfferStabilizer(
     fun process(evaluation: TripEvaluation, nowMs: Long = System.currentTimeMillis()): StabilizationResult {
         val current = currentBestEvaluation
 
+        // If incoming evaluation has zero completeness (e.g. initial incomplete slide-in frame), reject it
+        if (scoreCompleteness(evaluation) < 15 && current != null) {
+            return StabilizationResult.Retain(current)
+        }
+
         // Case 1: No current active offer, or previous offer window has expired
         if (current == null || (nowMs - currentOfferLastSeenMs > offerWindowMs)) {
             currentBestEvaluation = evaluation

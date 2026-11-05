@@ -132,7 +132,9 @@ class OfferTextParser {
 
     // Regex to identify additive surge/bonus lines like "+$0.34 por inicio de viaje" or "+$1.10"
     private val surgeBonusRegex = Regex(
-        """\+\s*(?:$currencyPrefixPattern\s*)?[0-9]+(?:[.,][0-9]+)?(?:\s*(?:por\s+[^\n·]+|incentivo|tarifa\s+de\s+inicio|extra))?""",
+        """(?:\+\s*(?:$currencyPrefixPattern\s*)?[0-9]+(?:[.,][0-9]+)?(?:\s*(?:por\s+[^\n·]+|incentivo|tarifa\s+de\s+inicio|extra|incluido))?)|""" +
+        """(?:\b[0-9]+(?:[.,][0-9]{1,2})?\s*Turbo\+\s*incluido\b)|""" +
+        """(?:\bTurbo\+\s*incluido\b)""",
         RegexOption.IGNORE_CASE
     )
 
@@ -189,6 +191,14 @@ class OfferTextParser {
         cleanedText = cleanedText.replace(distanceTrailingL2, "$1.1")
         // e.g. "l.5 km" -> "1.5 km"
         cleanedText = cleanedText.replace(distanceLeadingL, "1.$1")
+
+        // 5. Normalizaciones avanzadas de caracteres (enderezado estilo DrvBot):
+        // 5.1 OCR confusiones de unidades: "kmn", "kmr", "kn" -> "km"
+        cleanedText = cleanedText.replace(misreadKmUnitRegex, "$1 km")
+        // 5.2 OCR confusiones de minutos: "nlin", "mln", "minutos" dañados -> "min"
+        cleanedText = cleanedText.replace(misreadMinUnitRegex, "$1 min")
+        // 5.3 Ceros leídos como 'o' o 'O' entre dígitos en distancias/duraciones (e.g. "1o min" -> "10 min", "2o.5 km" -> "20.5 km")
+        cleanedText = cleanedText.replace(ocrLetterOAsZeroRegex, "$1 0 $2")
 
         // Extract estimated unit rate ($0.39/km) before stripping, useful for fallback pay recovery
         val unitRateMatch = unitRateExtractionRegex.find(cleanedText)
@@ -368,7 +378,7 @@ class OfferTextParser {
 
         // Extract total distance and duration, prioritizing explicit Uber summary line if present
         val summaryMatch = uberSummaryLineRegex.find(cleanedText)
-        val summaryTotalDist = summaryMatch?.groupValues?.get(4)?.replace(',', '.')?.toDoubleOrNull()
+        var summaryTotalDist = summaryMatch?.groupValues?.get(4)?.replace(',', '.')?.toDoubleOrNull()
         val summaryTotalDur = summaryMatch?.let { m ->
             if (m.groupValues[1].isNotEmpty()) {
                 val h = m.groupValues[1].toIntOrNull() ?: 0
@@ -378,6 +388,41 @@ class OfferTextParser {
                 m.groupValues[3].toIntOrNull()
             } else {
                 null
+            }
+        }
+
+        // Sanitize and cross-validate summaryTotalDist against individual legs (pickup + trip)
+        if (summaryTotalDist != null) {
+            val sumOfLegs = if (pickupDistance > 0.0 && tripDistance > 0.0) pickupDistance + tripDistance else 0.0
+            if (sumOfLegs > 0.0) {
+                // If summary distance missed a decimal point (e.g. 78.0 vs 2.4 + 5.4 = 7.8, or 71.0 vs 7.1)
+                if (summaryTotalDist >= 10.0 && Math.abs((summaryTotalDist / 10.0) - sumOfLegs) < 0.35) {
+                    summaryTotalDist = Math.round((summaryTotalDist / 10.0) * 10.0) / 10.0
+                } else if (Math.abs(summaryTotalDist - sumOfLegs) > 0.35) {
+                    if (Math.abs((summaryTotalDist / 10.0) - sumOfLegs) < 1.0) {
+                        summaryTotalDist = Math.round((summaryTotalDist / 10.0) * 10.0) / 10.0
+                    } else {
+                        // Individual legs are explicit and less prone to multi-metric OCR merging
+                        summaryTotalDist = sumOfLegs
+                    }
+                }
+            } else if (summaryTotalDist >= 10.0) {
+                val effectiveDur = summaryTotalDur ?: distinctDurations.firstOrNull() ?: 0
+                if (effectiveDur in 1..40) {
+                    val speed = summaryTotalDist / (effectiveDur / 60.0)
+                    val candidate = summaryTotalDist / 10.0
+                    val candidateSpeed = candidate / (effectiveDur / 60.0)
+                    if (speed > 80.0 && candidateSpeed in 6.0..65.0) {
+                        summaryTotalDist = Math.round(candidate * 10.0) / 10.0
+                    }
+                }
+                if (summaryTotalDist >= 10.0 && pay > 0.0 && estimatedRatePerKm != null && estimatedRatePerKm > 0.0) {
+                    val expectedDist = pay / estimatedRatePerKm
+                    val candidate = summaryTotalDist / 10.0
+                    if (Math.abs(candidate - expectedDist) < Math.abs(summaryTotalDist - expectedDist) / 2.0) {
+                        summaryTotalDist = Math.round(candidate * 10.0) / 10.0
+                    }
+                }
             }
         }
 
@@ -462,7 +507,12 @@ class OfferTextParser {
             val isMissingDistanceLeg = distinctDurations.size > sanitizedDistances.size
             val expectedPay = totalDist * estimatedRatePerKm
             if (!isMissingDistanceLeg && (pay > expectedPay * 3.5 || pay < expectedPay * 0.25)) {
-                pay = Math.round(expectedPay * 100.0) / 100.0
+                val isExplicitPay = explicitPayValues.isNotEmpty()
+                if (isExplicitPay && totalDist >= 10.0 && Math.abs((totalDist / 10.0) * estimatedRatePerKm - pay) < expectedPay * 0.5) {
+                    totalDist = Math.round((totalDist / 10.0) * 10.0) / 10.0
+                } else {
+                    pay = Math.round(expectedPay * 100.0) / 100.0
+                }
             }
         }
 
@@ -527,6 +577,26 @@ class OfferTextParser {
         return trimmed.toDoubleOrNull()
     }
 
+    /**
+     * Validador matemático de plausibilidad física (patrón distanciaCreible de DrvBot):
+     * Valida la relación física entre kilómetros y minutos. Si la velocidad excede 100 km/h en ciudad
+     * (e.g. 78 km en 20 min = 234 km/h), evalúa si dividiendo por 10 resulta en una velocidad urbana
+     * realista (entre 3 y 90 km/h), recuperando el punto decimal perdido por OCR.
+     */
+    internal fun distanciaCreible(km: Double, minutos: Int): Double {
+        if (minutos <= 0 || km <= 0.0) return km
+        val kmh = (km * 60.0) / minutos.toDouble()
+        if (kmh <= 100.0) {
+            return km
+        }
+        val candidato = km / 10.0
+        val kmhCandidato = (candidato * 60.0) / minutos.toDouble()
+        if (kmhCandidato in 3.0..90.0) {
+            return Math.round(candidato * 10.0) / 10.0
+        }
+        return km
+    }
+
     private fun sanitizeDistances(
         distances: List<Double>,
         durations: List<Int>,
@@ -536,33 +606,20 @@ class OfferTextParser {
         if (distances.isEmpty()) return distances
 
         return distances.mapIndexed { index, dist ->
-            var correctedDist = dist
-            // If dist is >= 10.0 and looks like OCR missed a decimal point (e.g. 19.0 for 1.9, 25.0 for 2.5)
-            if (dist >= 10.0) {
-                val pairedDuration = durations.getOrNull(index) ?: durations.firstOrNull()
-                // Check speed plausibility: if paired duration exists and is under 35 min
-                if (pairedDuration != null && pairedDuration in 1..35) {
-                    val speed = dist / (pairedDuration / 60.0)
-                    val candidate = dist / 10.0
-                    val correctedSpeed = candidate / (pairedDuration / 60.0)
-                    // If speed exceeds 80 km/h and corrected speed is normal city driving (6 to 65 km/h)
-                    if (speed > 80.0 && correctedSpeed in 6.0..65.0) {
-                        correctedDist = Math.round(candidate * 10.0) / 10.0
-                    }
-                }
+            val pairedDuration = durations.getOrNull(index) ?: durations.firstOrNull() ?: 0
+            var correctedDist = distanciaCreible(dist, pairedDuration)
 
-                // Check with estimatedRatePerKm from the card (e.g. $0.45/km)
-                if (correctedDist >= 10.0 && pay > 0.0 && estimatedRatePerKm != null && estimatedRatePerKm > 0.0) {
-                    val expectedDist = pay / estimatedRatePerKm
-                    val effectiveTotal = when {
-                        distances.size >= 3 && Math.abs((distances[1] + distances[2]) - distances[0]) < 0.5 -> distances[0]
-                        distances.size >= 3 && Math.abs((distances[0] + distances[1]) - distances[2]) < 0.5 -> distances[2]
-                        else -> distances.sum()
-                    }
-                    val candidateTotal = (effectiveTotal - dist) + (dist / 10.0)
-                    if (Math.abs(candidateTotal - expectedDist) < Math.abs(effectiveTotal - expectedDist) / 2.0) {
-                        correctedDist = Math.round((dist / 10.0) * 10.0) / 10.0
-                    }
+            // Check with estimatedRatePerKm from the card (e.g. $0.45/km)
+            if (correctedDist >= 10.0 && pay > 0.0 && estimatedRatePerKm != null && estimatedRatePerKm > 0.0) {
+                val expectedDist = pay / estimatedRatePerKm
+                val effectiveTotal = when {
+                    distances.size >= 3 && Math.abs((distances[1] + distances[2]) - distances[0]) < 0.5 -> distances[0]
+                    distances.size >= 3 && Math.abs((distances[0] + distances[1]) - distances[2]) < 0.5 -> distances[2]
+                    else -> distances.sum()
+                }
+                val candidateTotal = (effectiveTotal - correctedDist) + (correctedDist / 10.0)
+                if (Math.abs(candidateTotal - expectedDist) < Math.abs(effectiveTotal - expectedDist) / 2.0) {
+                    correctedDist = Math.round((correctedDist / 10.0) * 10.0) / 10.0
                 }
             }
             correctedDist
@@ -588,6 +645,9 @@ class OfferTextParser {
         private val distanceTrailingL1 = Regex("""\b([0-9]+[.,][0-9]+)[l|I!i](?=\s*(?:km|kms|kil|mi|mis|min|mins|h|hr))""", RegexOption.IGNORE_CASE)
         private val distanceTrailingL2 = Regex("""\b([0-9]+)[.,][l|I!i](?=\s*(?:km|kms|kil|mi|mis|min|mins|h|hr))""", RegexOption.IGNORE_CASE)
         private val distanceLeadingL = Regex("""\b[l|I!i][.,]([0-9]+)(?=\s*(?:km|kms|kil|mi|mis|min|mins|h|hr))""", RegexOption.IGNORE_CASE)
+        private val misreadKmUnitRegex = Regex("""([0-9]+(?:[.,][0-9]+)?)\s*k[mnr]{1,2}\b""", RegexOption.IGNORE_CASE)
+        private val misreadMinUnitRegex = Regex("""([0-9]+)\s*[nm]{1,2}[il1]n\b""", RegexOption.IGNORE_CASE)
+        private val ocrLetterOAsZeroRegex = Regex("""(?<=\b[0-9]{1,2})[oO](?=[0-9.,\s]|$)""")
         private val candidateNumberRegex = Regex("""\b([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\b""")
     }
 }

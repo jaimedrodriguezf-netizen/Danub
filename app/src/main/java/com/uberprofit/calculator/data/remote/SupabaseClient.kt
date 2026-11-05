@@ -90,6 +90,36 @@ class SupabaseClient(
         }
     }
 
+    suspend fun recordCompletedTrip(payload: SupabaseCompletedTripPayload): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) {
+            return@withContext Result.failure(IllegalStateException("Supabase URL or Anon Key is missing"))
+        }
+
+        val endpoint = "${config.supabaseUrl.trimEnd('/')}/rest/v1/completed_trips"
+        val jsonBody = gson.toJson(payload)
+
+        val request = Request.Builder()
+            .url(endpoint)
+            .addHeader("apikey", config.supabaseAnonKey)
+            .addHeader("Authorization", "Bearer ${config.supabaseAnonKey}")
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Prefer", "return=minimal")
+            .post(jsonBody.toRequestBody(jsonMediaType))
+            .build()
+
+        try {
+            httpClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    Result.success(Unit)
+                } else {
+                    Result.failure(IOException("Supabase HTTP Error: ${response.code} - ${response.message}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun fetchTrips(limit: Int = 200): Result<List<TripOfferSample>> = withContext(Dispatchers.IO) {
         if (!config.isConfigured) return@withContext Result.failure(IllegalStateException("Supabase not configured"))
         val endpoint = "${config.supabaseUrl.trimEnd('/')}/rest/v1/trips?select=id,fare,pickup_distance_km,pickup_duration_min,trip_distance_km,trip_duration_min,total_distance_km,total_duration_min,raw_text,category&order=id.desc&limit=$limit"

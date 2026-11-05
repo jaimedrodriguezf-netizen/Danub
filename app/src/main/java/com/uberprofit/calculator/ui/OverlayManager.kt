@@ -47,6 +47,7 @@ class OverlayManager(context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var hudView: View? = null
+    private val cardBorderOverlay = CardBorderOverlay(appContext)
     @Volatile
     var isHudAttached = false
         private set
@@ -631,7 +632,13 @@ class OverlayManager(context: Context) {
             hudView?.visibility = View.VISIBLE
 
             val safety = evaluation.safety
-            val isLocked = safety?.safetyLock?.isLocked == true || safety?.isSafe == false
+            val isAccountHazard = safety != null && (
+                safety.isCash ||
+                safety.hasMultipleStops ||
+                (safety.detectedRating != null && safety.flags.contains(SafetyFlag.LOW_RATING)) ||
+                (safety.detectedTripsCount != null && safety.flags.contains(SafetyFlag.LOW_TRIPS_COUNT))
+            )
+            val isDangerZoneHazard = safety?.matchedDangerZone != null || safety?.flags?.contains(SafetyFlag.DANGER_ZONE) == true
 
             // Ensure HUD is expanded so offer is visible
             if (isCollapsed) {
@@ -648,8 +655,9 @@ class OverlayManager(context: Context) {
             // Show Offer Section
             layoutOfferSection?.visibility = View.VISIBLE
 
-            if (isLocked && safety != null) {
-                // 🔒 MASTER SAFETY CIRCUIT BREAKER: Hazardous trips trigger red lock across all pills and suppress calculations
+            if (isAccountHazard && safety != null) {
+                // 🔒 MASTER SAFETY CIRCUIT BREAKER (CUENTA SOSPECHOSA / EFECTIVO / PARADAS):
+                // Bloqueo total de cápsulas con candados para evitar asaltos
                 val lock = safety.safetyLock
                 val redLockColor = COLOR_RED
 
@@ -674,32 +682,34 @@ class OverlayManager(context: Context) {
                 tvRateDetails?.text = lock.shortReason ?: "INSEGURO"
                 tvOfferSummary?.text = safety.warningMessage ?: "PELIGRO"
             } else {
-                // PASSES SAFETY: Render the 4 Specialized Pills in Priority Order (Option 1)
+                // CÁLCULOS VISIBLES: Zonas seguras o Zonas Rojas donde el conductor decide si ir viendo los números
 
-                // 🟢 Pill 1: Destination Zone (Green = Commercial/Bars, Orange = Residential, Red = Danger)
-                val (zoneText, zoneColor) = when (safety?.zoneTier) {
-                    ZoneTier.COMMERCIAL_BARS -> {
+                // 🟢 Pill 1: Destination Zone (Green = Commercial/Bars, Orange = Residential, Red = Danger Zone)
+                val (zoneText, zoneColor) = when {
+                    isDangerZoneHazard -> {
+                        val zName = safety?.matchedDangerZone?.take(5)?.uppercase(Locale.US) ?: "ROJA"
+                        "🔴\n$zName" to COLOR_RED
+                    }
+                    safety?.zoneTier == ZoneTier.COMMERCIAL_BARS -> {
                         val zName = safety.matchedGoodZone?.take(5)?.uppercase(Locale.US) ?: "COMER"
                         "🟢\n$zName" to COLOR_EMERALD
                     }
-                    ZoneTier.RESIDENTIAL -> {
+                    safety?.zoneTier == ZoneTier.RESIDENTIAL -> {
                         val zName = (safety.matchedResidentialZone ?: safety.matchedNoReturnZone)?.take(5)?.uppercase(Locale.US) ?: "RESID"
                         "🟠\n$zName" to COLOR_AMBER
                     }
-                    ZoneTier.DANGER -> {
-                        val zName = safety.matchedDangerZone?.take(5)?.uppercase(Locale.US) ?: "ROJA"
-                        "🔴\n$zName" to COLOR_RED
-                    }
-                    null -> "🟢\nZONA" to COLOR_EMERALD
+                    else -> "🟢\nZONA" to COLOR_EMERALD
                 }
                 tvZonePill?.text = zoneText
                 tvZonePill?.background?.mutate()?.setTint(zoneColor)
                 tvZonePill?.setTextColor(Color.WHITE)
 
                 // 💰 Pill 2: Tarifa Bruta Real $/KM (Métrica Reina 1: Auto)
+                // Si es zona de riesgo, se tiñe de rojo de advertencia pero MOSTRANDO la cifra calculada
                 val targetPrice = MainActivity.getRendimientoTargetPrice(appContext).toDouble()
                 val grossPerKm = evaluation.metrics.grossRatePerKm
                 val rateColor = when {
+                    isDangerZoneHazard -> COLOR_RED
                     grossPerKm >= targetPrice -> COLOR_EMERALD       // Cumple o supera el precio objetivo
                     grossPerKm >= (targetPrice * 0.85) -> COLOR_AMBER // Cerca del objetivo
                     else -> COLOR_RED                                // Por debajo de la meta
@@ -709,11 +719,13 @@ class OverlayManager(context: Context) {
                 tvTimePill?.setTextColor(Color.WHITE)
 
                 // ⚡ Pill 3: Ritmo de Facturación $/HORA (Métrica Reina 2: Tiempo)
+                // Si es zona de riesgo, fondo rojo pero MOSTRANDO los $/h para evaluar si paga la pena
                 val costConfig = MainActivity.getCostConfig(appContext)
                 val hourlyRate = evaluation.metrics.effectiveHourlyRate
                 val targetHourly = costConfig.targetHourlyRate
 
                 val hourlyColor = when {
+                    isDangerZoneHazard -> COLOR_RED
                     hourlyRate >= targetHourly -> COLOR_EMERALD       // Cumple meta horaria
                     hourlyRate >= (targetHourly * 0.80) -> COLOR_AMBER // Aceptable
                     else -> COLOR_RED                                 // Trancón o tarifa muy baja
@@ -735,6 +747,7 @@ class OverlayManager(context: Context) {
                 val maxPickupKm = costConfig.maxPickupDistanceKm
 
                 val pickupColor = when {
+                    isDangerZoneHazard -> COLOR_RED
                     pDist > 0.0 && pDist <= maxPickupKm && pMin <= 5 -> COLOR_EMERALD // Rápido
                     (pDist > 0.0 && pDist <= maxPickupKm * 1.3) || (pMin in 1..8) -> COLOR_AMBER // Aceptable
                     pDist > 0.0 -> COLOR_RED // Lejos
@@ -754,7 +767,7 @@ class OverlayManager(context: Context) {
 
                 // Collapsed secondary details setup: totales claros sin restas confusas
                 tvNetProfit?.text = String.format(Locale.US, "Tarifa: $%.2f", evaluation.offer.pay)
-                tvNetProfit?.setTextColor(COLOR_PROFIT_GREEN)
+                tvNetProfit?.setTextColor(if (isDangerZoneHazard) COLOR_LOSS_RED else COLOR_PROFIT_GREEN)
 
                 tvRateDetails?.text = String.format(
                     Locale.US,
@@ -763,14 +776,25 @@ class OverlayManager(context: Context) {
                     evaluation.offer.totalDurationMinutes
                 )
 
-                tvOfferSummary?.text = String.format(
-                    Locale.US,
-                    "Rec: %.1fk (%dm)\nViaje: %.1fk (%dm)",
-                    evaluation.offer.pickupDistanceKm,
-                    evaluation.offer.pickupDurationMinutes,
-                    evaluation.offer.tripDistanceKm,
-                    evaluation.offer.tripDurationMinutes
-                )
+                tvOfferSummary?.text = if (isDangerZoneHazard) {
+                    val z = safety?.matchedDangerZone?.uppercase(Locale.US) ?: "ZONA ROJA"
+                    String.format(
+                        Locale.US,
+                        "⚠️ %s (%.1fk en %dm)",
+                        z,
+                        evaluation.offer.totalDistanceKm,
+                        evaluation.offer.totalDurationMinutes
+                    )
+                } else {
+                    String.format(
+                        Locale.US,
+                        "Rec: %.1fk (%dm)\nViaje: %.1fk (%dm)",
+                        evaluation.offer.pickupDistanceKm,
+                        evaluation.offer.pickupDurationMinutes,
+                        evaluation.offer.tripDistanceKm,
+                        evaluation.offer.tripDurationMinutes
+                    )
+                }
             }
             tvLiveStatusMessage?.visibility = View.GONE
 
@@ -843,6 +867,14 @@ class OverlayManager(context: Context) {
             layoutOfferDetailsExpanded?.visibility = View.GONE
 
             btnOpenUberAction?.visibility = View.GONE
+
+            // Opción A: Dibuja el marco / línea física redondeada sobre la tarjeta de Uber si tenemos sus coordenadas
+            val cardBounds = com.uberprofit.calculator.service.ScreenOcrService.getActiveCardBounds()
+            if (cardBounds != null && cardBounds.width() > 180 && cardBounds.height() > 180) {
+                cardBorderOverlay.showCardBorder(cardBounds, evaluation)
+            } else {
+                cardBorderOverlay.hideCardBorder()
+            }
         }
     }
 
@@ -907,6 +939,7 @@ class OverlayManager(context: Context) {
         currentPendingIntent = null
         lastEvaluation = null
         cancelErrorCountdown()
+        cardBorderOverlay.hideCardBorder()
         mainHandler.post {
             ensureHudAttached()
             hudView?.visibility = View.VISIBLE

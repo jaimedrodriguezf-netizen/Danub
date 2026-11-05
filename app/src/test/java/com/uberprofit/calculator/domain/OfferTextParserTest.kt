@@ -1268,4 +1268,136 @@ uniñahi
         assertEquals(11.1, result.tripDistanceKm, 0.05)
         assertEquals(36, result.tripDurationMinutes)
     }
+
+    @Test
+    fun testParseNewUberInterface_reportCe2f1e0c_summaryMissingDecimalCorrected() {
+        val input = """
+            Pedro de Texeira 595
+            Basilica del ,
+            Voto Nacional
+            na Moreno
+            arcia
+            Asignado a un viaje
+            2 Uber Priority
+            Quito
+            ${'$'}4.01
+            28 min •78 km• ${'$'}0.51/km est.
+            ldentidad digital verificada o Tarje..
+            * 4.91 (191) 9 +${'$'}0.90 incluido
+            +${'$'}0.37 incluido para inicio de
+            A7min (2.4 km) de distancia
+            Pedro de Texeira, Centro Historico
+            Viaje: 21 min (5.4 km)
+            La Pinta e6-29 y, Mariscal Sucre
+        """.trimIndent()
+
+        val result = parser.parse(input)
+        assertEquals(4.01, result.pay, 0.01)
+        assertEquals(7.8, result.totalDistanceKm, 0.1)
+        assertEquals(2.4, result.pickupDistanceKm, 0.1)
+        assertEquals(5.4, result.tripDistanceKm, 0.1)
+        assertEquals(28, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseNewUberInterface_report459e3105_summaryMissingDecimalCorrected() {
+        val input = """
+            Selva Go
+            negre
+            Das
+            M
+            QUITO TENIS
+            RUMIPAMBA
+            América
+            ${'$'}3.95
+            Av. 10 de A:
+            IÑAQUITO
+            Quicentro
+            ★ 4.80 (1191)
+            de cembre
+            2 Comfort Exclusivo
+            LA CAROLINA
+            36 min •71 km •${'$'}0.56/km est.
+            A3 min (0.8 km) de distancia
+            ldentidad digital verificadao Tarje...
+            Ay Eloy Alfaro
+            Viaje: 33 min (6.3 km)
+            Calle San Gabriel Nicolás, Belisario
+            Quevedo
+            Av. Eloy Alfaro 40-497 y, Iñaquito
+            Aceptar
+            X
+        """.trimIndent()
+
+        val result = parser.parse(input)
+        assertEquals(3.95, result.pay, 0.01)
+        assertEquals(7.1, result.totalDistanceKm, 0.1)
+        assertEquals(0.8, result.pickupDistanceKm, 0.1)
+        assertEquals(6.3, result.tripDistanceKm, 0.1)
+        assertEquals(36, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseNewUberInterface_report3b789fc0_summaryMissingDecimalCorrected() {
+        val input = """
+            Centro Comercial
+            El Bosque
+            Google
+            COCHAPAMBA
+            2 UberX
+            ${'$'}1.97
+            Radar de solicitud de viaje
+            Quicentroa
+            * 4.89 (475)
+            EL INCA
+            17 min 71 km •${'$'}0.28/km est.
+            LA CAROLINA
+            A4 min (1.3 km) de distancia
+            Viaje: 12 min (5.8 km)
+            ldentidad digital verificada o Tarje...
+            Av. Mariana de Jesús, Belisario
+            Quevedo
+            Altar 250, Pinar Bajo, Concepción
+            Me interesa
+            CONOCOTO
+        """.trimIndent()
+
+        val result = parser.parse(input)
+        assertEquals(1.97, result.pay, 0.01)
+        assertEquals(7.1, result.totalDistanceKm, 0.1)
+        assertEquals(1.3, result.pickupDistanceKm, 0.1)
+        assertEquals(5.8, result.tripDistanceKm, 0.1)
+        assertEquals(17, result.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseNewUberInterface_report53e53bfa_summaryMissingDecimalAndLCorrected() {
+        val input = """
+            CENTENO
+            Gőogle
+            Centro Com
+            Iñaquitg Cc
+            ${'$'}1.56
+            Uber Priority Exclusivo
+            ann Carlton Quito
+            6 min l.5 km•${'$'}1.04/km est.
+            4.88 (264)
+            LA CAROLINA
+            +${'$'}0.34 incluido para inicio de
+            Iñaquito
+            ldentidad digital verificada o Tarje..
+            A2 min (0.3 km) de distancia
+            Viaje: 4 min (1.2 km)
+            A) Quice
+            X
+            Aceptar
+        """.trimIndent()
+
+        val result = parser.parse(input)
+        assertEquals(1.56, result.pay, 0.01)
+        assertEquals(1.5, result.totalDistanceKm, 0.1)
+        assertEquals(0.3, result.pickupDistanceKm, 0.1)
+        assertEquals(1.2, result.tripDistanceKm, 0.1)
+        assertEquals(6, result.totalDurationMinutes)
+    }
 }
