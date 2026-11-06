@@ -198,7 +198,8 @@ class OfferTextParser {
         // 5.2 OCR confusiones de minutos: "nlin", "mln", "minutos" dañados -> "min"
         cleanedText = cleanedText.replace(misreadMinUnitRegex, "$1 min")
         // 5.3 Ceros leídos como 'o' o 'O' entre dígitos en distancias/duraciones (e.g. "1o min" -> "10 min", "2o.5 km" -> "20.5 km")
-        cleanedText = cleanedText.replace(ocrLetterOAsZeroRegex, "$1 0 $2")
+        cleanedText = cleanedText.replace(ocrLetterOAsZeroLeading, "${'$'}10")
+        cleanedText = cleanedText.replace(ocrLetterOAsZeroTrailing, "0${'$'}1")
 
         // Extract estimated unit rate ($0.39/km) before stripping, useful for fallback pay recovery
         val unitRateMatch = unitRateExtractionRegex.find(cleanedText)
@@ -647,7 +648,8 @@ class OfferTextParser {
         private val distanceLeadingL = Regex("""\b[l|I!i][.,]([0-9]+)(?=\s*(?:km|kms|kil|mi|mis|min|mins|h|hr))""", RegexOption.IGNORE_CASE)
         private val misreadKmUnitRegex = Regex("""([0-9]+(?:[.,][0-9]+)?)\s*k[mnr]{1,2}\b""", RegexOption.IGNORE_CASE)
         private val misreadMinUnitRegex = Regex("""([0-9]+)\s*[nm]{1,2}[il1]n\b""", RegexOption.IGNORE_CASE)
-        private val ocrLetterOAsZeroRegex = Regex("""(?<=\b[0-9]{1,2})[oO](?=[0-9.,\s]|$)""")
+        private val ocrLetterOAsZeroLeading = Regex("""(\b[0-9]{1,2})[oO](?=[0-9.,\s]|$)""")
+        private val ocrLetterOAsZeroTrailing = Regex("""(?<=\b[0-9]{1,2})[oO]([0-9.,]+)""")
         private val candidateNumberRegex = Regex("""\b([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\b""")
     }
 }

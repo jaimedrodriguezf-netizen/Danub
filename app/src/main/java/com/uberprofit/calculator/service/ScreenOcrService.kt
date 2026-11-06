@@ -664,6 +664,8 @@ class ScreenOcrService : Service() {
                         offerStabilizer.clear()
                     }
                 }
+            } catch (e: Throwable) {
+                AppLogger.e(TAG, "Error seguro procesando texto OCR de pantalla: ${e.message}")
             }
         }
     }

@@ -1400,4 +1400,13 @@ uniñahi
         assertEquals(1.2, result.tripDistanceKm, 0.1)
         assertEquals(6, result.totalDurationMinutes)
     }
+
+    @Test
+    fun testParseOcrLetterOAsZeroDoesNotCrash() {
+        val input = "UberX $ 2.50 · 1o min (3.5 km) · Aceptar"
+        val result = parser.parse(input)
+        assertEquals(2.50, result.pay, 0.01)
+        assertEquals(3.5, result.totalDistanceKm, 0.1)
+        assertEquals(10, result.totalDurationMinutes)
+    }
 }
