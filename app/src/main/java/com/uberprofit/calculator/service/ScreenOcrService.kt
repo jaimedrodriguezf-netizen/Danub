@@ -371,43 +371,51 @@ class ScreenOcrService : Service() {
 
                     val fullText = cleanLines.joinToString("\n") { it.text }.trim()
 
-                    // Compute encompassing bounding box of offer lines in screen coordinates
+                    // Identify the true card lines (from fare/type to Aceptar) located in bottom half
                     if (cleanLines.isNotEmpty() && anchorValidator.isOfferCardPresent(fullText)) {
-                        val effRoi = lastEffectiveRoi
-                        val roiLeft = effRoi?.left ?: 0
-                        val roiTopEff = effRoi?.top ?: (captureHeight * roiCalculator.topCropRatio).toInt()
+                        val roiTopEff = (captureHeight * roiCalculator.topCropRatio).toInt()
                         val scaleToScreen = screenWidth.toFloat() / captureWidth.toFloat()
 
-                        var minL = Int.MAX_VALUE
-                        var minT = Int.MAX_VALUE
-                        var maxR = Int.MIN_VALUE
-                        var maxB = Int.MIN_VALUE
-
-                        for (line in cleanLines) {
-                            val b = line.boundingBox ?: continue
-                            if (b.left < minL) minL = b.left
-                            if (b.top < minT) minT = b.top
-                            if (b.right > maxR) maxR = b.right
-                            if (b.bottom > maxB) maxB = b.bottom
+                        // Card lines are located in the lower half of the screen
+                        val cardLines = cleanLines.filter { line ->
+                            val b = line.boundingBox ?: return@filter false
+                            val screenTop = (b.top + roiTopEff) * scaleToScreen
+                            screenTop > (screenHeight * 0.35f)
                         }
 
-                        if (minL < maxR && minT < maxB) {
-                            val screenCardBounds = Rect(
-                                ((minL + roiLeft) * scaleToScreen).toInt().coerceIn(0, screenWidth),
-                                ((minT + roiTopEff) * scaleToScreen).toInt().coerceIn(0, screenHeight),
-                                ((maxR + roiLeft) * scaleToScreen).toInt().coerceIn(0, screenWidth),
-                                ((maxB + roiTopEff) * scaleToScreen).toInt().coerceIn(0, screenHeight)
-                            )
-                            // Pad slightly to enclose the card comfortably
-                            val padX = (16 * resources.displayMetrics.density).toInt()
-                            val padY = (16 * resources.displayMetrics.density).toInt()
-                            screenCardBounds.inset(-padX, -padY)
-                            screenCardBounds.left = screenCardBounds.left.coerceAtLeast(0)
-                            screenCardBounds.top = screenCardBounds.top.coerceAtLeast(0)
-                            screenCardBounds.right = screenCardBounds.right.coerceAtMost(screenWidth)
-                            screenCardBounds.bottom = screenCardBounds.bottom.coerceAtMost(screenHeight)
+                        if (cardLines.isNotEmpty()) {
+                            var minL = Int.MAX_VALUE
+                            var minT = Int.MAX_VALUE
+                            var maxR = Int.MIN_VALUE
+                            var maxB = Int.MIN_VALUE
 
-                            updateActiveCardBounds(screenCardBounds)
+                            for (line in cardLines) {
+                                val b = line.boundingBox ?: continue
+                                if (b.left < minL) minL = b.left
+                                if (b.top < minT) minT = b.top
+                                if (b.right > maxR) maxR = b.right
+                                if (b.bottom > maxB) maxB = b.bottom
+                            }
+
+                            if (minL < maxR && minT < maxB) {
+                                val cardTop = ((minT + roiTopEff) * scaleToScreen).toInt().coerceIn(0, screenHeight)
+                                val cardBottom = ((maxB + roiTopEff) * scaleToScreen).toInt().coerceIn(0, screenHeight)
+
+                                if (cardBottom - cardTop > 200) {
+                                    val screenCardBounds = Rect(
+                                        (12 * resources.displayMetrics.density).toInt(),
+                                        cardTop - (12 * resources.displayMetrics.density).toInt(),
+                                        screenWidth - (12 * resources.displayMetrics.density).toInt(),
+                                        cardBottom + (16 * resources.displayMetrics.density).toInt()
+                                    )
+                                    screenCardBounds.left = screenCardBounds.left.coerceAtLeast(0)
+                                    screenCardBounds.top = screenCardBounds.top.coerceAtLeast((screenHeight * 0.38f).toInt())
+                                    screenCardBounds.right = screenCardBounds.right.coerceAtMost(screenWidth)
+                                    screenCardBounds.bottom = screenCardBounds.bottom.coerceAtMost(screenHeight)
+
+                                    updateActiveCardBounds(screenCardBounds)
+                                }
+                            }
                         }
                     }
 
@@ -504,20 +512,7 @@ class ScreenOcrService : Service() {
             buffer.rewind()
             cached.copyPixelsFromBuffer(buffer)
 
-            val currentTime = SystemClock.uptimeMillis()
-            val roi = if (activeCardBounds != null && currentTime - lastCardBoundsUpdateTimestamp < 4500L) {
-                val b = activeCardBounds!!
-                val scale = captureWidth.toFloat() / screenWidth.toFloat()
-                val left = (b.left * scale).toInt().coerceIn(0, captureWidth - 1)
-                val top = (b.top * scale).toInt().coerceIn(0, captureHeight - 1)
-                val w = (b.width() * scale).toInt().coerceAtMost(captureWidth - left)
-                val h = (b.height() * scale).toInt().coerceAtMost(captureHeight - top)
-                if (w > 100 && h > 100) ScreenRoi(left, top, w, h) else roiCalculator.calculateOfferCardRoi(captureWidth, captureHeight)
-            } else {
-                roiCalculator.calculateOfferCardRoi(captureWidth, captureHeight)
-            }
-
-            lastEffectiveRoi = roi
+            val roi = roiCalculator.calculateOfferCardRoi(captureWidth, captureHeight)
             if (roi.height > 0 && roi.top >= 0 && roi.width > 0 && (roi.top + roi.height <= captureHeight) && (roi.left + roi.width <= targetWidth)) {
                 Bitmap.createBitmap(cached, roi.left, roi.top, roi.width, roi.height)
             } else {
