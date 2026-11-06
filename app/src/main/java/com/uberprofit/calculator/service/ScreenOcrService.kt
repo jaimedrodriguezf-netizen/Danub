@@ -112,6 +112,8 @@ class ScreenOcrService : Service() {
 
     // Pre-allocated reusable buffer to eliminate GC allocations on every frame
     private var rawBufferBitmap: Bitmap? = null
+    @Volatile
+    private var lastEffectiveRoi: ScreenRoi? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -369,6 +371,46 @@ class ScreenOcrService : Service() {
 
                     val fullText = cleanLines.joinToString("\n") { it.text }.trim()
 
+                    // Compute encompassing bounding box of offer lines in screen coordinates
+                    if (cleanLines.isNotEmpty() && anchorValidator.isOfferCardPresent(fullText)) {
+                        val effRoi = lastEffectiveRoi
+                        val roiLeft = effRoi?.left ?: 0
+                        val roiTopEff = effRoi?.top ?: (captureHeight * roiCalculator.topCropRatio).toInt()
+                        val scaleToScreen = screenWidth.toFloat() / captureWidth.toFloat()
+
+                        var minL = Int.MAX_VALUE
+                        var minT = Int.MAX_VALUE
+                        var maxR = Int.MIN_VALUE
+                        var maxB = Int.MIN_VALUE
+
+                        for (line in cleanLines) {
+                            val b = line.boundingBox ?: continue
+                            if (b.left < minL) minL = b.left
+                            if (b.top < minT) minT = b.top
+                            if (b.right > maxR) maxR = b.right
+                            if (b.bottom > maxB) maxB = b.bottom
+                        }
+
+                        if (minL < maxR && minT < maxB) {
+                            val screenCardBounds = Rect(
+                                ((minL + roiLeft) * scaleToScreen).toInt().coerceIn(0, screenWidth),
+                                ((minT + roiTopEff) * scaleToScreen).toInt().coerceIn(0, screenHeight),
+                                ((maxR + roiLeft) * scaleToScreen).toInt().coerceIn(0, screenWidth),
+                                ((maxB + roiTopEff) * scaleToScreen).toInt().coerceIn(0, screenHeight)
+                            )
+                            // Pad slightly to enclose the card comfortably
+                            val padX = (16 * resources.displayMetrics.density).toInt()
+                            val padY = (16 * resources.displayMetrics.density).toInt()
+                            screenCardBounds.inset(-padX, -padY)
+                            screenCardBounds.left = screenCardBounds.left.coerceAtLeast(0)
+                            screenCardBounds.top = screenCardBounds.top.coerceAtLeast(0)
+                            screenCardBounds.right = screenCardBounds.right.coerceAtMost(screenWidth)
+                            screenCardBounds.bottom = screenCardBounds.bottom.coerceAtMost(screenHeight)
+
+                            updateActiveCardBounds(screenCardBounds)
+                        }
+                    }
+
                     latestOcrText = fullText
 
                     // Trigger any pending on-demand test callback
@@ -475,6 +517,7 @@ class ScreenOcrService : Service() {
                 roiCalculator.calculateOfferCardRoi(captureWidth, captureHeight)
             }
 
+            lastEffectiveRoi = roi
             if (roi.height > 0 && roi.top >= 0 && roi.width > 0 && (roi.top + roi.height <= captureHeight) && (roi.left + roi.width <= targetWidth)) {
                 Bitmap.createBitmap(cached, roi.left, roi.top, roi.width, roi.height)
             } else {
