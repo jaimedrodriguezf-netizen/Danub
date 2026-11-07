@@ -21,10 +21,10 @@ import com.uberprofit.calculator.domain.ZoneTier
 import java.util.Locale
 
 /**
- * Overlay liviano a pantalla completa que dibuja una línea o marco redondeado
+ * Overlay liviano a pantalla completa que dibuja un marco físico redondeado
  * sobre la tarjeta de oferta activa de Uber junto con dos líneas superiores indicativas:
- * Línea 1 (Arriba): [ Tipo de Zona ] · [ Nombre del Sector ]
- * Línea 2 (Abajo):  [ Recogida ] · [ $/km ] · [ $/h ] (2 decimales exactos)
+ * Línea 1 (Arriba): [ Tipo de Zona ] · [ Nombre del Sector ] (color de zona)
+ * Línea 2 (Abajo):  [ Recogida ]   [ $/km ]   [ $/h ] (3 chips horizontales con colores independientes de Modo Rendimiento)
  */
 class CardBorderOverlay(private val context: Context) {
 
@@ -33,14 +33,19 @@ class CardBorderOverlay(private val context: Context) {
     private var canvasView: BorderCanvasView? = null
     private var isAttached = false
 
+    data class MetricChip(
+        val text: String,
+        val color: Int
+    )
+
     fun showCardBorder(bounds: Rect, evaluation: TripEvaluation) {
         if (!Settings.canDrawOverlays(context)) return
 
         mainHandler.post {
             ensureViewAttached()
 
-            // 1. Color de categoría y borde según Modo Rendimiento
-            val metricsColor = when (evaluation.category) {
+            // 1. Color general del marco según veredicto de rentabilidad
+            val strokeColor = when (evaluation.category) {
                 Category.GREAT -> Color.parseColor("#10B981") // Verde Esmeralda
                 Category.GOOD -> Color.parseColor("#38BDF8")  // Celeste / Cian
                 Category.ACCEPTABLE -> Color.parseColor("#F59E0B") // Ámbar / Naranja
@@ -70,27 +75,61 @@ class CardBorderOverlay(private val context: Context) {
                 zoneTag
             }
 
-            // 3. Línea 2: [ Recogida ] · [ $/km ] · [ $/h ] con 2 decimales
+            // 3. Línea 2: 3 Chips independientes con sus colores exactos de Modo Rendimiento
+            val costConfig = MainActivity.getCostConfig(context)
+            val targetPrice = MainActivity.getRendimientoTargetPrice(context).toDouble()
+            val targetHourly = costConfig.targetHourlyRate
+            val maxPickupKm = costConfig.maxPickupDistanceKm
+            val isDangerZone = safety?.matchedDangerZone != null
+
+            // Chip A: Recogida al cliente (Distancia y Minutos)
             val pDist = evaluation.offer.pickupDistanceKm
             val pMin = evaluation.offer.pickupDurationMinutes
-            val pickupPart = when {
+            val pickupColor = when {
+                isDangerZone -> Color.parseColor("#EF4444")
+                pDist > 0.0 && pDist <= maxPickupKm && pMin <= 5 -> Color.parseColor("#10B981") // Rápido (Verde)
+                (pDist > 0.0 && pDist <= maxPickupKm * 1.3) || (pMin in 1..8) -> Color.parseColor("#F59E0B") // Aceptable (Ámbar)
+                else -> Color.parseColor("#EF4444") // Lejos (Rojo)
+            }
+            val pickupText = when {
                 pDist > 0.0 && pMin > 0 -> String.format(Locale.US, "%.1fk %dm", pDist, pMin)
                 pMin > 0 -> "${pMin}m"
                 pDist > 0.0 -> String.format(Locale.US, "%.1fk", pDist)
                 else -> "--m"
             }
 
+            // Chip B: Tarifa por KM ($/km con 2 decimales)
             val grossPerKm = evaluation.metrics.grossRatePerKm
+            val rateColor = when {
+                isDangerZone -> Color.parseColor("#EF4444")
+                grossPerKm >= targetPrice -> Color.parseColor("#10B981")        // Cumple objetivo (Verde)
+                grossPerKm >= (targetPrice * 0.85) -> Color.parseColor("#F59E0B") // Cerca (Ámbar)
+                else -> Color.parseColor("#EF4444")                              // Bajo (Rojo)
+            }
+            val rateText = String.format(Locale.US, "$%.2f/km", grossPerKm)
+
+            // Chip C: Ritmo por Hora ($/h con 2 decimales)
             val hourly = evaluation.metrics.effectiveHourlyRate
-            val metricsLabel = String.format(Locale.US, "%s · $%.2f/km · $%.2f/h", pickupPart, grossPerKm, hourly)
+            val hourlyColor = when {
+                isDangerZone -> Color.parseColor("#EF4444")
+                hourly >= targetHourly -> Color.parseColor("#10B981")          // Cumple meta (Verde)
+                hourly >= (targetHourly * 0.80) -> Color.parseColor("#F59E0B") // Aceptable (Ámbar)
+                else -> Color.parseColor("#EF4444")                            // Bajo (Rojo)
+            }
+            val hourlyText = String.format(Locale.US, "$%.2f/h", hourly)
+
+            val chips = listOf(
+                MetricChip(pickupText, pickupColor),
+                MetricChip(rateText, rateColor),
+                MetricChip(hourlyText, hourlyColor)
+            )
 
             canvasView?.update(
                 bounds = bounds,
-                strokeColor = metricsColor,
+                strokeColor = strokeColor,
                 zoneLabel = zoneLabel,
                 zoneColor = zoneColor,
-                metricsLabel = metricsLabel,
-                metricsColor = metricsColor
+                metricChips = chips
             )
         }
     }
@@ -162,8 +201,7 @@ class CardBorderOverlay(private val context: Context) {
         private var strokeColor: Int = Color.TRANSPARENT
         private var zoneLabel: String = ""
         private var zoneColor: Int = Color.TRANSPARENT
-        private var metricsLabel: String = ""
-        private var metricsColor: Int = Color.TRANSPARENT
+        private var metricChips: List<MetricChip> = emptyList()
 
         private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -185,15 +223,13 @@ class CardBorderOverlay(private val context: Context) {
             strokeColor: Int,
             zoneLabel: String,
             zoneColor: Int,
-            metricsLabel: String,
-            metricsColor: Int
+            metricChips: List<MetricChip>
         ) {
             cardBounds = Rect(bounds)
             this.strokeColor = strokeColor
             this.zoneLabel = zoneLabel
             this.zoneColor = zoneColor
-            this.metricsLabel = metricsLabel
-            this.metricsColor = metricsColor
+            this.metricChips = metricChips
             borderPaint.color = strokeColor
             visibility = VISIBLE
             invalidate()
@@ -202,7 +238,7 @@ class CardBorderOverlay(private val context: Context) {
         fun clear() {
             cardBounds = null
             zoneLabel = ""
-            metricsLabel = ""
+            metricChips = emptyList()
             visibility = GONE
             invalidate()
         }
@@ -246,22 +282,36 @@ class CardBorderOverlay(private val context: Context) {
                 canvas.drawText(zoneLabel, zTextX, zTextBaseline, textPaint)
             }
 
-            // 3. Línea 2 (Abajo, justo sobre el borde): [ Recogida ] · [ $/km ] · [ $/h ]
-            if (metricsLabel.isNotEmpty()) {
-                textPaint.textSize = 12.5f * context.resources.displayMetrics.scaledDensity
-                val mTextWidth = textPaint.measureText(metricsLabel)
-                val mPillWidth = mTextWidth + (pillPaddingHorizontal * 2f)
-                val mPillLeft = (bounds.centerX() - (mPillWidth / 2f)).coerceAtLeast(16f * density)
-                val mPillTop = (bounds.top - pillHeight - (4f * density)).coerceAtLeast(24f * density)
-                val mRect = RectF(mPillLeft, mPillTop, mPillLeft + mPillWidth, mPillTop + pillHeight)
+            // 3. Línea 2 (Abajo, sobre el borde): [ Chip Recogida ]   [ Chip $/km ]   [ Chip $/h ]
+            if (metricChips.isNotEmpty()) {
+                textPaint.textSize = 12f * context.resources.displayMetrics.scaledDensity
+                val chipPadX = 9f * density
+                val chipGap = 5f * density
 
-                pillBackgroundPaint.color = metricsColor
-                canvas.drawRoundRect(mRect, pillHeight / 2f, pillHeight / 2f, pillBackgroundPaint)
+                // Medir ancho de cada chip
+                val chipWidths = metricChips.map { chip ->
+                    textPaint.measureText(chip.text) + (chipPadX * 2f)
+                }
+                val totalChipsWidth = chipWidths.sum() + ((metricChips.size - 1) * chipGap)
 
-                textPaint.color = Color.WHITE
-                val mTextX = mPillLeft + pillPaddingHorizontal
-                val mTextBaseline = mPillTop + (pillHeight / 2f) - ((textPaint.descent() + textPaint.ascent()) / 2f)
-                canvas.drawText(metricsLabel, mTextX, mTextBaseline, textPaint)
+                var currentLeft = (bounds.centerX() - (totalChipsWidth / 2f)).coerceAtLeast(12f * density)
+                val line2Top = (bounds.top - pillHeight - (4f * density)).coerceAtLeast(24f * density)
+
+                for (i in metricChips.indices) {
+                    val chip = metricChips[i]
+                    val w = chipWidths[i]
+                    val chipRect = RectF(currentLeft, line2Top, currentLeft + w, line2Top + pillHeight)
+
+                    pillBackgroundPaint.color = chip.color
+                    canvas.drawRoundRect(chipRect, pillHeight / 2f, pillHeight / 2f, pillBackgroundPaint)
+
+                    textPaint.color = Color.WHITE
+                    val cTextX = currentLeft + chipPadX
+                    val cTextBaseline = line2Top + (pillHeight / 2f) - ((textPaint.descent() + textPaint.ascent()) / 2f)
+                    canvas.drawText(chip.text, cTextX, cTextBaseline, textPaint)
+
+                    currentLeft += (w + chipGap)
+                }
             }
         }
     }
