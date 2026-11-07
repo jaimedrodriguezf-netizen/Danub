@@ -125,7 +125,7 @@ class SupabaseClient(
             return@withContext Result.failure(IllegalStateException("Supabase URL or Anon Key is missing"))
         }
 
-        val endpoint = "${config.supabaseUrl.trimEnd('/')}/rest/v1/driver_shifts"
+        val endpoint = "${config.supabaseUrl.trimEnd('/')}/rest/v1/driver_shifts?on_conflict=date,device_info"
         val jsonBody = gson.toJson(payload)
 
         val request = Request.Builder()
@@ -133,7 +133,7 @@ class SupabaseClient(
             .addHeader("apikey", config.supabaseAnonKey)
             .addHeader("Authorization", "Bearer ${config.supabaseAnonKey}")
             .addHeader("Content-Type", "application/json")
-            .addHeader("Prefer", "return=minimal")
+            .addHeader("Prefer", "resolution=merge-duplicates,return=minimal")
             .post(jsonBody.toRequestBody(jsonMediaType))
             .build()
 

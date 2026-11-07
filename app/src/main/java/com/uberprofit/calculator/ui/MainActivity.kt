@@ -1253,11 +1253,20 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
         val savedDate = prefs.getString(KEY_SHIFT_DATE, null)
-        if (savedDate == todayStr) {
-            val savedOdo = prefs.getFloat(KEY_SHIFT_ODOMETER, 0f)
-            val savedFuel = prefs.getFloat(KEY_SHIFT_FUEL_CASH, 0f)
+        val isAlreadyRegisteredToday = (savedDate == todayStr)
+
+        val savedOdo = if (isAlreadyRegisteredToday) prefs.getFloat(KEY_SHIFT_ODOMETER, 0f) else 0f
+        val savedFuel = if (isAlreadyRegisteredToday) prefs.getFloat(KEY_SHIFT_FUEL_CASH, 0f) else 0f
+
+        if (isAlreadyRegisteredToday) {
             if (savedOdo > 0f) etShiftOdometer.setText(String.format(Locale.US, "%.0f", savedOdo))
             if (savedFuel > 0f) etShiftFuel.setText(String.format(Locale.US, "%.2f", savedFuel))
+            btnStartShift.text = "Continuar"
+        } else {
+            // Día nuevo: campos limpios para no arrastrar valores viejos
+            etShiftOdometer.setText("")
+            etShiftFuel.setText("")
+            btnStartShift.text = "▶ Iniciar Turno"
         }
 
         val dialog = AlertDialog.Builder(this)
@@ -1279,37 +1288,46 @@ class MainActivity : AppCompatActivity() {
             val odoVal = odoText.toDoubleOrNull()
             val fuelVal = fuelText.toDoubleOrNull()
 
-            if (odoVal != null || fuelVal != null) {
-                prefs.edit().apply {
-                    putString(KEY_SHIFT_DATE, todayStr)
-                    if (odoVal != null) putFloat(KEY_SHIFT_ODOMETER, odoVal.toFloat())
-                    if (fuelVal != null) putFloat(KEY_SHIFT_FUEL_CASH, fuelVal.toFloat())
-                }.apply()
+            // Detección de cambios: evitar llamadas y registros duplicados si nada cambió
+            val odoChanged = if (odoVal != null) Math.abs(odoVal - savedOdo) > 0.01 else (savedOdo > 0f)
+            val fuelChanged = if (fuelVal != null) Math.abs(fuelVal - savedFuel) > 0.01 else (savedFuel > 0f)
 
-                updateShiftInfoDisplay()
+            if (!isAlreadyRegisteredToday || odoChanged || fuelChanged) {
+                if (odoVal != null || fuelVal != null) {
+                    prefs.edit().apply {
+                        putString(KEY_SHIFT_DATE, todayStr)
+                        if (odoVal != null) putFloat(KEY_SHIFT_ODOMETER, odoVal.toFloat()) else remove(KEY_SHIFT_ODOMETER)
+                        if (fuelVal != null) putFloat(KEY_SHIFT_FUEL_CASH, fuelVal.toFloat()) else remove(KEY_SHIFT_FUEL_CASH)
+                    }.apply()
 
-                // Sync shift record to Supabase in background for feasibility analysis
-                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    try {
-                        val client = getSupabaseClient()
-                        val payload = SupabaseDriverShiftPayload(
-                            initialOdometerKm = odoVal,
-                            fuelExpenseCash = fuelVal,
-                            notes = "Turno iniciado desde Danub",
-                            appVersion = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                            deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})"
-                        )
-                        val res = client.recordDriverShift(payload)
-                        if (res.isSuccess) {
-                            com.uberprofit.calculator.util.AppLogger.i("TURNO", "✅ Turno sincronizado exitosamente a Supabase (Odómetro: $odoVal km, Gasolina: $$fuelVal)")
-                        } else {
-                            com.uberprofit.calculator.util.AppLogger.w("TURNO", "⚠️ No se pudo sincronizar turno a Supabase: ${res.exceptionOrNull()?.message}")
+                    updateShiftInfoDisplay()
+
+                    // Sincronización idempotente (UPSERT) a Supabase: nunca duplica
+                    lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        try {
+                            val client = getSupabaseClient()
+                            val payload = SupabaseDriverShiftPayload(
+                                date = todayStr,
+                                initialOdometerKm = odoVal,
+                                fuelExpenseCash = fuelVal,
+                                notes = "Turno iniciado desde Danub",
+                                appVersion = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                                deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})"
+                            )
+                            val res = client.recordDriverShift(payload)
+                            if (res.isSuccess) {
+                                com.uberprofit.calculator.util.AppLogger.i("TURNO", "✅ Turno guardado en Supabase sin duplicar (Odómetro: $odoVal km, Gasolina: $$fuelVal)")
+                            } else {
+                                com.uberprofit.calculator.util.AppLogger.w("TURNO", "⚠️ No se pudo sincronizar turno: ${res.exceptionOrNull()?.message}")
+                            }
+                        } catch (e: Exception) {
+                            com.uberprofit.calculator.util.AppLogger.e("TURNO", "Error al enviar turno a Supabase: ${e.message}")
                         }
-                    } catch (e: Exception) {
-                        com.uberprofit.calculator.util.AppLogger.e("TURNO", "Error al enviar turno a Supabase: ${e.message}")
                     }
+                    Toast.makeText(this, "Datos de turno guardados 🚗", Toast.LENGTH_SHORT).show()
                 }
-                Toast.makeText(this, "Datos de turno guardados 🚗", Toast.LENGTH_SHORT).show()
+            } else {
+                com.uberprofit.calculator.util.AppLogger.d("TURNO", "Sin cambios en el turno de hoy: omitiendo llamada duplicada a Supabase")
             }
 
             dialog.dismiss()
