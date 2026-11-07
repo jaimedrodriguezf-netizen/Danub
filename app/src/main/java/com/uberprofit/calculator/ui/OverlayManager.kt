@@ -871,7 +871,7 @@ class OverlayManager(context: Context) {
             // Opción A: Dibuja el marco / línea física redondeada sobre la tarjeta de Uber (BottomSheet inferior)
             val metrics = appContext.resources.displayMetrics
             val cardBounds = com.uberprofit.calculator.service.ScreenOcrService.getActiveCardBounds()
-            val effectiveBounds = if (cardBounds != null && cardBounds.top >= (metrics.heightPixels * 0.35f) && cardBounds.height() in 200..((metrics.heightPixels * 0.65f).toInt())) {
+            val effectiveBounds = if (cardBounds != null && cardBounds.top >= (metrics.heightPixels * 0.42f) && cardBounds.height() in 200..((metrics.heightPixels * 0.65f).toInt())) {
                 cardBounds
             } else {
                 // Posición exacta del BottomSheet nativo de Uber (ocupa el 52% inferior)

@@ -52,12 +52,13 @@ class ScreenRoiCalculatorTest {
     }
 
     @Test
-    fun testDefaultConstructorExcludesTopStatusBar() {
+    fun testDefaultConstructorExcludesTopMapArea() {
         val defaultCalc = ScreenRoiCalculator()
         val roi = defaultCalc.calculateOfferCardRoi(width = 1080, height = 2400)
+        // Top 42% (1008px) is excluded, keeping bottom 58% (1392px)
         assertEquals(0, roi.left)
-        assertEquals(192, roi.top)
+        assertEquals(1008, roi.top)
         assertEquals(1080, roi.width)
-        assertEquals(2208, roi.height)
+        assertEquals(1392, roi.height)
     }
 }

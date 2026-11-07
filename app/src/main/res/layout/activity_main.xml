@@ -239,6 +239,20 @@
                         android:text="Lector OCR: Inactivo ⭕"
                         android:textColor="@color/text_muted"
                         android:textSize="11.5sp" />
+
+                    <TextView
+                        android:id="@+id/tvShiftInfoBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/bg_overlay_badge"
+                        android:backgroundTint="#0F172A"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="4dp"
+                        android:text="🚗 Turno: Sin datos de inicio"
+                        android:textColor="@color/accent_blue"
+                        android:textSize="11.5sp"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                 <!-- Sección: Modo de Uso (Rendimiento | Velocidad | Destino) -->

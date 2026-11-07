@@ -98,7 +98,7 @@ class UberAccessibilityService : AccessibilityService() {
             val bounds = Rect()
             node.getBoundsInScreen(bounds)
             if (bounds.width() > 180 && bounds.height() > 180) {
-                ScreenOcrService.updateActiveCardBounds(bounds)
+                ScreenOcrService.updateActiveCardBounds(bounds, isAuthoritative = true)
             }
             ScreenOcrService.triggerBurstMode(durationMs = 3000L)
         }

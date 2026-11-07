@@ -376,11 +376,11 @@ class ScreenOcrService : Service() {
                         val roiTopEff = (captureHeight * roiCalculator.topCropRatio).toInt()
                         val scaleToScreen = screenWidth.toFloat() / captureWidth.toFloat()
 
-                        // Card lines are located in the lower half of the screen
+                        // Card lines are located in the lower half of the screen (BottomSheet region)
                         val cardLines = cleanLines.filter { line ->
                             val b = line.boundingBox ?: return@filter false
                             val screenTop = (b.top + roiTopEff) * scaleToScreen
-                            screenTop > (screenHeight * 0.35f)
+                            screenTop >= (screenHeight * 0.42f)
                         }
 
                         if (cardLines.isNotEmpty()) {
@@ -409,11 +409,11 @@ class ScreenOcrService : Service() {
                                         cardBottom + (16 * resources.displayMetrics.density).toInt()
                                     )
                                     screenCardBounds.left = screenCardBounds.left.coerceAtLeast(0)
-                                    screenCardBounds.top = screenCardBounds.top.coerceAtLeast((screenHeight * 0.38f).toInt())
+                                    screenCardBounds.top = screenCardBounds.top.coerceAtLeast((screenHeight * 0.42f).toInt())
                                     screenCardBounds.right = screenCardBounds.right.coerceAtMost(screenWidth)
                                     screenCardBounds.bottom = screenCardBounds.bottom.coerceAtMost(screenHeight)
 
-                                    updateActiveCardBounds(screenCardBounds)
+                                    updateActiveCardBounds(screenCardBounds, isAuthoritative = false)
                                 }
                             }
                         }
@@ -958,15 +958,25 @@ class ScreenOcrService : Service() {
         @Volatile
         private var activeCardBounds: Rect? = null
         @Volatile
+        private var isCardBoundsAuthoritative: Boolean = false
+        @Volatile
         private var lastCardBoundsUpdateTimestamp: Long = 0L
 
-        fun updateActiveCardBounds(bounds: Rect) {
+        fun updateActiveCardBounds(bounds: Rect, isAuthoritative: Boolean = false) {
+            val now = SystemClock.uptimeMillis()
+            // If an authoritative native bound (from accessibility primary_touch_area) was set recently,
+            // prevent rough OCR text bounding box estimates from overriding exact hardware coordinates
+            if (!isAuthoritative && isCardBoundsAuthoritative && (now - lastCardBoundsUpdateTimestamp < 4500L)) {
+                return
+            }
             activeCardBounds = Rect(bounds)
-            lastCardBoundsUpdateTimestamp = SystemClock.uptimeMillis()
+            isCardBoundsAuthoritative = isAuthoritative
+            lastCardBoundsUpdateTimestamp = now
         }
 
         fun clearActiveCardBounds() {
             activeCardBounds = null
+            isCardBoundsAuthoritative = false
             lastCardBoundsUpdateTimestamp = 0L
         }
 

@@ -41,6 +41,7 @@ import com.uberprofit.calculator.R
 import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseFeedbackPayload
+import com.uberprofit.calculator.data.remote.SupabaseDriverShiftPayload
 import com.uberprofit.calculator.domain.CostConfiguration
 import com.uberprofit.calculator.domain.OperationMode
 import com.uberprofit.calculator.domain.OperationModeConfig
@@ -583,8 +584,10 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Lector OCR detenido 🛑", Toast.LENGTH_SHORT).show()
                 btnOcrPermission.postDelayed({ updatePermissionStatus() }, 300)
             } else {
-                val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                mediaProjectionLauncher.launch(projectionManager.createScreenCaptureIntent())
+                showShiftFeasibilityDialog {
+                    val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                    mediaProjectionLauncher.launch(projectionManager.createScreenCaptureIntent())
+                }
             }
         }
 
@@ -784,6 +787,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updatePermissionStatus()
+        updateShiftInfoDisplay()
         if (Settings.canDrawOverlays(this)) {
             OverlayManager.getInstance(this).ensureHudAttached()
         }
@@ -1239,6 +1243,106 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showShiftFeasibilityDialog(onContinue: () -> Unit) {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_shift_feasibility, null)
+        val etShiftOdometer = dialogView.findViewById<EditText>(R.id.etShiftOdometer)
+        val etShiftFuel = dialogView.findViewById<EditText>(R.id.etShiftFuel)
+        val btnSkipShift = dialogView.findViewById<Button>(R.id.btnSkipShift)
+        val btnStartShift = dialogView.findViewById<Button>(R.id.btnStartShift)
+
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+        val savedDate = prefs.getString(KEY_SHIFT_DATE, null)
+        if (savedDate == todayStr) {
+            val savedOdo = prefs.getFloat(KEY_SHIFT_ODOMETER, 0f)
+            val savedFuel = prefs.getFloat(KEY_SHIFT_FUEL_CASH, 0f)
+            if (savedOdo > 0f) etShiftOdometer.setText(String.format(Locale.US, "%.0f", savedOdo))
+            if (savedFuel > 0f) etShiftFuel.setText(String.format(Locale.US, "%.2f", savedFuel))
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(dialogView)
+            .setCancelable(true)
+            .create()
+
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        btnSkipShift.setOnClickListener {
+            dialog.dismiss()
+            onContinue()
+        }
+
+        btnStartShift.setOnClickListener {
+            val odoText = etShiftOdometer.text.toString().trim()
+            val fuelText = etShiftFuel.text.toString().trim()
+
+            val odoVal = odoText.toDoubleOrNull()
+            val fuelVal = fuelText.toDoubleOrNull()
+
+            if (odoVal != null || fuelVal != null) {
+                prefs.edit().apply {
+                    putString(KEY_SHIFT_DATE, todayStr)
+                    if (odoVal != null) putFloat(KEY_SHIFT_ODOMETER, odoVal.toFloat())
+                    if (fuelVal != null) putFloat(KEY_SHIFT_FUEL_CASH, fuelVal.toFloat())
+                }.apply()
+
+                updateShiftInfoDisplay()
+
+                // Sync shift record to Supabase in background for feasibility analysis
+                lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        val client = getSupabaseClient()
+                        val payload = SupabaseDriverShiftPayload(
+                            initialOdometerKm = odoVal,
+                            fuelExpenseCash = fuelVal,
+                            notes = "Turno iniciado desde Danub",
+                            appVersion = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                            deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})"
+                        )
+                        val res = client.recordDriverShift(payload)
+                        if (res.isSuccess) {
+                            com.uberprofit.calculator.util.AppLogger.i("TURNO", "✅ Turno sincronizado exitosamente a Supabase (Odómetro: $odoVal km, Gasolina: $$fuelVal)")
+                        } else {
+                            com.uberprofit.calculator.util.AppLogger.w("TURNO", "⚠️ No se pudo sincronizar turno a Supabase: ${res.exceptionOrNull()?.message}")
+                        }
+                    } catch (e: Exception) {
+                        com.uberprofit.calculator.util.AppLogger.e("TURNO", "Error al enviar turno a Supabase: ${e.message}")
+                    }
+                }
+                Toast.makeText(this, "Datos de turno guardados 🚗", Toast.LENGTH_SHORT).show()
+            }
+
+            dialog.dismiss()
+            onContinue()
+        }
+
+        dialog.show()
+    }
+
+    private fun updateShiftInfoDisplay() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+        val savedDate = prefs.getString(KEY_SHIFT_DATE, null)
+        val tvShiftInfoBadge = findViewById<TextView?>(R.id.tvShiftInfoBadge) ?: return
+
+        if (savedDate == todayStr) {
+            val odo = prefs.getFloat(KEY_SHIFT_ODOMETER, 0f)
+            val fuel = prefs.getFloat(KEY_SHIFT_FUEL_CASH, 0f)
+            if (odo > 0f || fuel > 0f) {
+                val parts = mutableListOf<String>()
+                if (odo > 0f) parts.add("Odómetro: %,.0f km".format(Locale.US, odo))
+                if (fuel > 0f) parts.add("Gasolina: $%.2f".format(Locale.US, fuel))
+                tvShiftInfoBadge.text = "🚗 Turno: ${parts.joinToString(" · ")}"
+                tvShiftInfoBadge.visibility = View.VISIBLE
+                tvShiftInfoBadge.setOnClickListener {
+                    showShiftFeasibilityDialog { }
+                }
+                return
+            }
+        }
+        tvShiftInfoBadge.visibility = View.GONE
+    }
+
     private fun isAccessibilityServiceEnabled(): Boolean {
         val expectedComponentName = ComponentName(this, UberAccessibilityService::class.java)
         val enabledServicesSetting = Settings.Secure.getString(
@@ -1415,6 +1519,7 @@ class MainActivity : AppCompatActivity() {
         etMaxDestinationDeviationKm.setText(prefs.getFloat(KEY_MAX_DESTINATION_DEVIATION, 2.0f).toString())
         etMaxSpeedPickupMinutes.setText(prefs.getInt(KEY_MAX_SPEED_PICKUP_MINUTES, 5).toString())
         etMaxSpeedPickupDistanceKm.setText(prefs.getFloat(KEY_MAX_SPEED_PICKUP_KM, 1.8f).toString())
+        updateShiftInfoDisplay()
     }
 
     private fun saveConfig() {
@@ -1737,6 +1842,10 @@ class MainActivity : AppCompatActivity() {
         const val KEY_REJECT_MULTI_STOPS = "reject_multi_stops"
         const val KEY_DANGER_ZONES = "danger_zones"
         const val KEY_GOOD_ZONES = "good_zones"
+        const val KEY_SHIFT_DATE = "shift_date"
+        const val KEY_SHIFT_ODOMETER = "shift_odometer"
+        const val KEY_SHIFT_FUEL_CASH = "shift_fuel_cash"
+
         const val KEY_NO_RETURN_ZONES = "no_return_zones"
         const val KEY_EXCLUSIVE_ZONE_ENABLED = "exclusive_zone_enabled"
         const val KEY_EXCLUSIVE_ZONES = "exclusive_zones"
