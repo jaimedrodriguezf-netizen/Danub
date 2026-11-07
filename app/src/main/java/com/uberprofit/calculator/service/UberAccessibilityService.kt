@@ -45,6 +45,7 @@ class UberAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         isAccessibilityRunning = true
+        activeInstance = this
     }
 
 
@@ -708,6 +709,10 @@ class UberAccessibilityService : AccessibilityService() {
         if (isOnline) {
             ScreenOcrService.notifySearchingDetected()
             ScreenOcrService.setDriverOffline(false)
+            if (overlayManager.isOfferActive || ScreenOcrService.getActiveCardBounds() != null) {
+                com.uberprofit.calculator.util.AppLogger.i(TAG, "🏁 tryDirectStatusUpdate: 'EN LÍNEA' detectado sin tarjeta -> Limpiando overlay")
+                requestImmediateDismiss("Detectado EN LÍNEA en tryDirectStatusUpdate")
+            }
             overlayManager.updateStatus(
                 status = "🟢 EN LÍNEA",
                 pillColor = OverlayManager.COLOR_GREEN_LIGHT,
@@ -1111,6 +1116,7 @@ class UberAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         super.onDestroy()
         isAccessibilityRunning = false
+        if (activeInstance == this) activeInstance = null
         clearOfferJob?.cancel()
         stopCardWatchdog()
         overlayManager.setUberForeground(false)
@@ -1163,6 +1169,23 @@ class UberAccessibilityService : AccessibilityService() {
         @Volatile
         var isAccessibilityRunning: Boolean = false
             internal set
+
+        @Volatile
+        var activeInstance: UberAccessibilityService? = null
+            internal set
+
+        fun requestCardWatchdog() {
+            activeInstance?.startCardWatchdog()
+        }
+
+        fun requestImmediateDismiss(reason: String = "Llamada externa") {
+            activeInstance?.let { service ->
+                service.stopCardWatchdog()
+                service.clearOfferJob?.cancel()
+                ScreenOcrService.clearActiveCardBounds()
+                service.overlayManager.clearOfferEvaluation()
+            }
+        }
 
         @Volatile
         var latestUberDailyEarnings: Double? = null

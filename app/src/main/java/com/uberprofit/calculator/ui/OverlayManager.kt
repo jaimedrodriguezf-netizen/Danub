@@ -508,9 +508,21 @@ class OverlayManager(context: Context) {
             lastKnownDriverColor = pillColor
         }
 
-        // Do not overwrite an active offer card or an incoming notification alert!
+        // Do not overwrite an active offer card or an incoming notification alert,
+        // UNLESS the incoming status is an explicit idle driver state (e.g. searching on map, offline, paused)
         if (isOfferActive || isAlertActive) {
-            return
+            val isIdleTransition = status.contains("EN LÍNEA", ignoreCase = true) ||
+                                   status.contains("DESCONECTADO", ignoreCase = true) ||
+                                   status.contains("PAUSA", ignoreCase = true) ||
+                                   status.contains("CONECTANDO", ignoreCase = true) ||
+                                   status.contains("UBER ABIERTO", ignoreCase = true) ||
+                                   status.contains("COMPLETADO", ignoreCase = true)
+            if (isIdleTransition) {
+                com.uberprofit.calculator.util.AppLogger.i("HUD", "Transición a estado inactivo '$status' -> Forzando limpieza de oferta previa")
+                clearOfferEvaluation()
+            } else {
+                return
+            }
         }
 
         val compactStatus = when {
@@ -616,7 +628,7 @@ class OverlayManager(context: Context) {
         alertDismissRunnable?.let { mainHandler.removeCallbacks(it) }
         offerDismissRunnable?.let { mainHandler.removeCallbacks(it) }
 
-        // Start auto-dismiss timer (default to OFFER_AUTO_DISMISS_DELAY_MS = 12s so no offer freezes forever)
+        // Start auto-dismiss timer (default to OFFER_AUTO_DISMISS_DELAY_MS = 10s so no offer freezes forever)
         val dismissDelay = if (autoDismissMs != null && autoDismissMs > 0L) autoDismissMs else OFFER_AUTO_DISMISS_DELAY_MS
         val offerDismiss = Runnable {
             if (isOfferActive) {
@@ -626,6 +638,9 @@ class OverlayManager(context: Context) {
         }
         offerDismissRunnable = offerDismiss
         mainHandler.postDelayed(offerDismiss, dismissDelay)
+
+        // Ensure accessibility card watchdog is running to catch dismissal in <500ms
+        com.uberprofit.calculator.service.UberAccessibilityService.requestCardWatchdog()
 
         mainHandler.post {
             ensureHudAttached()
@@ -652,8 +667,8 @@ class OverlayManager(context: Context) {
             tvSourceBadge?.text = source
             btnQuickFeedback?.visibility = View.GONE
 
-            // Show Offer Section
-            layoutOfferSection?.visibility = View.VISIBLE
+            // Show Offer Section: Migrated to CardBorderOverlay (retire left-side vertical capsule dock)
+            layoutOfferSection?.visibility = View.GONE
 
             if (isAccountHazard && safety != null) {
                 // 🔒 MASTER SAFETY CIRCUIT BREAKER (CUENTA SOSPECHOSA / EFECTIVO / PARADAS):
@@ -1258,7 +1273,7 @@ class OverlayManager(context: Context) {
 
         const val KEY_HUD_POS_X = "hud_pos_x"
         const val KEY_HUD_POS_Y = "hud_pos_y"
-        private const val OFFER_AUTO_DISMISS_DELAY_MS = 12_000L
+        private const val OFFER_AUTO_DISMISS_DELAY_MS = 10_000L
 
         @Volatile
         private var instance: OverlayManager? = null
