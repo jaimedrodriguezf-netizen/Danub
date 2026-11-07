@@ -667,8 +667,8 @@ class OverlayManager(context: Context) {
             tvSourceBadge?.text = source
             btnQuickFeedback?.visibility = View.GONE
 
-            // Show Offer Section: Migrated to CardBorderOverlay (retire left-side vertical capsule dock)
-            layoutOfferSection?.visibility = View.GONE
+            // Show Offer Section (keep floating HUD capsules active)
+            layoutOfferSection?.visibility = View.VISIBLE
 
             if (isAccountHazard && safety != null) {
                 // 🔒 MASTER SAFETY CIRCUIT BREAKER (CUENTA SOSPECHOSA / EFECTIVO / PARADAS):
