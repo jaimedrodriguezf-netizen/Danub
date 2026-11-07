@@ -143,14 +143,13 @@
         <TextView
             android:id="@+id/btnVoteNegative"
             android:layout_width="match_parent"
-            android:layout_height="26dp"
-            android:layout_marginTop="3dp"
+            android:layout_height="32dp"
             android:background="@drawable/bg_btn_feedback_negative"
             android:gravity="center"
             android:includeFontPadding="false"
             android:text="👎"
             android:textColor="@color/status_inactive"
-            android:textSize="13sp"
+            android:textSize="14sp"
             android:textStyle="bold" />
 
         <!-- Secondary expandable details (toggled on tap of Pill 1 or Pill 2) -->

@@ -377,10 +377,29 @@ class ScreenOcrService : Service() {
                         val scaleToScreen = screenWidth.toFloat() / captureWidth.toFloat()
 
                         // Card lines are located in the lower half of the screen (BottomSheet region)
-                        val cardLines = cleanLines.filter { line ->
+                        val candidateLines = cleanLines.filter { line ->
                             val b = line.boundingBox ?: return@filter false
                             val screenTop = (b.top + roiTopEff) * scaleToScreen
                             screenTop >= (screenHeight * 0.42f)
+                        }
+
+                        // Filter out map POIs/street names above the true offer card by anchoring to the first vehicle/fare header line
+                        val headerIndex = candidateLines.indexOfFirst { line ->
+                            val t = line.text.trim()
+                            val lower = t.lowercase(java.util.Locale.US)
+                            val hasVehicle = lower.contains("uber") || lower.contains("comfort") || lower.contains("confort") ||
+                                             lower.contains("flash") || lower.contains("moto") || lower.contains("black") ||
+                                             lower.contains("exclusivo") || lower.contains("exclusiva") || lower.contains("priority") ||
+                                             lower.contains("promo") || lower.contains("entrega")
+                            val hasPrice = t.startsWith("$") || t.startsWith("US$") || t.startsWith("USD") ||
+                                           Regex("""^\$?\s*[0-9]+[.,][0-9]{2}""").containsMatchIn(t)
+                            hasVehicle || hasPrice
+                        }
+
+                        val cardLines = if (headerIndex >= 0) {
+                            candidateLines.subList(headerIndex, candidateLines.size)
+                        } else {
+                            candidateLines
                         }
 
                         if (cardLines.isNotEmpty()) {
@@ -404,9 +423,9 @@ class ScreenOcrService : Service() {
                                 if (cardBottom - cardTop > 200) {
                                     val screenCardBounds = Rect(
                                         (12 * resources.displayMetrics.density).toInt(),
-                                        cardTop - (12 * resources.displayMetrics.density).toInt(),
+                                        cardTop - (4 * resources.displayMetrics.density).toInt(),
                                         screenWidth - (12 * resources.displayMetrics.density).toInt(),
-                                        cardBottom + (16 * resources.displayMetrics.density).toInt()
+                                        cardBottom + (12 * resources.displayMetrics.density).toInt()
                                     )
                                     screenCardBounds.left = screenCardBounds.left.coerceAtLeast(0)
                                     screenCardBounds.top = screenCardBounds.top.coerceAtLeast((screenHeight * 0.42f).toInt())

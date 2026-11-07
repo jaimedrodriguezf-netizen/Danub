@@ -1042,7 +1042,7 @@ class OverlayManager(context: Context) {
             tvStatusBadge?.text = "👍 OFERTA VÁLIDA"
             tvStatusBadge?.background?.setTint(COLOR_GREEN_DARK)
         } else {
-            btnVoteNegative?.text = "✓ Listo"
+            btnVoteNegative?.text = "✓"
             val badgeText = when (resolvedCategory) {
                 "FARE_MISREAD" -> "💵 ERROR TARIFA"
                 "ROUTE_MISREAD" -> "📍 ERROR KM/MIN"
@@ -1057,8 +1057,8 @@ class OverlayManager(context: Context) {
 
         mainHandler.postDelayed({
             btnVoteNegative?.isEnabled = true
-            btnVoteNegative?.text = "👎 Reportar error de lectura"
-        }, 3000L)
+            btnVoteNegative?.text = "👎"
+        }, 2000L)
 
         CoroutineScope(Dispatchers.IO).launch {
             try {

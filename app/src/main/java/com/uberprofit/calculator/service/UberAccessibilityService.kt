@@ -62,6 +62,18 @@ class UberAccessibilityService : AccessibilityService() {
         val isUber = isUberPackage(eventPkg)
         val hasOfferHint = if (isUber) eventContainsOfferHint(event) else false
 
+        // Auto-dismiss anti-screenshot warning dialogs from Uber
+        if (isUber) {
+            val probeNode = event.source ?: try { rootInActiveWindow } catch (_: Exception) { null }
+            if (probeNode != null) {
+                val dismissed = tryDismissUberScreenshotWarning(probeNode)
+                if (probeNode != event.source) {
+                    try { probeNode.recycle() } catch (_: Exception) {}
+                }
+                if (dismissed) return
+            }
+        }
+
         // Fast-path: Trigger OCR burst on window state changes OR when event hints at an offer popup
         if (isUber) {
             val isWindowState = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
@@ -778,7 +790,7 @@ class UberAccessibilityService : AccessibilityService() {
                     if (card != null) return card to "VENTANA UBER"
                 }
             }
-            return null
+            // Fall through to windows inspection if activeRoot did not contain the card
         } else {
             try { activeRoot?.recycle() } catch (_: Exception) {}
         }
@@ -1142,6 +1154,46 @@ class UberAccessibilityService : AccessibilityService() {
                 }
             }
         }
+    }
+
+    private fun tryDismissUberScreenshotWarning(root: AccessibilityNodeInfo?): Boolean {
+        if (root == null) return false
+        val textSb = StringBuilder()
+        val visited = intArrayOf(0)
+        extractTextFromNode(root, textSb, depth = 0, visitedCount = visited)
+        val fullText = textSb.toString()
+        val lower = fullText.lowercase(java.util.Locale.US)
+
+        if ((lower.contains("capturas de pantalla") || lower.contains("información del usuario") || lower.contains("screenshot")) &&
+            (lower.contains("desactivación de la cuenta") || lower.contains("guías comunitarias") || lower.contains("términos y condiciones") || lower.contains("terminos y condiciones"))) {
+            com.uberprofit.calculator.util.AppLogger.w(TAG, "⚠️ Detectada advertencia de captura de pantalla de Uber -> Auto-pulsando 'Aceptar'")
+            val acceptNodes = root.findAccessibilityNodeInfosByText("Aceptar")
+            if (!acceptNodes.isNullOrEmpty()) {
+                for (btn in acceptNodes) {
+                    if (btn.isClickable) {
+                        btn.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                        btn.recycle()
+                        return true
+                    }
+                    var p = btn.parent
+                    var levels = 0
+                    while (p != null && levels < 4) {
+                        if (p.isClickable) {
+                            p.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                            p.recycle()
+                            btn.recycle()
+                            return true
+                        }
+                        val next = p.parent
+                        p.recycle()
+                        p = next
+                        levels++
+                    }
+                    btn.recycle()
+                }
+            }
+        }
+        return false
     }
 
     private fun isKeyboardVisible(): Boolean {
