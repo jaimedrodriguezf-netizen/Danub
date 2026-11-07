@@ -19,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @Suppress("DEPRECATION")
@@ -101,6 +102,23 @@ class UberAccessibilityService : AccessibilityService() {
                 ScreenOcrService.updateActiveCardBounds(bounds, isAuthoritative = true)
             }
             ScreenOcrService.triggerBurstMode(durationMs = 3000L)
+            startCardWatchdog()
+        } else if (overlayManager.isOfferActive && event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            // Fast check on user clicks (tapping 'X', 'Rechazar', or outside): check if card was dismissed
+            serviceScope.launch(Dispatchers.Main) {
+                delay(150L)
+                val currentRoot = try { rootInActiveWindow } catch (_: Exception) { null }
+                val cardStillHere = currentRoot?.let { findOfferCard(it) }
+                try { currentRoot?.recycle() } catch (_: Exception) {}
+                if (cardStillHere == null && overlayManager.isOfferActive) {
+                    com.uberprofit.calculator.util.AppLogger.i(TAG, "👆 Clic de usuario detectado y tarjeta ausente -> Descartando overlay en 0ms")
+                    stopCardWatchdog()
+                    ScreenOcrService.clearActiveCardBounds()
+                    overlayManager.clearOfferEvaluation()
+                } else {
+                    try { cardStillHere?.recycle() } catch (_: Exception) {}
+                }
+            }
         }
         val activeRootForState = rootInActiveWindow
         val activeWindowPackage = activeRootForState?.packageName?.toString()
@@ -221,6 +239,15 @@ class UberAccessibilityService : AccessibilityService() {
                                                    lower.contains("nuevas solicitudes detenidas") ||
                                                    lower.contains("pausar solicitudes") ||
                                                    (lower.contains("pausa") && !lower.contains("sin pausa"))
+
+                                    // Clear any active offer overlay if screen transitioned to idle map/status
+                                    if (overlayManager.isOfferActive || ScreenOcrService.getActiveCardBounds() != null) {
+                                        com.uberprofit.calculator.util.AppLogger.i(TAG, "🏁 Pantalla de estado Uber activa sin tarjeta -> Descartando overlay en 0ms")
+                                        clearOfferJob?.cancel()
+                                        stopCardWatchdog()
+                                        ScreenOcrService.clearActiveCardBounds()
+                                        overlayManager.clearOfferEvaluation()
+                                    }
 
                                     when {
                                         isConnecting -> {
@@ -460,6 +487,48 @@ class UberAccessibilityService : AccessibilityService() {
             overlayManager.clearOfferEvaluation()
             lastProcessedText = ""
         }
+    }
+
+    private var cardWatchdogJob: Job? = null
+    @Volatile
+    private var missingCardConsecutiveChecks = 0
+
+    private fun startCardWatchdog() {
+        if (cardWatchdogJob?.isActive == true) return
+        missingCardConsecutiveChecks = 0
+        cardWatchdogJob = serviceScope.launch(Dispatchers.Main) {
+            while (isActive && overlayManager.isOfferActive) {
+                delay(400L)
+                val activeRoot = try { rootInActiveWindow } catch (_: Exception) { null }
+                if (activeRoot != null) {
+                    val card = try {
+                        findOfferCard(activeRoot)
+                    } finally {
+                        try { activeRoot.recycle() } catch (_: Exception) {}
+                    }
+
+                    if (card != null) {
+                        missingCardConsecutiveChecks = 0
+                        try { card.recycle() } catch (_: Exception) {}
+                    } else {
+                        missingCardConsecutiveChecks++
+                        if (missingCardConsecutiveChecks >= 2) { // 2 checks x 400ms = 800ms
+                            com.uberprofit.calculator.util.AppLogger.i(TAG, "🏁 Watchdog: Tarjeta ausente tras ${missingCardConsecutiveChecks * 400}ms -> Removiendo marco y HUD")
+                            ScreenOcrService.clearActiveCardBounds()
+                            overlayManager.clearOfferEvaluation()
+                            missingCardConsecutiveChecks = 0
+                            break
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopCardWatchdog() {
+        cardWatchdogJob?.cancel()
+        cardWatchdogJob = null
+        missingCardConsecutiveChecks = 0
     }
 
     private fun processExtractedOfferText(text: String, sourceBadge: String) {
@@ -1043,6 +1112,7 @@ class UberAccessibilityService : AccessibilityService() {
         super.onDestroy()
         isAccessibilityRunning = false
         clearOfferJob?.cancel()
+        stopCardWatchdog()
         overlayManager.setUberForeground(false)
         serviceScope.cancel()
     }
@@ -1114,6 +1184,6 @@ class UberAccessibilityService : AccessibilityService() {
         private const val MAX_HIERARCHY_DEPTH = 35     // Deep inspection for Compose & BottomSheet views
         private const val MAX_NODES_TO_VISIT = 450     // Expanded node cap to ensure full offer card is read
         private const val DEDUPLICATION_WINDOW_MS = 30_000L
-        private const val DISMISS_GRACE_PERIOD_MS = 3_000L
+        private const val DISMISS_GRACE_PERIOD_MS = 1_500L
     }
 }

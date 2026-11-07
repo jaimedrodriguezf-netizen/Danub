@@ -616,16 +616,16 @@ class OverlayManager(context: Context) {
         alertDismissRunnable?.let { mainHandler.removeCallbacks(it) }
         offerDismissRunnable?.let { mainHandler.removeCallbacks(it) }
 
-        // Start auto-dismiss timer only if an explicit duration is requested (e.g. for notifications)
-        if (autoDismissMs != null && autoDismissMs > 0L) {
-            val offerDismiss = Runnable {
-                if (isOfferActive) {
-                    clearOfferEvaluation()
-                }
+        // Start auto-dismiss timer (default to OFFER_AUTO_DISMISS_DELAY_MS = 12s so no offer freezes forever)
+        val dismissDelay = if (autoDismissMs != null && autoDismissMs > 0L) autoDismissMs else OFFER_AUTO_DISMISS_DELAY_MS
+        val offerDismiss = Runnable {
+            if (isOfferActive) {
+                com.uberprofit.calculator.util.AppLogger.i("HUD", "⏰ Auto-descarte de seguridad de oferta (${dismissDelay}ms)")
+                clearOfferEvaluation()
             }
-            offerDismissRunnable = offerDismiss
-            mainHandler.postDelayed(offerDismiss, autoDismissMs)
         }
+        offerDismissRunnable = offerDismiss
+        mainHandler.postDelayed(offerDismiss, dismissDelay)
 
         mainHandler.post {
             ensureHudAttached()
@@ -1258,7 +1258,7 @@ class OverlayManager(context: Context) {
 
         const val KEY_HUD_POS_X = "hud_pos_x"
         const val KEY_HUD_POS_Y = "hud_pos_y"
-        private const val OFFER_AUTO_DISMISS_DELAY_MS = 14_000L
+        private const val OFFER_AUTO_DISMISS_DELAY_MS = 12_000L
 
         @Volatile
         private var instance: OverlayManager? = null
