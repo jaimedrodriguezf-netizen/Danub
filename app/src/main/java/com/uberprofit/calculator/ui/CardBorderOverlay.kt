@@ -43,8 +43,15 @@ class CardBorderOverlay(private val context: Context) {
             }
             val grossPerKm = evaluation.metrics.grossRatePerKm
             val hourly = evaluation.metrics.effectiveHourlyRate
-            // Mismo formato original en una sola línea, con 2 decimales exactos
-            val label = String.format(Locale.US, "$%.2f/km · $%.2f/h", grossPerKm, hourly)
+            val pickupKm = evaluation.offer.pickupDistanceKm
+            val pickupMin = evaluation.offer.pickupDurationMinutes
+
+            // Mismo formato original en una sola línea (con 2 decimales y datos de recogida)
+            val label = if (pickupKm > 0.0) {
+                String.format(Locale.US, "$%.2f/km · $%.2f/h · %.1fk %dm", grossPerKm, hourly, pickupKm, pickupMin)
+            } else {
+                String.format(Locale.US, "$%.2f/km · $%.2f/h", grossPerKm, hourly)
+            }
 
             canvasView?.update(bounds, color, label)
         }

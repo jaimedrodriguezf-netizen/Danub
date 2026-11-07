@@ -281,7 +281,7 @@ class OverlayManager(context: Context) {
 
         try {
             windowManager.addView(hudView, params)
-            hudView?.visibility = View.VISIBLE
+            hudView?.visibility = if (isOfferActive) View.VISIBLE else View.GONE
             hudView?.alpha = 1.0f
             isHudAttached = true
             updateModeBorder()
@@ -550,32 +550,8 @@ class OverlayManager(context: Context) {
                 mainHandler.removeCallbacks(it)
                 hideHudRunnable = null
             }
-            ensureHudAttached()
-            hudView?.visibility = View.VISIBLE
-            if (tvStatusBadge?.text != compactStatus) {
-                tvStatusBadge?.text = compactStatus
-            }
-            tvStatusBadge?.background?.mutate()?.setTint(pillColor)
-            if (tvSourceBadge?.text != source) {
-                tvSourceBadge?.text = source
-            }
-            tvLiveStatusMessage?.text = message
-
-            // Permanent Vertical Dock: Keep pills visible in idle with neutral gray styling
-            if (isCollapsed) {
-                layoutOfferSection?.visibility = View.GONE
-            } else {
-                layoutOfferSection?.visibility = View.VISIBLE
-                if (!isOfferActive) {
-                    resetIdleBadgesIfNecessary()
-                }
-            }
-
-            layoutOfferDetailsExpanded?.visibility = View.GONE
-            layoutErrorCategories?.visibility = View.GONE
-            tvLiveStatusMessage?.visibility = View.GONE
-            btnOpenUberAction?.visibility = View.GONE
-            btnQuickFeedback?.visibility = View.GONE
+            // Ventana emergente retirada: el mapa queda 100% limpio en espera
+            hudView?.visibility = View.GONE
         }
     }
 
@@ -897,6 +873,32 @@ class OverlayManager(context: Context) {
             }
 
             cardBorderOverlay.showCardBorder(effectiveBounds, evaluation)
+
+            // Posiciona el botón de reporte transparente al lado de la tarjeta de oferta
+            val density = metrics.density
+            hudLayoutParams?.let { params ->
+                params.x = (effectiveBounds.left + 4 * density).toInt().coerceAtLeast(8)
+                params.y = (effectiveBounds.top - 36 * density).toInt().coerceAtLeast((24 * density).toInt())
+                try { windowManager.updateViewLayout(hudView, params) } catch (_: Exception) {}
+            }
+
+            // Retira la ventana emergente lateral (oculta las 4 cápsulas del dock) y deja únicamente el botón de reporte transparente
+            hudRootContainer?.background = null
+            tvStatusBadge?.visibility = View.GONE
+            btnToggleCollapse?.visibility = View.GONE
+            tvZonePill?.visibility = View.GONE
+            tvTimePill?.visibility = View.GONE
+            tvHourlyPill?.visibility = View.GONE
+            tvPickupPill?.visibility = View.GONE
+            layoutOfferDetailsExpanded?.visibility = View.GONE
+            layoutErrorCategories?.visibility = View.GONE
+            tvLiveStatusMessage?.visibility = View.GONE
+            btnOpenUberAction?.visibility = View.GONE
+            tvContextBadge?.visibility = View.GONE
+
+            layoutOfferSection?.visibility = View.VISIBLE
+            btnVoteNegative?.visibility = View.VISIBLE
+            hudView?.visibility = View.VISIBLE
         }
     }
 
@@ -963,41 +965,9 @@ class OverlayManager(context: Context) {
         cancelErrorCountdown()
         cardBorderOverlay.hideCardBorder()
         mainHandler.post {
-            ensureHudAttached()
-            hudView?.visibility = View.VISIBLE
-
-            if (isCollapsed) {
-                layoutOfferSection?.visibility = View.GONE
-            } else {
-                layoutOfferSection?.visibility = View.VISIBLE
-                resetIdleBadgesIfNecessary()
-            }
-            layoutOfferDetailsExpanded?.visibility = View.GONE
-            layoutErrorCategories?.visibility = View.GONE
-            tvLiveStatusMessage?.visibility = View.GONE
-            btnOpenUberAction?.visibility = View.GONE
-            btnQuickFeedback?.visibility = View.GONE
-            tvContextBadge?.visibility = View.GONE
-
-            // Restore the last known driver status instead of forcing ⏸️
-            val currentStatus = lastKnownDriverStatus
-            val currentColor = lastKnownDriverColor
-            val compactStatus = when {
-                currentStatus.contains("DESCONECTADO", ignoreCase = true) -> "🔴"
-                currentStatus.contains("EN LÍNEA", ignoreCase = true) || currentStatus.contains("UBER", ignoreCase = true) -> "🟢"
-                currentStatus.contains("VIAJE", ignoreCase = true) -> "🚗"
-                currentStatus.contains("PAUSA", ignoreCase = true) || currentStatus.contains("ESPERA", ignoreCase = true) || currentStatus.contains("SEGUNDO PLANO", ignoreCase = true) -> "⏸️"
-                else -> currentStatus.take(3)
-            }
-            if (tvStatusBadge?.text != compactStatus) {
-                tvStatusBadge?.text = compactStatus
-            }
-            tvStatusBadge?.background?.mutate()?.setTint(currentColor)
-
-            // Sync cache so subsequent identical updateStatus calls don't re-render or flicker
-            lastCompactStatus = compactStatus
-            lastPillColor = currentColor
-            lastStatusText = currentStatus
+            // Ventana emergente retirada: no queda ningún elemento flotante sobre el mapa
+            hudView?.visibility = View.GONE
+            btnVoteNegative?.visibility = View.GONE
         }
     }
 
