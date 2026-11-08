@@ -1409,4 +1409,31 @@ uniñahi
         assertEquals(3.5, result.totalDistanceKm, 0.1)
         assertEquals(10, result.totalDurationMinutes)
     }
+
+    @Test
+    fun testParseReport8f0fbe47_gluedMinAndKm_16min5_1km() {
+        val input = """
+            2 Uber Priority
+            X
+            ${'$'}1.62
+            16 min5.1 km - ${'$'}0.32/km est.
+            E
+            Identidad digital verificada o Tarje...
+            * 4.80 (943)
+            +${'$'}0.34 incluido para inicio de
+            Al min (0.1 km) de distancia
+            Curaca, La Concordia, Quitumbe
+            Viaje: 15 min (5.0 km)
+            Mulalillo S22-144, San Bartolo
+            Me interesa
+            EL BREATERIO
+        """.trimIndent()
+
+        val result = parser.parse(input)
+        assertEquals(1.62, result.pay, 0.01)
+        assertEquals(5.1, result.totalDistanceKm, 0.1)
+        assertEquals(0.1, result.pickupDistanceKm, 0.1)
+        assertEquals(5.0, result.tripDistanceKm, 0.1)
+        assertEquals(16, result.totalDurationMinutes)
+    }
 }

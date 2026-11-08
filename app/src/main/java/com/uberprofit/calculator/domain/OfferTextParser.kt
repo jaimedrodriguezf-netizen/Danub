@@ -59,6 +59,10 @@ class OfferTextParser {
         cleanedText = cleanedText.replace(distanceLeadingL, "1.$1")
 
         // 5. Normalizaciones avanzadas de caracteres (enderezado estilo DrvBot):
+        // 5.0 Separación de minutos/distancias pegadas sin espacio por OCR (e.g. "16 min5.1 km" -> "16 min 5.1 km")
+        cleanedText = cleanedText.replace(gluedMinDigitRegex, "$1 $2")
+        cleanedText = cleanedText.replace(gluedKmDigitRegex, "$1 $2")
+
         // 5.1 OCR confusiones de unidades: "kmn", "kmr", "kn" -> "km"
         cleanedText = cleanedText.replace(misreadKmUnitRegex, "$1 km")
         // 5.2 OCR confusiones de minutos: "nlin", "mln", "minutos" dañados -> "min"
@@ -612,8 +616,10 @@ class OfferTextParser {
         private val currencyMultiDigitL3 = Regex("""([$€£¥]|USD)\s*[l|I!i]{2}(?=[.,][0-9])""")
         private val currencySingleDigitL = Regex("""(?<=[$€£¥]|USD)\s*[l|I!i](?=[.,][0-9])""")
         private val currencyMissingLeadingDigit = Regex("""([$€£¥]|USD)\s*[.,]([0-9]{2})\b""")
-        private val pickupDurationL1 = Regex("""\b[aA]\s*[l|I!i]\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE)
+        private val pickupDurationL1 = Regex("""\b[aA]\s*[l|I!i]\s*(?=min|mins|minutos)|\b[aA][l|I!i]\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE)
         private val pickupDurationA = Regex("""\b[aA]([0-9]+)\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE)
+        private val gluedMinDigitRegex = Regex("""\b(min|mins|minutos|minutes)([0-9])""", RegexOption.IGNORE_CASE)
+        private val gluedKmDigitRegex = Regex("""\b(km|kms|kmn|mi|mis)([0-9])""", RegexOption.IGNORE_CASE)
         private val hourL = Regex("""(?<=[:\s]|^)[lI!|]\s*(?=(?:h|hr|hrs|hora|horas)\b)""", RegexOption.IGNORE_CASE)
         private val hourNumber = Regex("""\b([0-9]+)\s*(?=(?:h|hr|hrs|hora|horas)\b)""", RegexOption.IGNORE_CASE)
         private val durationNumberL1 = Regex("""\b([0-9]+)[l|I!i]\b(?=\s*(?:min|mins|minutos|minutes))""", RegexOption.IGNORE_CASE)

@@ -54,6 +54,9 @@ class OverlayManager(context: Context) {
     @Volatile
     var isHudAttached = false
         private set
+    @Volatile
+    var isBotActive: Boolean = com.uberprofit.calculator.service.ScreenOcrService.isServiceRunning
+        private set
     private var hudLayoutParams: WindowManager.LayoutParams? = null
 
     // Views inside HUD (Retained solely for the transparent floating report button & error categories)
@@ -123,7 +126,12 @@ class OverlayManager(context: Context) {
 
         attachDragAndClick(hudView)
         attachDragAndClick(btnVoteNegative) {
-            promptErrorCategory()
+            if (isOfferActive) {
+                promptErrorCategory()
+            } else {
+                Toast.makeText(appContext, "🟢 Danub activo · Monitoreando viajes", Toast.LENGTH_SHORT).show()
+                com.uberprofit.calculator.service.ScreenOcrService.requestImmediateScan()
+            }
         }
 
         val openFeedbackDialog = View.OnLongClickListener {
@@ -193,9 +201,13 @@ class OverlayManager(context: Context) {
 
         try {
             windowManager.addView(hudView, params)
-            hudView?.visibility = if (isOfferActive) View.VISIBLE else View.GONE
+            hudView?.visibility = if (isBotActive) View.VISIBLE else View.GONE
             hudView?.alpha = 1.0f
             isHudAttached = true
+            if (isBotActive && !isOfferActive) {
+                btnVoteNegative?.text = "🟢"
+                btnVoteNegative?.visibility = View.VISIBLE
+            }
             updateModeBorder()
             com.uberprofit.calculator.util.AppLogger.i("HUD", "Ventana flotante añadida exitosamente a la pantalla (x=${params.x}, y=${params.y}) ✅")
         } catch (e: Exception) {
@@ -428,8 +440,11 @@ class OverlayManager(context: Context) {
                 mainHandler.removeCallbacks(it)
                 hideHudRunnable = null
             }
-            // Ventana emergente retirada: el mapa queda 100% limpio en espera
-            hudView?.visibility = View.GONE
+            if (isBotActive && !isOfferActive) {
+                showFloatingBubble()
+            } else if (!isBotActive) {
+                hudView?.visibility = View.GONE
+            }
         }
     }
 
@@ -525,9 +540,58 @@ class OverlayManager(context: Context) {
         cancelErrorCountdown()
         cardBorderOverlay.hideCardBorder()
         mainHandler.post {
-            // Ventana emergente retirada: no queda ningún elemento flotante sobre el mapa
-            hudView?.visibility = View.GONE
-            btnVoteNegative?.visibility = View.GONE
+            if (isBotActive) {
+                showFloatingBubble()
+            } else {
+                hudView?.visibility = View.GONE
+                btnVoteNegative?.visibility = View.GONE
+            }
+        }
+    }
+
+    fun setBotActive(active: Boolean) {
+        isBotActive = active
+        mainHandler.post {
+            if (active) {
+                ensureHudAttached()
+                if (!isOfferActive) {
+                    showFloatingBubble()
+                }
+            } else {
+                isOfferActive = false
+                cardBorderOverlay.hideCardBorder()
+                hudView?.visibility = View.GONE
+                btnVoteNegative?.visibility = View.GONE
+            }
+        }
+    }
+
+    fun showFloatingBubble() {
+        if (!isBotActive) return
+        mainHandler.post {
+            ensureHudAttached()
+            val density = appContext.resources.displayMetrics.density
+            val prefs = appContext.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            val savedX = prefs.getInt(KEY_HUD_POS_X, -1)
+            val savedY = prefs.getInt(KEY_HUD_POS_Y, -1)
+            val pos = OverlayCoordinateCalculator.resolvePosition(savedX, savedY, density)
+
+            hudLayoutParams?.let { params ->
+                params.width = (48 * density).toInt()
+                params.height = WindowManager.LayoutParams.WRAP_CONTENT
+                params.x = pos.x
+                params.y = pos.y
+                try {
+                    if (isHudAttached && hudView != null) {
+                        windowManager.updateViewLayout(hudView, params)
+                    }
+                } catch (_: Exception) {}
+            }
+
+            btnVoteNegative?.text = "🟢"
+            btnVoteNegative?.visibility = View.VISIBLE
+            layoutErrorCategories?.visibility = View.GONE
+            hudView?.visibility = View.VISIBLE
         }
     }
 

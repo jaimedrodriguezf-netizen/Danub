@@ -6,19 +6,19 @@
     android:gravity="center_horizontal"
     android:orientation="vertical">
 
-    <!-- Quick Negative Feedback / Error Report (Botón flotante transparente 👎) -->
+    <!-- Pequeño icono redondo emergente que indica si el bot está activo (y botón 👎 en oferta) -->
     <TextView
         android:id="@+id/btnVoteNegative"
         android:layout_width="38dp"
-        android:layout_height="32dp"
-        android:background="@drawable/bg_btn_feedback_negative"
+        android:layout_height="38dp"
+        android:background="@drawable/bg_floating_status_bubble"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
         android:includeFontPadding="false"
-        android:text="👎"
-        android:textColor="@color/status_inactive"
-        android:textSize="14sp"
+        android:text="🟢"
+        android:textColor="@color/white"
+        android:textSize="16sp"
         android:textStyle="bold" />
 
     <!-- Selector de categorías de error al tocar 👎 -->

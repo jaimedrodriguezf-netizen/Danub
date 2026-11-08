@@ -180,6 +180,7 @@ class ScreenOcrService : Service() {
             try {
                 initMediaProjection(resultCode, resultData)
                 isServiceRunning = true
+                overlayManager.setBotActive(true)
                 throttlePolicy.requestImmediate()
                 AppLogger.i(TAG, "Lector OCR de Pantalla activado y vinculado a MediaProjection ✅")
                 overlayManager.ensureHudAttached()
@@ -761,6 +762,7 @@ class ScreenOcrService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         isServiceRunning = false
+        overlayManager.setBotActive(false)
         clearOfferJob?.cancel()
         ocrWatchdogJob?.cancel()
         clearActiveCardBounds()
