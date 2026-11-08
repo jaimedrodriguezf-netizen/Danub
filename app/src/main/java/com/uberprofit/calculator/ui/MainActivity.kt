@@ -143,9 +143,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cardContextualRendimiento: View
     private lateinit var spSavedDestinations: Spinner
     private lateinit var etMaxDestinationDeviationKm: EditText
-    private lateinit var etMaxSpeedPickupMinutes: EditText
-    private lateinit var etMaxSpeedPickupDistanceKm: EditText
-    private lateinit var etQuickMinRate: EditText
 
     // Rendimiento Views
     private lateinit var tvRendimientoPriceValue: TextView
@@ -319,9 +316,6 @@ class MainActivity : AppCompatActivity() {
         cardContextualRendimiento = findViewById(R.id.cardContextualRendimiento)
         spSavedDestinations = findViewById(R.id.spSavedDestinations)
         etMaxDestinationDeviationKm = findViewById(R.id.etMaxDestinationDeviationKm)
-        etMaxSpeedPickupMinutes = findViewById(R.id.etMaxSpeedPickupMinutes)
-        etMaxSpeedPickupDistanceKm = findViewById(R.id.etMaxSpeedPickupDistanceKm)
-        etQuickMinRate = findViewById(R.id.etQuickMinRate)
 
         // Rendimiento SeekBars Binding
         tvRendimientoPriceValue = findViewById(R.id.tvRendimientoPriceValue)
@@ -354,23 +348,6 @@ class MainActivity : AppCompatActivity() {
         tvVelocidadHourlyHelp = findViewById(R.id.tvVelocidadHourlyHelp)
         tvVelocidadPickupHelp = findViewById(R.id.tvVelocidadPickupHelp)
         tvVelocidadTotalTimeHelp = findViewById(R.id.tvVelocidadTotalTimeHelp)
-
-        // Live OCR Console Binding
-        scrollMainLogs = findViewById(R.id.scrollMainLogs)
-        tvMainLiveLogs = findViewById(R.id.tvMainLiveLogs)
-        btnClearMainLogs = findViewById(R.id.btnClearMainLogs)
-        btnCopyMainLogs = findViewById(R.id.btnCopyMainLogs)
-
-        btnClearMainLogs.setOnClickListener {
-            com.uberprofit.calculator.util.AppLogger.clear()
-            Toast.makeText(this, "Consola limpiada 🧼", Toast.LENGTH_SHORT).show()
-        }
-
-        btnCopyMainLogs.setOnClickListener {
-            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("Danub Logs", tvMainLiveLogs.text))
-            Toast.makeText(this, "Logs copiados al portapapeles 📋", Toast.LENGTH_SHORT).show()
-        }
 
         // Analytics Views Binding
         tvAnalyticsOffersCount = findViewById(R.id.tvAnalyticsOffersCount)
@@ -462,7 +439,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         setupDestinationSpinner()
-        setupQuickRateSync()
         setupRendimientoSeekBars()
         setupVelocidadSeekBars()
 
@@ -945,35 +921,6 @@ class MainActivity : AppCompatActivity() {
         etMaxDestinationDeviationKm.doAfterTextChanged { text ->
             val num = text?.toString()?.toFloatOrNull() ?: 2.0f
             prefs.edit().putFloat(KEY_MAX_DESTINATION_DEVIATION, num).apply()
-        }
-
-        etMaxSpeedPickupMinutes.doAfterTextChanged { text ->
-            val num = text?.toString()?.toIntOrNull() ?: 5
-            prefs.edit().putInt(KEY_MAX_SPEED_PICKUP_MINUTES, num).apply()
-        }
-
-        etMaxSpeedPickupDistanceKm.doAfterTextChanged { text ->
-            val num = text?.toString()?.toFloatOrNull() ?: 1.8f
-            prefs.edit().putFloat(KEY_MAX_SPEED_PICKUP_KM, num).apply()
-        }
-    }
-
-    private fun setupQuickRateSync() {
-        etQuickMinRate.doAfterTextChanged { text ->
-            val textStr = text?.toString()?.trim() ?: ""
-            if (etMinAcceptableRate.text.toString().trim() != textStr) {
-                etMinAcceptableRate.setText(textStr)
-                val num = textStr.toFloatOrNull() ?: DEFAULT_MIN_ACCEPTABLE_RATE
-                val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                prefs.edit().putFloat(KEY_MIN_ACCEPTABLE_RATE, num).apply()
-            }
-        }
-
-        etMinAcceptableRate.doAfterTextChanged { text ->
-            val textStr = text?.toString()?.trim() ?: ""
-            if (etQuickMinRate.text.toString().trim() != textStr) {
-                etQuickMinRate.setText(textStr)
-            }
         }
     }
 
@@ -1577,10 +1524,7 @@ class MainActivity : AppCompatActivity() {
 
         val modeId = prefs.getString(KEY_OPERATION_MODE, OperationMode.DEFAULT.id)
         applyOperationMode(OperationMode.fromId(modeId), saveToPrefs = false)
-        etQuickMinRate.setText(prefs.getFloat(KEY_MIN_ACCEPTABLE_RATE, DEFAULT_MIN_ACCEPTABLE_RATE).toString())
         etMaxDestinationDeviationKm.setText(prefs.getFloat(KEY_MAX_DESTINATION_DEVIATION, 2.0f).toString())
-        etMaxSpeedPickupMinutes.setText(prefs.getInt(KEY_MAX_SPEED_PICKUP_MINUTES, 5).toString())
-        etMaxSpeedPickupDistanceKm.setText(prefs.getFloat(KEY_MAX_SPEED_PICKUP_KM, 1.8f).toString())
         updateShiftInfoDisplay()
     }
 
@@ -1632,8 +1576,8 @@ class MainActivity : AppCompatActivity() {
             putBoolean(KEY_REJECT_MULTI_STOPS, rejectMultiStops)
             putString(KEY_OPERATION_MODE, currentOperationMode.id)
             putFloat(KEY_MAX_DESTINATION_DEVIATION, etMaxDestinationDeviationKm.text.toString().toFloatOrNull() ?: 2.0f)
-            putInt(KEY_MAX_SPEED_PICKUP_MINUTES, etMaxSpeedPickupMinutes.text.toString().toIntOrNull() ?: 5)
-            putFloat(KEY_MAX_SPEED_PICKUP_KM, etMaxSpeedPickupDistanceKm.text.toString().toFloatOrNull() ?: 1.8f)
+            putInt(KEY_MAX_SPEED_PICKUP_MINUTES, prefs.getInt(KEY_MAX_SPEED_PICKUP_MINUTES, 5))
+            putFloat(KEY_MAX_SPEED_PICKUP_KM, prefs.getFloat(KEY_MAX_SPEED_PICKUP_KM, 1.8f))
             putString(KEY_DANGER_ZONES, dangerZones)
             putString(KEY_GOOD_ZONES, goodZones)
             putString(KEY_NO_RETURN_ZONES, noReturnZones)
@@ -1660,10 +1604,6 @@ class MainActivity : AppCompatActivity() {
                 tvLiveLogs.text = logsText
                 scrollLogs.post {
                     scrollLogs.fullScroll(android.view.View.FOCUS_DOWN)
-                }
-                tvMainLiveLogs.text = logsText
-                scrollMainLogs.post {
-                    scrollMainLogs.fullScroll(android.view.View.FOCUS_DOWN)
                 }
             }
         }

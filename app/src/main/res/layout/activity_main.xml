@@ -724,18 +724,6 @@
                                 android:textSize="12sp" />
                         </LinearLayout>
                     </LinearLayout>
-
-                    <!-- Campos ocultos para retrocompatibilidad -->
-                    <EditText
-                        android:id="@+id/etMaxSpeedPickupMinutes"
-                        android:layout_width="0dp"
-                        android:layout_height="0dp"
-                        android:visibility="gone" />
-                    <EditText
-                        android:id="@+id/etMaxSpeedPickupDistanceKm"
-                        android:layout_width="0dp"
-                        android:layout_height="0dp"
-                        android:visibility="gone" />
                 </LinearLayout>
 
                 <!-- Configuración Contextual: MODO RENDIMIENTO -->
@@ -977,117 +965,6 @@
                         android:progress="6"
                         android:progressTint="@color/accent"
                         android:thumbTint="@color/accent" />
-
-                    <!-- Campo oculto para mantener compatibilidad si se requiere -->
-                    <EditText
-                        android:id="@+id/etQuickMinRate"
-                        android:layout_width="0dp"
-                        android:layout_height="0dp"
-                        android:visibility="gone" />
-                </LinearLayout>
-
-                <!-- Card: Consola de Monitoreo de Disparos OCR en Tiempo Real -->
-                <LinearLayout
-                    android:id="@+id/cardLiveOcrConsole"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="16dp"
-                    android:background="@drawable/bg_card_rounded"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/title_live_ocr_console"
-                            android:textColor="@color/text_primary"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvConsoleStatusDot"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_debug_tag"
-                            android:backgroundTint="@color/accent_emerald"
-                            android:paddingStart="8dp"
-                            android:paddingTop="2dp"
-                            android:paddingEnd="8dp"
-                            android:paddingBottom="2dp"
-                            android:text="@string/badge_live"
-                            android:textColor="@color/white"
-                            android:textSize="10.5sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
-                        android:text="@string/desc_live_ocr_console"
-                        android:textColor="@color/text_muted"
-                        android:textSize="11.5sp" />
-
-                    <!-- Ventana de Consola / Terminal -->
-                    <ScrollView
-                        android:id="@+id/scrollMainLogs"
-                        android:layout_width="match_parent"
-                        android:layout_height="140dp"
-                        android:layout_marginTop="8dp"
-                        android:background="@drawable/bg_input_rounded"
-                        android:padding="8dp">
-
-                        <TextView
-                            android:id="@+id/tvMainLiveLogs"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="monospace"
-                            android:text="Esperando eventos de Uber..."
-                            android:textColor="@color/status_info"
-                            android:textSize="11sp" />
-                    </ScrollView>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:orientation="horizontal">
-
-                        <Button
-                            android:id="@+id/btnClearMainLogs"
-                            android:layout_width="0dp"
-                            android:layout_height="36dp"
-                            android:layout_marginEnd="4dp"
-                            android:layout_weight="1"
-                            android:background="@drawable/bg_card_rounded"
-                            android:backgroundTint="@color/bg_card_border"
-                            android:insetTop="0dp"
-                            android:insetBottom="0dp"
-                            android:text="@string/btn_clear"
-                            android:textColor="@color/white"
-                            android:textSize="11.5sp" />
-
-                        <Button
-                            android:id="@+id/btnCopyMainLogs"
-                            android:layout_width="0dp"
-                            android:layout_height="36dp"
-                            android:layout_marginStart="4dp"
-                            android:layout_weight="1"
-                            android:background="@drawable/bg_card_rounded"
-                            android:backgroundTint="@color/bg_card_border"
-                            android:insetTop="0dp"
-                            android:insetBottom="0dp"
-                            android:text="@string/btn_copy"
-                            android:textColor="@color/white"
-                            android:textSize="11.5sp" />
-                    </LinearLayout>
                 </LinearLayout>
 
                 <!-- Fin Tab Inicio -->
