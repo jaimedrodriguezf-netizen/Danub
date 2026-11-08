@@ -380,6 +380,7 @@ class OverlayManager(context: Context) {
         source: String = "DANUB",
         message: String = "Buscando viajes..."
     ) {
+        com.uberprofit.calculator.util.AppLogger.d("HUD", "[$source] updateStatus: $status ($message)")
         if (!status.contains("AVISO", ignoreCase = true) && !status.contains("DETECTADO", ignoreCase = true)) {
             lastKnownDriverStatus = status
             lastKnownDriverColor = pillColor
@@ -433,6 +434,7 @@ class OverlayManager(context: Context) {
     }
 
     fun showOfferEvaluation(evaluation: TripEvaluation, source: String = "PANTALLA", autoDismissMs: Long? = null) {
+        com.uberprofit.calculator.util.AppLogger.d("HUD", "[$source] showOfferEvaluation: $${evaluation.offer.pay}")
         val isIdenticalOffer = isOfferActive && lastEvaluation?.let { last ->
             last.offer.pay == evaluation.offer.pay &&
             last.offer.totalDistanceKm == evaluation.offer.totalDistanceKm &&

@@ -199,6 +199,7 @@ class CardBorderOverlay(private val context: Context) {
         }
     }
 
+    @Suppress("DEPRECATION")
     private class BorderCanvasView(context: Context) : View(context) {
 
         private var cardBounds: Rect? = null

@@ -1266,6 +1266,7 @@ class UberAccessibilityService : AccessibilityService() {
         }
 
         fun requestImmediateDismiss(reason: String = "Llamada externa") {
+            com.uberprofit.calculator.util.AppLogger.d(TAG, "requestImmediateDismiss: $reason")
             activeInstance?.let { service ->
                 service.stopCardWatchdog()
                 service.clearOfferJob?.cancel()
@@ -1293,7 +1294,6 @@ class UberAccessibilityService : AccessibilityService() {
         private const val MIN_EVENT_INTERVAL_MS = 120L // Maximum ~8 inspections per second for high-speed offer detection
         private const val MAX_HIERARCHY_DEPTH = 35     // Deep inspection for Compose & BottomSheet views
         private const val MAX_NODES_TO_VISIT = 450     // Expanded node cap to ensure full offer card is read
-        private const val DEDUPLICATION_WINDOW_MS = 30_000L
         private const val DISMISS_GRACE_PERIOD_MS = 1_500L
     }
 }

@@ -1689,7 +1689,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun checkAndShowPreviousCrash() {
-        val prefs = getSharedPreferences("UberDanCrashPrefs", Context.MODE_PRIVATE)
+        val prefs = getSharedPreferences("DanubCrashPrefs", Context.MODE_PRIVATE)
         val lastCrash = prefs.getString("last_crash", null)
         if (!lastCrash.isNullOrBlank()) {
             prefs.edit().remove("last_crash").apply()

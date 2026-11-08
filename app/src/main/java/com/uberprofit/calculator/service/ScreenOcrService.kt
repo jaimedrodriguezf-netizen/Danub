@@ -937,8 +937,6 @@ class ScreenOcrService : Service() {
 
         const val ACTION_START = "com.uberprofit.calculator.ACTION_START_OCR"
         const val ACTION_STOP = "com.uberprofit.calculator.ACTION_STOP_OCR"
-        const val EXTRA_RESULT_CODE = "extra_result_code"
-        const val EXTRA_RESULT_DATA = "extra_result_data"
 
         @Volatile
         var pendingResultCode: Int? = null
@@ -951,7 +949,6 @@ class ScreenOcrService : Service() {
         private const val SCAN_INTERVAL_IN_TRIP_MS = 2000L
         private const val SCAN_INTERVAL_BURST_MS = 100L
         private const val SCAN_INTERVAL_BACKGROUND_MS = 2200L
-        private const val DEDUPLICATION_WINDOW_MS = 30_000L
         private const val DISMISS_GRACE_PERIOD_MS = 1500L
 
         @Volatile
@@ -998,9 +995,6 @@ class ScreenOcrService : Service() {
                 }
             }
         }
-
-        val isImmediateScanRequested: Boolean
-            get() = activeInstance?.throttlePolicy?.isImmediateRequested ?: false
 
         @Volatile
         var onScanResultCallback: ((String) -> Unit)? = null

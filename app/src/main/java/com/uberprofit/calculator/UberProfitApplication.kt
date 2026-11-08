@@ -18,7 +18,7 @@ class UberProfitApplication : Application() {
             Log.e("CRASH_HANDLER", errorMsg)
             AppLogger.e("CRASH", errorMsg)
             try {
-                val prefs = getSharedPreferences("UberDanCrashPrefs", android.content.Context.MODE_PRIVATE)
+                val prefs = getSharedPreferences("DanubCrashPrefs", android.content.Context.MODE_PRIVATE)
                 prefs.edit().putString("last_crash", errorMsg).commit()
             } catch (_: Exception) {}
             defaultHandler?.uncaughtException(thread, throwable)

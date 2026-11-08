@@ -4,140 +4,6 @@ import kotlin.math.roundToInt
 
 class OfferTextParser {
 
-    // Supported currency prefixes and suffixes (word boundaries prevent Spanish words like 'El', 'del' matching 'L')
-    private val currencyPrefixPattern = """(?:[${'$'}€£¥₡₲]|\b(?:USD|PEN|COL|MXN|MEX|CLP|ARS|BOB|VES|CRC|PYG|DOP|GTQ|HNL|NIO|BRL)\b|\b(?:US${'$'}|U${'$'}S|S\/\.?|COP${'$'}|MX${'$'}|CL${'$'}|AR${'$'}|Bs\.?|RD${'$'}|Q\.|L\.|C${'$'}|R${'$'}))"""
-
-    // Regex to strip driver daily earnings, balance, and stats shown in the top header
-    private val topBarStatsRegex = Regex(
-        """(?:hoy\b|today\b|ganancias?\s+de\s+hoy|saldo|balance|billetera|wallet|esta\s+semana)\s*:?\s*(?:[${'$'}€£¥]|USD|US${'$'}|S\/\.?|PEN|COP${'$'}?|MXN|ARS|Bs\.?)?\s*[0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|""" +
-        """(?:[${'$'}€£¥]|USD|US${'$'}|S\/\.?|PEN|COP${'$'}?|MXN|ARS|Bs\.?)?\s*[0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?\s*(?:hoy\b|today\b|en\s+el\s+d[íi]a)|""" +
-        """(?:tiempo\s+conectado|tiempo\s+en\s+l[íi]nea|en\s+l[íi]nea)\s*:?\s*[0-9]+\s*(?:h|hr|hrs|min|horas?)|""" +
-        """[0-9]+\s*viajes?\s*(?:hoy|completados?)""",
-        RegexOption.IGNORE_CASE
-    )
-
-    // Regex to strip quest/challenge promo cards and points (e.g. "Desafío", "$31 adicionales por realizar 60 soli...", "30/60", "1010 puntos")
-    private val questChallengeRegex = Regex(
-        """\b(?:desaf[íi]o|adicionales\s+por\s+realizar|nivel\s+diamante|nivel\s+platino|nivel\s+oro|socio\s+de\s+la\s+app)\b[^\n]*|""" +
-        """\b[0-9]+\/[0-9]+\s*(?:solicitudes?|viajes?)?\b|""" +
-        """\b[0-9]+\s*puntos\b|""" +
-        """\b[${'$'}€£¥]\s*[0-9]+(?:\.[0-9]+)?\s*adicionales?\b[^\n]*""",
-        RegexOption.IGNORE_CASE
-    )
-
-    // Regex for pay with explicit currency indicators (restricted to horizontal whitespace to avoid newline bridging)
-    private val explicitPayRegex = Regex(
-        """(?:$currencyPrefixPattern[ \t]*([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?))|""" +
-        """([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)[ \t]*(?:$currencyPrefixPattern)""",
-        RegexOption.IGNORE_CASE
-    )
-
-    // Regex for contextual pay (e.g., "Tarifa estimada 15.50", "Gana 12.00", "Total: 18.00")
-    // Enforces word boundary and rejects numbers followed by duration or distance units so ") Total: 24 min (4.3 km)" is not parsed as $24.0 pay
-    private val contextualPayRegex = Regex(
-        """(?:tarifa(?:\s+estimada|\s+total)?|fare|gana(?:ncia)?(?:\s+estimada)?|ganarás|precio|pago(?:\s+estimado)?|total|estimad[oa]|est\.?|monto|cobro|ingreso|valor)\s*:?[ \t]*(?:$currencyPrefixPattern[ \t]*)?([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\b(?![\t ]*(?:min|mins|minutos|minutes|h|hr|hrs|hora|horas|km|kms|mi|mis|miles|millas|m\b|metros?))""",
-        RegexOption.IGNORE_CASE
-    )
-
-    // Unified regex for distance in km, miles, and meters in natural order of appearance
-    private val unifiedDistanceRegex = Regex(
-        """\b([0-9]+(?:[.,][0-9]+)?)\s*(km|kms|kilometers|kilómetros|mi|mis|miles|millas|metros?|mts?|m)\b(?!in)""",
-        RegexOption.IGNORE_CASE
-    )
-
-    // Unified regex for duration matching hours+minutes or minutes alone without double counting
-    // Uses negative lookbehind (?<![a-zA-Z0-9.,$]) to prevent matching Ecuadorian street nomenclature (e.g. E2H, Oe4) or currency cents (.17) as hours
-    // Allows optional Spanish preposition 'A' for pickup times like 'A3 min' or 'A 3 min'
-    private val unifiedDurationRegex = Regex(
-        """(?:(?<![a-zA-Z0-9.,$])([0-9]+)\s*(?:h|hr|hrs|hora|horas)\b(?:\s*([0-9]+)\s*(?:min|mins|minutos|minutes)\b)?)|""" +
-        """(?:(?:\b|[aA])([0-9]+)\s*(?:min|mins|minutos|minutes)\b)""",
-        RegexOption.IGNORE_CASE
-    )
-
-    // Regex to strip our own floating HUD overlay card text so it never creates a feedback loop
-    private val hudSignatureRegex = Regex(
-        """\b(?:OFERTA DETECTADA|EN ESPERA|DESCONECTADO)\b[^\n]*|""" +
-        """\bEN LÍNEA\s*-\s*Buscando[^\n]*|""" +
-        """\bGanancia:\s*[+-]?\$?[0-9]+[^\n]*|""" +
-        """\bNeto:\s*\$?[0-9.]+[^\n]*|""" +
-        """\bRitmo:\s*\$?[0-9.]+[^\n]*|""" +
-        """\b[+-]?\$?[0-9.]+\s*\([0-9]+%\)[^\n]*|""" +
-        """(?:[${'$'}€£¥]|USD)?\s*[0-9]+(?:[.,][0-9]{1,2})?\s*tarifa\b[^\n]*|""" +
-        """\btarifa\s*[:·-]?\s*(?:[${'$'}€£¥]|USD)?\s*[0-9]+(?:[.,][0-9]{1,2})?[^\n]*|""" +
-        """\bRecorrido:[^\n]*|""" +
-        """\b(?:ACEPTAR|RECHAZAR|EVALUAR)\s*(?:🟢|🔴|🟡|⚪)?\s*\((?:EXCELENTE|BUENO|REGULAR|PÉRDIDA|INSEGURO)\)[^\n]*|""" +
-        """\b(?:OFERTA|VENTANA|ASISTENTE)\s*(?:OCR|ACC|PANTALLA|NOTIF)\b[^\n]*|""" +
-        """\bZONA\s+DE\s+RIESGO\b[^\n]*|""" +
-        """\bAsistente listo\b[^\n]*|""" +
-        """\bMonitoreando solicitudes\b[^\n]*""",
-        RegexOption.IGNORE_CASE
-    )
-
-    // Regex to ignore unit rates like "$0.22/km" or "$15/h" so they are never confused with total trip pay
-    private val unitRateRegex = Regex(
-        """(?:$currencyPrefixPattern\s*[0-9]+(?:[.,][0-9]+)?|[0-9]+(?:[.,][0-9]+)?\s*$currencyPrefixPattern)\s*\/\s*(?:km|kms|kmn|mi|mis|h|hr|hrs|hora|horas)""",
-        RegexOption.IGNORE_CASE
-    )
-
-    // Regex for system status bar (clock times, VPN, battery % and charging indicators)
-    private val statusBarRegex = Regex(
-        """\b[0-9]{1,2}:[0-9]{2}(?:\s*(?:am|pm))?\b|""" +
-        """\b(?:VPN|LTE|5G|4G|3G|VoLTE|WiFi|HSPA\+?)[ \t]*(?:$currencyPrefixPattern[ \t]*)?[0-9]{1,3}\b|""" +
-        """\b(?:$currencyPrefixPattern[ \t]*)?[0-9]{1,3}[ \t]*%\b|""" +
-        """\b(?:bater[íi]a|battery)[ \t]*:?[ \t]*[0-9]{1,3}[ \t]*%?\b""",
-        RegexOption.IGNORE_CASE
-    )
-
-    // Regex for rating or stars including optional trip count (to avoid confusing with pay/distances)
-    // Matches: "★ 4.82 (69)", "★ 5.00 (3)", "4.92 ★", "rating 4.85", "* 4.93 (110)"
-    // Uses horizontal whitespace [ \t]* to prevent bridging across newlines and eating fares
-    private val ratingRegex = Regex(
-        """(?:[★⭐*]|rating)[ \t]*([0-9]+[.,][0-9]+)(?:[ \t]*\([0-9]+\))?|([0-9]+[.,][0-9]+)[ \t]*(?:[★⭐*]|estrellas?)(?:[ \t]*\([0-9]+\))?""",
-        RegexOption.IGNORE_CASE
-    )
-
-    // Regex for standalone parenthetical trip counts that may be orphaned by OCR from rating blocks
-    // Matches: "(69)", "(3)", "(142)" — only bare numbers in parentheses
-    private val ratingTripCountRegex = Regex(
-        """\(\s*[0-9]{1,4}\s*\)"""
-    )
-
-    // Regex for countdown timer seconds (to avoid confusing with numbers)
-    private val secondsRegex = Regex(
-        """\b[0-9]+\s*(?:s|seg|segs|segundos|seconds)\b""",
-        RegexOption.IGNORE_CASE
-    )
-
-    // Regex for street addresses, Ecuadorian municipal nomenclature (Oe2-113, S37-110, S35 835)
-    // and misread dollar signs on street codes like "$37-110"
-    private val addressRegex = Regex(
-        """(?:(?:av|avenida|calle|pasaje|pje|autopista|jr|jirón|carrera|cra|diagonal|diag|transversal)\b[^\n,·]*)|""" +
-        """(?:[#$§]?[NSEoeOE]{1,2}\s*[0-9]+[a-zA-Z]?(?:\s*[-#]\s*[0-9]+)?\b)|""" +
-        """(?:\b[0-9]+-[0-9]+\b)|""" +
-        """(?:\b[${'$'}€£¥]\s*[0-9]+-[0-9]+\b)""",
-        RegexOption.IGNORE_CASE
-    )
-
-    // Regex to extract unit rate numbers like "$0.39/km" or "0.29$/km" before stripping
-    private val unitRateExtractionRegex = Regex(
-        """(?:$currencyPrefixPattern\s*([0-9]+(?:[.,][0-9]+)?)|([0-9]+(?:[.,][0-9]+)?)\s*$currencyPrefixPattern)\s*\/\s*(?:km|kms|kmn|mi|mis)""",
-        RegexOption.IGNORE_CASE
-    )
-
-    // Regex for new Uber summary line at top: e.g. "22 min 9.2 km • $0.22/km est.", "21 min • 7.0 km• $0.31/kmn est."
-    private val uberSummaryLineRegex = Regex(
-        """(?:(?<![a-zA-Z0-9.,$])([0-9]+)\s*(?:h|hr|hrs|hora|horas)\b(?:\s*([0-9]+)\s*(?:min|mins|minutos)\b)?|(?:\b|[aA])([0-9]+)\s*(?:min|mins|minutos)\b)\s*[•·-]?\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:km|kms)\s*[•·-]?\s*(?:$currencyPrefixPattern[ \t]*)?[0-9]+(?:[.,][0-9]+)?\s*\/\s*(?:km|kms|kmn|mi)\s*est\.?""",
-        RegexOption.IGNORE_CASE
-    )
-
-    // Regex to identify additive surge/bonus lines like "+$0.34 por inicio de viaje" or "+$1.10"
-    private val surgeBonusRegex = Regex(
-        """(?:\+\s*(?:$currencyPrefixPattern\s*)?[0-9]+(?:[.,][0-9]+)?(?:\s*(?:por\s+[^\n·]+|incentivo|tarifa\s+de\s+inicio|extra|incluido))?)|""" +
-        """(?:\b[0-9]+(?:[.,][0-9]{1,2})?\s*Turbo\+\s*incluido\b)|""" +
-        """(?:\bTurbo\+\s*incluido\b)""",
-        RegexOption.IGNORE_CASE
-    )
-
     fun parse(text: String): OfferData {
         // Strip out our own floating HUD overlay text first so it never creates a self-detection loop
         var cleanedText = text.replace(hudSignatureRegex, " ")
@@ -628,6 +494,116 @@ class OfferTextParser {
     }
 
     companion object {
+        private const val currencyPrefixPattern = """(?:[${'$'}€£¥₡₲]|\b(?:USD|PEN|COL|MXN|MEX|CLP|ARS|BOB|VES|CRC|PYG|DOP|GTQ|HNL|NIO|BRL)\b|\b(?:US${'$'}|U${'$'}S|S\/\.?|COP${'$'}|MX${'$'}|CL${'$'}|AR${'$'}|Bs\.?|RD${'$'}|Q\.|L\.|C${'$'}|R${'$'}))"""
+
+        private val topBarStatsRegex = Regex(
+            """(?:hoy\b|today\b|ganancias?\s+de\s+hoy|saldo|balance|billetera|wallet|esta\s+semana)\s*:?\s*(?:[${'$'}€£¥]|USD|US${'$'}|S\/\.?|PEN|COP${'$'}?|MXN|ARS|Bs\.?)?\s*[0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|""" +
+            """(?:[${'$'}€£¥]|USD|US${'$'}|S\/\.?|PEN|COP${'$'}?|MXN|ARS|Bs\.?)?\s*[0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?\s*(?:hoy\b|today\b|en\s+el\s+d[íi]a)|""" +
+            """(?:tiempo\s+conectado|tiempo\s+en\s+l[íi]nea|en\s+l[íi]nea)\s*:?\s*[0-9]+\s*(?:h|hr|hrs|min|horas?)|""" +
+            """[0-9]+\s*viajes?\s*(?:hoy|completados?)""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val questChallengeRegex = Regex(
+            """\b(?:desaf[íi]o|adicionales\s+por\s+realizar|nivel\s+diamante|nivel\s+platino|nivel\s+oro|socio\s+de\s+la\s+app)\b[^\n]*|""" +
+            """\b[0-9]+\/[0-9]+\s*(?:solicitudes?|viajes?)?\b|""" +
+            """\b[0-9]+\s*puntos\b|""" +
+            """\b[${'$'}€£¥]\s*[0-9]+(?:\.[0-9]+)?\s*adicionales?\b[^\n]*""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val explicitPayRegex = Regex(
+            """(?:$currencyPrefixPattern[ \t]*([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?))|""" +
+            """([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)[ \t]*(?:$currencyPrefixPattern)""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val contextualPayRegex = Regex(
+            """(?:tarifa(?:\s+estimada|\s+total)?|fare|gana(?:ncia)?(?:\s+estimada)?|ganarás|precio|pago(?:\s+estimado)?|total|estimad[oa]|est\.?|monto|cobro|ingreso|valor)\s*:?[ \t]*(?:$currencyPrefixPattern[ \t]*)?([0-9]{1,3}(?:[.,][0-9]{3})*(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\b(?![\t ]*(?:min|mins|minutos|minutes|h|hr|hrs|hora|horas|km|kms|mi|mis|miles|millas|m\b|metros?))""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val unifiedDistanceRegex = Regex(
+            """\b([0-9]+(?:[.,][0-9]+)?)\s*(km|kms|kilometers|kilómetros|mi|mis|miles|millas|metros?|mts?|m)\b(?!in)""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val unifiedDurationRegex = Regex(
+            """(?:(?<![a-zA-Z0-9.,$])([0-9]+)\s*(?:h|hr|hrs|hora|horas)\b(?:\s*([0-9]+)\s*(?:min|mins|minutos|minutes)\b)?)|""" +
+            """(?:(?:\b|[aA])([0-9]+)\s*(?:min|mins|minutos|minutes)\b)""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val hudSignatureRegex = Regex(
+            """\b(?:OFERTA DETECTADA|EN ESPERA|DESCONECTADO)\b[^\n]*|""" +
+            """\bEN LÍNEA\s*-\s*Buscando[^\n]*|""" +
+            """\bGanancia:\s*[+-]?\$?[0-9]+[^\n]*|""" +
+            """\bNeto:\s*\$?[0-9.]+[^\n]*|""" +
+            """\bRitmo:\s*\$?[0-9.]+[^\n]*|""" +
+            """\b[+-]?\$?[0-9.]+\s*\([0-9]+%\)[^\n]*|""" +
+            """(?:[${'$'}€£¥]|USD)?\s*[0-9]+(?:[.,][0-9]{1,2})?\s*tarifa\b[^\n]*|""" +
+            """\btarifa\s*[:·-]?\s*(?:[${'$'}€£¥]|USD)?\s*[0-9]+(?:[.,][0-9]{1,2})?[^\n]*|""" +
+            """\bRecorrido:[^\n]*|""" +
+            """\b(?:ACEPTAR|RECHAZAR|EVALUAR)\s*(?:🟢|🔴|🟡|⚪)?\s*\((?:EXCELENTE|BUENO|REGULAR|PÉRDIDA|INSEGURO)\)[^\n]*|""" +
+            """\b(?:OFERTA|VENTANA|ASISTENTE)\s*(?:OCR|ACC|PANTALLA|NOTIF)\b[^\n]*|""" +
+            """\bZONA\s+DE\s+RIESGO\b[^\n]*|""" +
+            """\bAsistente listo\b[^\n]*|""" +
+            """\bMonitoreando solicitudes\b[^\n]*""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val unitRateRegex = Regex(
+            """(?:$currencyPrefixPattern\s*[0-9]+(?:[.,][0-9]+)?|[0-9]+(?:[.,][0-9]+)?\s*$currencyPrefixPattern)\s*\/\s*(?:km|kms|kmn|mi|mis|h|hr|hrs|hora|horas)""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val statusBarRegex = Regex(
+            """\b[0-9]{1,2}:[0-9]{2}(?:\s*(?:am|pm))?\b|""" +
+            """\b(?:VPN|LTE|5G|4G|3G|VoLTE|WiFi|HSPA\+?)[ \t]*(?:$currencyPrefixPattern[ \t]*)?[0-9]{1,3}\b|""" +
+            """\b(?:$currencyPrefixPattern[ \t]*)?[0-9]{1,3}[ \t]*%\b|""" +
+            """\b(?:bater[íi]a|battery)[ \t]*:?[ \t]*[0-9]{1,3}[ \t]*%?\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val ratingRegex = Regex(
+            """(?:[★⭐*]|rating)[ \t]*([0-9]+[.,][0-9]+)(?:[ \t]*\([0-9]+\))?|([0-9]+[.,][0-9]+)[ \t]*(?:[★⭐*]|estrellas?)(?:[ \t]*\([0-9]+\))?""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val ratingTripCountRegex = Regex(
+            """\(\s*[0-9]{1,4}\s*\)"""
+        )
+
+        private val secondsRegex = Regex(
+            """\b[0-9]+\s*(?:s|seg|segs|segundos|seconds)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val addressRegex = Regex(
+            """(?:(?:av|avenida|calle|pasaje|pje|autopista|jr|jirón|carrera|cra|diagonal|diag|transversal)\b[^\n,·]*)|""" +
+            """(?:[#$§]?[NSEoeOE]{1,2}\s*[0-9]+[a-zA-Z]?(?:\s*[-#]\s*[0-9]+)?\b)|""" +
+            """(?:\b[0-9]+-[0-9]+\b)|""" +
+            """(?:\b[${'$'}€£¥]\s*[0-9]+-[0-9]+\b)""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val unitRateExtractionRegex = Regex(
+            """(?:$currencyPrefixPattern\s*([0-9]+(?:[.,][0-9]+)?)|([0-9]+(?:[.,][0-9]+)?)\s*$currencyPrefixPattern)\s*\/\s*(?:km|kms|kmn|mi|mis)""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val uberSummaryLineRegex = Regex(
+            """(?:(?<![a-zA-Z0-9.,$])([0-9]+)\s*(?:h|hr|hrs|hora|horas)\b(?:\s*([0-9]+)\s*(?:min|mins|minutos)\b)?|(?:\b|[aA])([0-9]+)\s*(?:min|mins|minutos)\b)\s*[•·-]?\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:km|kms)\s*[•·-]?\s*(?:$currencyPrefixPattern[ \t]*)?[0-9]+(?:[.,][0-9]+)?\s*\/\s*(?:km|kms|kmn|mi)\s*est\.?""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val surgeBonusRegex = Regex(
+            """(?:\+\s*(?:$currencyPrefixPattern\s*)?[0-9]+(?:[.,][0-9]+)?(?:\s*(?:por\s+[^\n·]+|incentivo|tarifa\s+de\s+inicio|extra|incluido))?)|""" +
+            """(?:\b[0-9]+(?:[.,][0-9]{1,2})?\s*Turbo\+\s*incluido\b)|""" +
+            """(?:\bTurbo\+\s*incluido\b)""",
+            RegexOption.IGNORE_CASE
+        )
+
         private val tripLegPrefixRegex = Regex("""\bviaje\s*:\s*[0-9]|\bviaje\s+[0-9]+\s*min""", RegexOption.IGNORE_CASE)
         private val pickupLegPrefixRegex = Regex("""\b[aA]\s*[0-9]+\s*min|\brecogida\b""", RegexOption.IGNORE_CASE)
         private val trafficRangeRegex = Regex("""(?<![.,0-9$])(?:[a-zA-Z^~]\s*)?[0-9]{1,2}\s*[-–—]\s*[0-9]{1,2}\s*(?:min|mins|minutos|m)\b""", RegexOption.IGNORE_CASE)
