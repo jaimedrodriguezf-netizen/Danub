@@ -1472,4 +1472,38 @@ uniñahi
         assertEquals(1.7, result.tripDistanceKm, 0.05)
         assertEquals(6, result.tripDurationMinutes)
     }
+
+    @Test
+    fun testParseReport22b2978e_AllMin_11minPickup_11minTrip_22minTotal() {
+        val input = """
+            Centro de
+            2 UberX
+            X
+            AN
+            ${'$'}3.22
+            22 min 8.1 km ${'$'}0.40/km est.
+            ldentidad digital verificada o Tarje...
+            ★ 4.89 (47) 9 +${'$'}1.10 incluido
+            All min (3.0 km) de distancia
+            Av. Rumichaca Nan, Santa Rita,
+            N
+            Solanda
+            TU
+            Viaje: 11 min (5.1 km)
+            M 212, San Blass II, Quitumbe
+            nta
+            TO
+            Me interesa
+            UT
+        """.trimIndent()
+
+        val result = parser.parse(input)
+        assertEquals(3.22, result.pay, 0.01)
+        assertEquals(8.1, result.totalDistanceKm, 0.05)
+        assertEquals(3.0, result.pickupDistanceKm, 0.05)
+        assertEquals(5.1, result.tripDistanceKm, 0.05)
+        assertEquals(11, result.pickupDurationMinutes)
+        assertEquals(11, result.tripDurationMinutes)
+        assertEquals(22, result.totalDurationMinutes)
+    }
 }

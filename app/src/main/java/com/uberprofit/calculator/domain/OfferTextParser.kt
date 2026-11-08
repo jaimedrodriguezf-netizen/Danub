@@ -35,7 +35,8 @@ class OfferTextParser {
         cleanedText = cleanedText.replace(currencyMissingLeadingDigit, "$1 1.$2")
 
         // 3. Digit '1' misrecognized as 'l' or 'I' after preposition 'A' in pickup duration:
-        // e.g. "Almin", "Al min", "A l min", "A I min" -> "A 1 min"
+        // e.g. "All min", "Allmin", "A ll min" -> "A 11 min", "Almin", "Al min", "A l min", "A I min" -> "A 1 min"
+        cleanedText = cleanedText.replace(pickupDurationL2, "A 11 ")
         cleanedText = cleanedText.replace(pickupDurationL1, "A 1 ")
         cleanedText = cleanedText.replace(pickupDurationA, "A $1 ")
 
@@ -204,6 +205,21 @@ class OfferTextParser {
         var pickupDuration = 0
         var tripDuration = 0
 
+        // Extract total distance and duration, prioritizing explicit Uber summary line if present
+        val summaryMatch = uberSummaryLineRegex.find(cleanedText)
+        var summaryTotalDist = summaryMatch?.groupValues?.get(4)?.replace(',', '.')?.toDoubleOrNull()
+        val summaryTotalDur = summaryMatch?.let { m ->
+            if (m.groupValues[1].isNotEmpty()) {
+                val h = m.groupValues[1].toIntOrNull() ?: 0
+                val min = m.groupValues[2].toIntOrNull() ?: 0
+                h * 60 + min
+            } else if (m.groupValues[3].isNotEmpty()) {
+                m.groupValues[3].toIntOrNull()
+            } else {
+                null
+            }
+        }
+
         if (distinctDurations.size >= 3) {
             val t0 = distinctDurations[0]
             val t1 = distinctDurations[1]
@@ -236,7 +252,11 @@ class OfferTextParser {
             val t1 = distinctDurations[1]
             val tripMatch = tripLegPrefixRegex.find(cleanedText)?.range?.first ?: -1
             val pickupMatch = pickupLegPrefixRegex.find(cleanedText)?.range?.first ?: -1
-            if (tripMatch in 0 until pickupMatch) {
+            if (summaryTotalDur != null && summaryTotalDur == t0 && t0 > t1) {
+                // t0 is Total summary duration, t1 is Trip duration -> pickup is remaining time
+                tripDuration = t1
+                pickupDuration = (t0 - t1).coerceAtLeast(0)
+            } else if (tripMatch in 0 until pickupMatch) {
                 pickupDuration = t1
                 tripDuration = t0
             } else {
@@ -245,21 +265,6 @@ class OfferTextParser {
             }
         } else if (distinctDurations.isNotEmpty()) {
             tripDuration = distinctDurations[0]
-        }
-
-        // Extract total distance and duration, prioritizing explicit Uber summary line if present
-        val summaryMatch = uberSummaryLineRegex.find(cleanedText)
-        var summaryTotalDist = summaryMatch?.groupValues?.get(4)?.replace(',', '.')?.toDoubleOrNull()
-        val summaryTotalDur = summaryMatch?.let { m ->
-            if (m.groupValues[1].isNotEmpty()) {
-                val h = m.groupValues[1].toIntOrNull() ?: 0
-                val min = m.groupValues[2].toIntOrNull() ?: 0
-                h * 60 + min
-            } else if (m.groupValues[3].isNotEmpty()) {
-                m.groupValues[3].toIntOrNull()
-            } else {
-                null
-            }
         }
 
         // Sanitize and cross-validate summaryTotalDist against individual legs (pickup + trip)
@@ -620,7 +625,8 @@ class OfferTextParser {
         private val currencyMultiDigitL3 = Regex("""([$€£¥]|USD)\s*[l|I!i]{2}(?=[.,][0-9])""")
         private val currencySingleDigitL = Regex("""(?<=[$€£¥]|USD)\s*[l|I!i](?=[.,][0-9])""")
         private val currencyMissingLeadingDigit = Regex("""([$€£¥]|USD)\s*[.,]([0-9]{2})\b""")
-        private val pickupDurationL1 = Regex("""\b[aA]\s*[l|I!i]\s*(?=min|mins|minutos)|\b[aA][l|I!i]\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE)
+        private val pickupDurationL2 = Regex("""\b[aA]\s*([l|I!i1]{2})\s*(?=min|mins|minutos)|\b[aA]([l|I!i1]{2})\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE)
+        private val pickupDurationL1 = Regex("""\b[aA]\s*([l|I!i1])\s*(?=min|mins|minutos)|\b[aA]([l|I!i1])\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE)
         private val pickupDurationA = Regex("""\b[aA]([0-9]+)\s*(?=min|mins|minutos)""", RegexOption.IGNORE_CASE)
         private val gluedMinDigitRegex = Regex("""\b(min|mins|minutos|minutes)([0-9])""", RegexOption.IGNORE_CASE)
         private val gluedKmDigitRegex = Regex("""\b(km|kms|kmn|mi|mis)([0-9])""", RegexOption.IGNORE_CASE)
