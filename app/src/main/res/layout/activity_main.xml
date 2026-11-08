@@ -44,23 +44,6 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Botón de Acceso Rápido Ajustes -->
-        <Button
-            android:id="@+id/btnHeaderAjustes"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:layout_marginStart="8dp"
-            android:background="@drawable/bg_card_rounded"
-            android:backgroundTint="@color/bg_card_border"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:text="@string/btn_ajustes"
-            android:textColor="@color/white"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
         <!-- Chip de Estado del Asistente -->
         <TextView
             android:id="@+id/tvAssistantStatusChip"
@@ -310,22 +293,7 @@
                             android:gravity="center"
                             android:text="@string/mode_title_rendimiento"
                             android:textColor="@color/white"
-                            android:textSize="12.5sp"
-                            android:textStyle="bold" />
-
-                        <!-- Modo Velocidad -->
-                        <TextView
-                            android:id="@+id/btnModeVelocidad"
-                            android:layout_width="0dp"
-                            android:layout_height="44dp"
-                            android:layout_marginStart="4dp"
-                            android:layout_marginEnd="4dp"
-                            android:layout_weight="1"
-                            android:background="@drawable/bg_mode_pill_unselected"
-                            android:gravity="center"
-                            android:text="@string/mode_title_velocidad"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="12.5sp"
+                            android:textSize="13sp"
                             android:textStyle="bold" />
 
                         <!-- Modo Destino -->
@@ -339,7 +307,7 @@
                             android:gravity="center"
                             android:text="@string/mode_title_destino"
                             android:textColor="@color/text_secondary"
-                            android:textSize="12.5sp"
+                            android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
@@ -442,287 +410,6 @@
                             android:textColor="@color/text_secondary"
                             android:textSize="14sp"
                             android:textStyle="bold" />
-                    </LinearLayout>
-                </LinearLayout>
-
-                <!-- Configuración Contextual: MODO VELOCIDAD -->
-                <LinearLayout
-                    android:id="@+id/cardContextualVelocidad"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="16dp"
-                    android:background="@drawable/bg_card_rounded"
-                    android:orientation="vertical"
-                    android:padding="16dp"
-                    android:visibility="gone">
-
-                    <!-- Control 1: Ingreso mínimo por hora ? -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/tvVelocidadHourlyHelp"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/label_min_hourly"
-                            android:textColor="@color/text_primary"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvVelocidadHourlyValue"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:gravity="end"
-                            android:text="$10.00/hora\n(recomendado)"
-                            android:textColor="@color/accent_blue"
-                            android:textSize="13.5sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <SeekBar
-                        android:id="@+id/sbVelocidadHourly"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:max="30"
-                        android:progress="10"
-                        android:progressTint="@color/accent_blue"
-                        android:thumbTint="@color/accent_blue" />
-
-                    <!-- Control 2: Limitar recogida por distancia (km) -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="18dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/label_limit_pickup_distance"
-                            android:textColor="@color/text_primary"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
-
-                        <androidx.appcompat.widget.SwitchCompat
-                            android:id="@+id/switchLimitPickupVelocidad"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:checked="false" />
-                    </LinearLayout>
-
-                    <!-- Distancia máxima de recogida ? (Sub-control de Velocidad) -->
-                    <LinearLayout
-                        android:id="@+id/layoutVelocidadPickup"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:orientation="vertical">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <TextView
-                                android:id="@+id/tvVelocidadPickupHelp"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:text="@string/label_max_pickup_distance"
-                                android:textColor="@color/text_primary"
-                                android:textSize="14.5sp"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:id="@+id/tvVelocidadPickupValue"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:gravity="end"
-                                android:text="1.5 km\n(recomendado)"
-                                android:textColor="@color/accent_blue"
-                                android:textSize="13.5sp"
-                                android:textStyle="bold" />
-                        </LinearLayout>
-
-                        <SeekBar
-                            android:id="@+id/sbVelocidadPickup"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:max="45"
-                            android:progress="10"
-                            android:progressTint="@color/accent_blue"
-                            android:thumbTint="@color/accent_blue" />
-                    </LinearLayout>
-
-                    <!-- Control 3: Tiempo máximo total (con recogida) ? -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="18dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/tvVelocidadTotalTimeHelp"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/label_max_total_time"
-                            android:textColor="@color/text_primary"
-                            android:textSize="14.5sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvVelocidadTotalTimeValue"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:gravity="end"
-                            android:text="Sin límite\n(recomendado)"
-                            android:textColor="@color/accent_blue"
-                            android:textSize="13.5sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <SeekBar
-                        android:id="@+id/sbVelocidadTotalTime"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:max="50"
-                        android:progress="0"
-                        android:progressTint="@color/accent_blue"
-                        android:thumbTint="@color/accent_blue" />
-
-                    <!-- Guía de Decisión en Tráfico y Hora Pico (Instrucciones de Modo Velocidad) -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="20dp"
-                        android:background="@drawable/bg_card_inner_rounded"
-                        android:orientation="vertical"
-                        android:padding="14dp">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="🚦 Guía de Decisión en Tráfico y Hora Pico"
-                            android:textColor="@color/accent_blue"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="3dp"
-                            android:text="Estrategia recomendada para horas pico en Quito:"
-                            android:textColor="@color/text_muted"
-                            android:textSize="12sp" />
-
-                        <!-- Verde -->
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:gravity="top"
-                            android:orientation="horizontal">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="🟢"
-                                android:textSize="13sp" />
-
-                            <TextView
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:layout_weight="1"
-                                android:text="EXCELENTE (Aceptar siempre): Micro-vueltas de alto ritmo (&gt;= $12/h) y recogida corta (&lt; 1.2 km). Rotación rápida en el hipercentro."
-                                android:textColor="@color/text_primary"
-                                android:textSize="12sp" />
-                        </LinearLayout>
-
-                        <!-- Amarillo -->
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:gravity="top"
-                            android:orientation="horizontal">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="🟡"
-                                android:textSize="13sp" />
-
-                            <TextView
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:layout_weight="1"
-                                android:text="BUENO (Aceptar en 90%): Cumple tu meta ($8.50 - $12/h). Aceptable si la recogida no supera 1.5 km."
-                                android:textColor="@color/text_primary"
-                                android:textSize="12sp" />
-                        </LinearLayout>
-
-                        <!-- Naranja -->
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:gravity="top"
-                            android:orientation="horizontal">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="🟠"
-                                android:textSize="13sp" />
-
-                            <TextView
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:layout_weight="1"
-                                android:text="LÍMITE (En hora pico descartar): Solo tómalo si la calle está vacía o si te lleva hacia tu casa."
-                                android:textColor="@color/text_primary"
-                                android:textSize="12sp" />
-                        </LinearLayout>
-
-                        <!-- Rojo -->
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:gravity="top"
-                            android:orientation="horizontal">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="🔴"
-                                android:textSize="13sp" />
-
-                            <TextView
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:layout_weight="1"
-                                android:text="RECHAZAR SIEMPRE: Trampas de tráfico (Túnel Guayasamín / Chillos sin dinámica), atascos &gt; 25m o tarifas de miseria."
-                                android:textColor="@color/text_primary"
-                                android:textSize="12sp" />
-                        </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
 
@@ -888,6 +575,47 @@
                             app:trackColorActive="@color/accent"
                             app:trackColorInactive="#334155"
                             app:labelBehavior="gone" />
+
+                        <!-- Tiempo máximo de recogida (minutos) con 2 pulgares -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="14dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/tvRendimientoPickupTimeHelp"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Tiempo de recogida ⏱️"
+                                android:textColor="@color/text_primary"
+                                android:textSize="14.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvRendimientoPickupTimeValue"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="5m (Verde) · 10m (Máx)"
+                                android:textColor="@color/accent"
+                                android:textSize="13.5sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <com.google.android.material.slider.RangeSlider
+                            android:id="@+id/sliderRendimientoPickupTime"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:valueFrom="2.0"
+                            android:valueTo="25.0"
+                            android:stepSize="1.0"
+                            app:thumbColor="@color/accent"
+                            app:trackColorActive="@color/accent"
+                            app:trackColorInactive="#334155"
+                            app:labelBehavior="gone" />
                     </LinearLayout>
 
                     <!-- Control 4: Distancia máxima del viaje ? -->
@@ -925,44 +653,6 @@
                         android:layout_marginTop="10dp"
                         android:max="35"
                         android:progress="0"
-                        android:progressTint="@color/accent"
-                        android:thumbTint="@color/accent" />
-
-                    <!-- Control 5: Velocidad mínima de tráfico (Filtro de Trancón) -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="18dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/tvRendimientoSpeedHelp"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="Velocidad mínima (tráfico) ❓"
-                            android:textColor="@color/text_primary"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvRendimientoSpeedValue"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="16 km/h (recomendado)"
-                            android:textColor="@color/accent"
-                            android:textSize="13.5sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <SeekBar
-                        android:id="@+id/sbRendimientoSpeed"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:max="15"
-                        android:progress="6"
                         android:progressTint="@color/accent"
                         android:thumbTint="@color/accent" />
                 </LinearLayout>

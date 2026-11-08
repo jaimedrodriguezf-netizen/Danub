@@ -84,16 +84,23 @@ class CardBorderOverlay(private val context: Context) {
 
             val pickupGreenKm = MainActivity.getRendimientoPickupGreen(context).toDouble()
             val pickupMaxKm = MainActivity.getCostConfig(context).maxPickupDistanceKm
+            val pickupGreenMin = MainActivity.getRendimientoPickupGreenTime(context)
+            val pickupMaxMin = MainActivity.getRendimientoPickupMaxTime(context)
             val isDangerZone = safety?.matchedDangerZone != null
 
-            // Chip A: Recogida al cliente (2 pulgares: Cerca <= green, Normal <= max, Lejos > max)
+            // Chip A: Recogida al cliente (2 pulgares configurables: Cerca <= green, Normal <= max, Lejos > max)
             val pDist = evaluation.offer.pickupDistanceKm
             val pMin = evaluation.offer.pickupDurationMinutes
+            val isDistGreen = (pDist > 0.0 && pDist <= pickupGreenKm) || pDist <= 0.0
+            val isDistMax = (pDist > 0.0 && pDist <= pickupMaxKm) || pDist <= 0.0
+            val isTimeGreen = (pMin > 0 && pMin <= pickupGreenMin) || pMin <= 0
+            val isTimeMax = (pMin > 0 && pMin <= pickupMaxMin) || pMin <= 0
+
             val pickupColor = when {
                 isDangerZone -> Color.parseColor("#EF4444")
-                (pDist > 0.0 && pDist <= pickupGreenKm) || (pMin in 1..6) -> Color.parseColor("#10B981") // Verde (Nivel Alto / Cerca)
-                (pDist > 0.0 && pDist <= pickupMaxKm) || (pMin in 1..11) -> Color.parseColor("#F59E0B")  // Ámbar (Nivel Medio / Aceptable)
-                else -> Color.parseColor("#EF4444")                                                      // Rojo (Nivel Bajo / Lejos)
+                isDistGreen && isTimeGreen -> Color.parseColor("#10B981") // Verde (Nivel Alto / Cerca)
+                isDistMax && isTimeMax -> Color.parseColor("#F59E0B")     // Ámbar (Nivel Medio / Aceptable)
+                else -> Color.parseColor("#EF4444")                       // Rojo (Nivel Bajo / Lejos o tráfico)
             }
             val pickupText = when {
                 pDist > 0.0 && pMin > 0 -> String.format(Locale.US, "%.1fk %dm", pDist, pMin)

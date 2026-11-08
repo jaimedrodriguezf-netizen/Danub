@@ -20,25 +20,9 @@ class ProfitabilityCategorizer {
         val hourly = metrics.effectiveHourlyRate
         val netProfit = metrics.netProfit
 
-        // Veto if pickup distance exceeds driver's configured limit (e.g. 1.5 km in Rendimiento/Velocidad)
+        // Veto if pickup distance exceeds driver's configured limit (e.g. 1.5 km in Rendimiento)
         if (config.maxPickupDistanceKm in 0.1..50.0 && metrics.pickupDistanceKm > config.maxPickupDistanceKm) {
             return Category.POOR
-        }
-
-        // Veto if trip duration exceeds driver's configured limit in Velocidad mode (e.g. 25 or 30 min)
-        if (config.activeOperationMode == OperationMode.VELOCIDAD && config.maxTripDurationMinutes in 5..180 && metrics.totalDurationMinutes > config.maxTripDurationMinutes) {
-            return Category.POOR
-        }
-
-        // Velocidad Mode: Strict traffic bottleneck & valley trap shield
-        // Trips heading into deadhead valleys/no-return zones without premium surge (netPerKm < 0.70) or long crawls are vetoed
-        if (config.activeOperationMode == OperationMode.VELOCIDAD) {
-            if (safety?.isNoReturnZone == true && (netPerKm < 0.70 || metrics.estimatedSpeedKmH < 20.0)) {
-                return Category.POOR
-            }
-            if (metrics.isSevereTraffic && metrics.totalDistanceKm > 3.5 && netPerKm < 0.75) {
-                return Category.POOR
-            }
         }
 
         if (netProfit <= 0.0 || netPerKm < config.minAcceptableRatePerKm || hourly < (config.targetHourlyRate * 0.5)) {
@@ -90,12 +74,6 @@ class ProfitabilityCategorizer {
         // Sweet spot boost: short gold trip (<= 3.5 km, pickup <= 4 min, netPerKm >= 0.50)
         // High density rotation trips in the core quadrant promote GOOD to GREAT
         if (metrics.isShortGoldTrip && finalCategory == Category.GOOD) {
-            finalCategory = Category.GREAT
-        }
-
-        // Velocidad Mode: High hourly rotation boost (micro-vueltas in core quadrant)
-        // Short trips (<= 3.5 km, <= 15 min) delivering high hourly velocity (>= targetHourlyRate) promote directly to GREAT
-        if (config.activeOperationMode == OperationMode.VELOCIDAD && metrics.totalDistanceKm in 0.1..3.5 && metrics.totalDurationMinutes in 1..15 && hourly >= config.targetHourlyRate && netProfit > 0.0) {
             finalCategory = Category.GREAT
         }
 
