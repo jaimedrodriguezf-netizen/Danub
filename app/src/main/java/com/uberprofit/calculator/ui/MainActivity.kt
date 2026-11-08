@@ -36,6 +36,7 @@ import androidx.appcompat.widget.SwitchCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.slider.RangeSlider
 import com.uberprofit.calculator.BuildConfig
 import com.uberprofit.calculator.R
 import com.uberprofit.calculator.data.remote.SupabaseClient
@@ -150,13 +151,13 @@ class MainActivity : AppCompatActivity() {
 
     // Rendimiento Views
     private lateinit var tvRendimientoPriceValue: TextView
-    private lateinit var sbRendimientoPrice: SeekBar
+    private lateinit var sliderRendimientoPrice: RangeSlider
     private lateinit var tvRendimientoHourlyValue: TextView
-    private lateinit var sbRendimientoHourly: SeekBar
+    private lateinit var sliderRendimientoHourly: RangeSlider
     private lateinit var switchLimitPickupRendimiento: SwitchCompat
     private lateinit var layoutRendimientoPickup: View
     private lateinit var tvRendimientoPickupValue: TextView
-    private lateinit var sbRendimientoPickup: SeekBar
+    private lateinit var sliderRendimientoPickup: RangeSlider
     private lateinit var tvRendimientoTripValue: TextView
     private lateinit var sbRendimientoTrip: SeekBar
     private lateinit var tvRendimientoSpeedValue: TextView
@@ -326,13 +327,13 @@ class MainActivity : AppCompatActivity() {
 
         // Rendimiento SeekBars Binding
         tvRendimientoPriceValue = findViewById(R.id.tvRendimientoPriceValue)
-        sbRendimientoPrice = findViewById(R.id.sbRendimientoPrice)
+        sliderRendimientoPrice = findViewById(R.id.sliderRendimientoPrice)
         tvRendimientoHourlyValue = findViewById(R.id.tvRendimientoHourlyValue)
-        sbRendimientoHourly = findViewById(R.id.sbRendimientoHourly)
+        sliderRendimientoHourly = findViewById(R.id.sliderRendimientoHourly)
         switchLimitPickupRendimiento = findViewById(R.id.switchLimitPickupRendimiento)
         layoutRendimientoPickup = findViewById(R.id.layoutRendimientoPickup)
         tvRendimientoPickupValue = findViewById(R.id.tvRendimientoPickupValue)
-        sbRendimientoPickup = findViewById(R.id.sbRendimientoPickup)
+        sliderRendimientoPickup = findViewById(R.id.sliderRendimientoPickup)
         tvRendimientoTripValue = findViewById(R.id.tvRendimientoTripValue)
         sbRendimientoTrip = findViewById(R.id.sbRendimientoTrip)
         tvRendimientoSpeedValue = findViewById(R.id.tvRendimientoSpeedValue)
@@ -978,51 +979,64 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupRendimientoSeekBars() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val savedPrice = prefs.getFloat(KEY_RENDIMIENTO_PRICE_OBJECTIVE, DEFAULT_RENDIMIENTO_PRICE)
-        val savedHourly = prefs.getFloat(KEY_RENDIMIENTO_MIN_HOURLY, DEFAULT_RENDIMIENTO_MIN_HOURLY)
         val limitPickup = prefs.getBoolean(KEY_RENDIMIENTO_LIMIT_PICKUP, DEFAULT_RENDIMIENTO_LIMIT_PICKUP)
-        val savedPickup = prefs.getFloat(KEY_RENDIMIENTO_MAX_PICKUP, DEFAULT_RENDIMIENTO_MAX_PICKUP)
         val savedTrip = prefs.getFloat(KEY_RENDIMIENTO_MAX_TRIP, DEFAULT_RENDIMIENTO_MAX_TRIP)
 
-        // 1. Precio objetivo ($0.30 - $1.50) -> recomendado $0.50/km
-        val priceProgress = ((savedPrice - 0.30f) / 0.01f).toInt().coerceIn(0, 120)
-        sbRendimientoPrice.progress = priceProgress
-        tvRendimientoPriceValue.text = if (Math.abs(savedPrice - 0.50f) < 0.005f) "$0.50/km (recomendado)" else "$%.2f/km".format(Locale.US, savedPrice)
+        // 1. Tarifa por KM ($0.25 - $1.00) con 2 pulgares
+        val priceMin = prefs.getFloat(KEY_RENDIMIENTO_PRICE_MIN, DEFAULT_RENDIMIENTO_PRICE_MIN)
+        val priceTarget = prefs.getFloat(KEY_RENDIMIENTO_PRICE_OBJECTIVE, DEFAULT_RENDIMIENTO_PRICE)
+        sliderRendimientoPrice.setValues(priceMin.coerceIn(0.25f, priceTarget), priceTarget.coerceIn(priceMin, 1.00f))
 
-        sbRendimientoPrice.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val price = 0.30f + (progress * 0.01f)
-                tvRendimientoPriceValue.text = if (Math.abs(price - 0.50f) < 0.005f) "$0.50/km (recomendado)" else "$%.2f/km".format(Locale.US, price)
+        fun updatePriceLabel(min: Float, target: Float) {
+            tvRendimientoPriceValue.text = "🔴 < $%.2f · 🟠 $%.2f-$%.2f · 🟢 > $%.2f".format(Locale.US, min, min, target, target)
+        }
+        updatePriceLabel(priceMin, priceTarget)
+
+        sliderRendimientoPrice.addOnChangeListener { slider, _, fromUser ->
+            val vals = slider.values
+            if (vals.size >= 2) {
+                val min = vals[0]
+                val target = vals[1]
+                updatePriceLabel(min, target)
                 if (fromUser) {
-                    prefs.edit().putFloat(KEY_RENDIMIENTO_PRICE_OBJECTIVE, price).apply()
-                    etMinAcceptableRate.setText(String.format(Locale.US, "%.2f", price))
-                    prefs.edit().putFloat(KEY_MIN_ACCEPTABLE_RATE, price).apply()
+                    prefs.edit()
+                        .putFloat(KEY_RENDIMIENTO_PRICE_MIN, min)
+                        .putFloat(KEY_RENDIMIENTO_PRICE_OBJECTIVE, target)
+                        .putFloat(KEY_MIN_ACCEPTABLE_RATE, min)
+                        .apply()
+                    etMinAcceptableRate.setText(String.format(Locale.US, "%.2f", min))
                     invalidateConfigCache()
                 }
             }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
+        }
 
-        // 2. Ingreso mínimo por hora ($5.00 - $20.00, paso 0.50)
-        val hourlyProgress = ((savedHourly - 5.0f) / 0.5f).toInt().coerceIn(0, 30)
-        sbRendimientoHourly.progress = hourlyProgress
-        tvRendimientoHourlyValue.text = if (Math.abs(savedHourly - 8.0f) < 0.05f) "$8.00/hora (recomendado)" else "$%.2f/hora".format(Locale.US, savedHourly)
+        // 2. Ingreso por Hora ($3.00 - $15.00) con 2 pulgares
+        val hourlyMin = prefs.getFloat(KEY_RENDIMIENTO_HOURLY_MIN, DEFAULT_RENDIMIENTO_HOURLY_MIN)
+        val hourlyTarget = prefs.getFloat(KEY_RENDIMIENTO_MIN_HOURLY, DEFAULT_RENDIMIENTO_MIN_HOURLY)
+        sliderRendimientoHourly.setValues(hourlyMin.coerceIn(3.0f, hourlyTarget), hourlyTarget.coerceIn(hourlyMin, 15.0f))
 
-        sbRendimientoHourly.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val hourly = 5.0f + (progress * 0.5f)
-                tvRendimientoHourlyValue.text = if (Math.abs(hourly - 8.0f) < 0.05f) "$8.00/hora (recomendado)" else "$%.2f/hora".format(Locale.US, hourly)
+        fun updateHourlyLabel(min: Float, target: Float) {
+            tvRendimientoHourlyValue.text = "🔴 < $%.2f · 🟠 $%.2f-$%.2f · 🟢 > $%.2f".format(Locale.US, min, min, target, target)
+        }
+        updateHourlyLabel(hourlyMin, hourlyTarget)
+
+        sliderRendimientoHourly.addOnChangeListener { slider, _, fromUser ->
+            val vals = slider.values
+            if (vals.size >= 2) {
+                val min = vals[0]
+                val target = vals[1]
+                updateHourlyLabel(min, target)
                 if (fromUser) {
-                    prefs.edit().putFloat(KEY_RENDIMIENTO_MIN_HOURLY, hourly).apply()
-                    etTargetHourly.setText(String.format(Locale.US, "%.1f", hourly))
-                    prefs.edit().putFloat(KEY_TARGET_HOURLY, hourly).apply()
+                    prefs.edit()
+                        .putFloat(KEY_RENDIMIENTO_HOURLY_MIN, min)
+                        .putFloat(KEY_RENDIMIENTO_MIN_HOURLY, target)
+                        .putFloat(KEY_TARGET_HOURLY, target)
+                        .apply()
+                    etTargetHourly.setText(String.format(Locale.US, "%.1f", target))
                     invalidateConfigCache()
                 }
             }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
+        }
 
         // 3. Toggle Limitar recogida por distancia
         switchLimitPickupRendimiento.isChecked = limitPickup
@@ -1033,25 +1047,33 @@ class MainActivity : AppCompatActivity() {
             invalidateConfigCache()
         }
 
-        // 4. Distancia máxima de recogida (0.5 km - 5.0 km, paso 0.1)
-        val pickupProgress = ((savedPickup - 0.5f) / 0.1f).toInt().coerceIn(0, 45)
-        sbRendimientoPickup.progress = pickupProgress
-        tvRendimientoPickupValue.text = if (Math.abs(savedPickup - 1.5f) < 0.05f) "1.5 km (recomendado)" else "%.1f km".format(Locale.US, savedPickup)
+        // 4. Distancia de Recogida (0.5 km - 5.0 km) con 2 pulgares
+        val pickupGreen = prefs.getFloat(KEY_RENDIMIENTO_PICKUP_GREEN, DEFAULT_RENDIMIENTO_PICKUP_GREEN)
+        val pickupMax = prefs.getFloat(KEY_RENDIMIENTO_MAX_PICKUP, DEFAULT_RENDIMIENTO_MAX_PICKUP)
+        sliderRendimientoPickup.setValues(pickupGreen.coerceIn(0.5f, pickupMax), pickupMax.coerceIn(pickupGreen, 5.0f))
 
-        sbRendimientoPickup.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                val dist = 0.5f + (progress * 0.1f)
-                tvRendimientoPickupValue.text = if (Math.abs(dist - 1.5f) < 0.05f) "1.5 km (recomendado)" else "%.1f km".format(Locale.US, dist)
+        fun updatePickupLabel(green: Float, max: Float) {
+            tvRendimientoPickupValue.text = "🟢 < %.1fk · 🟠 %.1fk-%.1fk · 🔴 > %.1fk".format(Locale.US, green, green, max, max)
+        }
+        updatePickupLabel(pickupGreen, pickupMax)
+
+        sliderRendimientoPickup.addOnChangeListener { slider, _, fromUser ->
+            val vals = slider.values
+            if (vals.size >= 2) {
+                val green = vals[0]
+                val max = vals[1]
+                updatePickupLabel(green, max)
                 if (fromUser) {
-                    prefs.edit().putFloat(KEY_RENDIMIENTO_MAX_PICKUP, dist).apply()
-                    prefs.edit().putFloat(KEY_MAX_PICKUP_KM, dist).apply()
-                    etMaxPickupDistanceKm.setText(String.format(Locale.US, "%.1f", dist))
+                    prefs.edit()
+                        .putFloat(KEY_RENDIMIENTO_PICKUP_GREEN, green)
+                        .putFloat(KEY_RENDIMIENTO_MAX_PICKUP, max)
+                        .putFloat(KEY_MAX_PICKUP_KM, max)
+                        .apply()
+                    etMaxPickupDistanceKm.setText(String.format(Locale.US, "%.1f", max))
                     invalidateConfigCache()
                 }
             }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
+        }
 
         // 5. Distancia máxima del viaje (0 = Sin límite; >0 = km específicos)
         val tripProgress = if (savedTrip <= 0f) 0 else (savedTrip - 4f).toInt().coerceIn(1, 35)
@@ -1824,16 +1846,22 @@ class MainActivity : AppCompatActivity() {
         const val KEY_MAX_DESTINATION_DEVIATION = "key_max_destination_deviation"
         const val KEY_MAX_SPEED_PICKUP_MINUTES = "key_max_speed_pickup_minutes"
         const val KEY_MAX_SPEED_PICKUP_KM = "key_max_speed_pickup_km"
+        const val KEY_RENDIMIENTO_PRICE_MIN = "rendimiento_price_min"
         const val KEY_RENDIMIENTO_PRICE_OBJECTIVE = "rendimiento_price_objective"
+        const val KEY_RENDIMIENTO_HOURLY_MIN = "rendimiento_hourly_min"
         const val KEY_RENDIMIENTO_MIN_HOURLY = "rendimiento_min_hourly"
         const val KEY_RENDIMIENTO_LIMIT_PICKUP = "rendimiento_limit_pickup"
+        const val KEY_RENDIMIENTO_PICKUP_GREEN = "rendimiento_pickup_green"
         const val KEY_RENDIMIENTO_MAX_PICKUP = "rendimiento_max_pickup"
         const val KEY_RENDIMIENTO_MAX_TRIP = "rendimiento_max_trip"
         const val KEY_RENDIMIENTO_MIN_SPEED = "rendimiento_min_speed"
+        const val DEFAULT_RENDIMIENTO_PRICE_MIN = 0.38f
         const val DEFAULT_RENDIMIENTO_PRICE = 0.50f
+        const val DEFAULT_RENDIMIENTO_HOURLY_MIN = 5.50f
         const val DEFAULT_RENDIMIENTO_MIN_HOURLY = 8.0f
         const val DEFAULT_RENDIMIENTO_LIMIT_PICKUP = true
-        const val DEFAULT_RENDIMIENTO_MAX_PICKUP = 1.5f
+        const val DEFAULT_RENDIMIENTO_PICKUP_GREEN = 2.0f
+        const val DEFAULT_RENDIMIENTO_MAX_PICKUP = 3.5f
         const val DEFAULT_RENDIMIENTO_MAX_TRIP = 0f
         const val DEFAULT_RENDIMIENTO_MIN_SPEED = 16.0f
 
@@ -2009,6 +2037,21 @@ class MainActivity : AppCompatActivity() {
         fun getRendimientoMinSpeed(context: Context): Float {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             return prefs.getFloat(KEY_RENDIMIENTO_MIN_SPEED, DEFAULT_RENDIMIENTO_MIN_SPEED)
+        }
+
+        fun getRendimientoPriceMin(context: Context): Float {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return prefs.getFloat(KEY_RENDIMIENTO_PRICE_MIN, DEFAULT_RENDIMIENTO_PRICE_MIN)
+        }
+
+        fun getRendimientoHourlyMin(context: Context): Float {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return prefs.getFloat(KEY_RENDIMIENTO_HOURLY_MIN, DEFAULT_RENDIMIENTO_HOURLY_MIN)
+        }
+
+        fun getRendimientoPickupGreen(context: Context): Float {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return prefs.getFloat(KEY_RENDIMIENTO_PICKUP_GREEN, DEFAULT_RENDIMIENTO_PICKUP_GREEN)
         }
 
         fun getRendimientoTargetPrice(context: Context): Float {

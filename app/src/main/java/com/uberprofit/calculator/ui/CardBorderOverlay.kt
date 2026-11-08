@@ -75,21 +75,25 @@ class CardBorderOverlay(private val context: Context) {
                 zoneTag
             }
 
-            // 3. Línea 2: 3 Chips independientes con sus colores exactos de Modo Rendimiento
-            val costConfig = MainActivity.getCostConfig(context)
-            val targetPrice = MainActivity.getRendimientoTargetPrice(context).toDouble()
-            val targetHourly = costConfig.targetHourlyRate
-            val maxPickupKm = costConfig.maxPickupDistanceKm
+            // 3. Línea 2: 3 Chips independientes con sus colores exactos de los RangeSliders de 2 pulgares
+            val priceMin = MainActivity.getRendimientoPriceMin(context).toDouble()
+            val priceTarget = MainActivity.getRendimientoTargetPrice(context).toDouble()
+
+            val hourlyMin = MainActivity.getRendimientoHourlyMin(context).toDouble()
+            val hourlyTarget = MainActivity.getCostConfig(context).targetHourlyRate
+
+            val pickupGreenKm = MainActivity.getRendimientoPickupGreen(context).toDouble()
+            val pickupMaxKm = MainActivity.getCostConfig(context).maxPickupDistanceKm
             val isDangerZone = safety?.matchedDangerZone != null
 
-            // Chip A: Recogida al cliente (Distancia y Minutos adaptados al tráfico real de Quito)
+            // Chip A: Recogida al cliente (2 pulgares: Cerca <= green, Normal <= max, Lejos > max)
             val pDist = evaluation.offer.pickupDistanceKm
             val pMin = evaluation.offer.pickupDurationMinutes
             val pickupColor = when {
                 isDangerZone -> Color.parseColor("#EF4444")
-                (pDist > 0.0 && pDist <= 2.2) || (pMin in 1..6) -> Color.parseColor("#10B981") // Rápido / Cerca (Verde)
-                (pDist > 0.0 && pDist <= 3.8) || (pMin in 1..11) -> Color.parseColor("#F59E0B") // Aceptable / Normal (Ámbar)
-                else -> Color.parseColor("#EF4444") // Lejos (Rojo)
+                (pDist > 0.0 && pDist <= pickupGreenKm) || (pMin in 1..6) -> Color.parseColor("#10B981") // Verde (Nivel Alto / Cerca)
+                (pDist > 0.0 && pDist <= pickupMaxKm) || (pMin in 1..11) -> Color.parseColor("#F59E0B")  // Ámbar (Nivel Medio / Aceptable)
+                else -> Color.parseColor("#EF4444")                                                      // Rojo (Nivel Bajo / Lejos)
             }
             val pickupText = when {
                 pDist > 0.0 && pMin > 0 -> String.format(Locale.US, "%.1fk %dm", pDist, pMin)
@@ -98,23 +102,23 @@ class CardBorderOverlay(private val context: Context) {
                 else -> "--m"
             }
 
-            // Chip B: Tarifa por KM ($/km con 2 decimales)
+            // Chip B: Tarifa por KM ($/km con 2 pulgares: Bajo < min, Medio min..target, Alto >= target)
             val grossPerKm = evaluation.metrics.grossRatePerKm
             val rateColor = when {
                 isDangerZone -> Color.parseColor("#EF4444")
-                grossPerKm >= (targetPrice * 0.95) -> Color.parseColor("#10B981")        // Cumple objetivo (Verde)
-                grossPerKm >= (targetPrice * 0.70) -> Color.parseColor("#F59E0B") // Aceptable (Ámbar)
-                else -> Color.parseColor("#EF4444")                              // Bajo (Rojo)
+                grossPerKm >= priceTarget -> Color.parseColor("#10B981") // Verde (Nivel Alto)
+                grossPerKm >= priceMin -> Color.parseColor("#F59E0B")    // Ámbar (Nivel Medio)
+                else -> Color.parseColor("#EF4444")                      // Rojo (Nivel Bajo)
             }
             val rateText = String.format(Locale.US, "$%.2f/km", grossPerKm)
 
-            // Chip C: Ritmo por Hora ($/h con 2 decimales)
+            // Chip C: Ritmo por Hora ($/h con 2 pulgares: Bajo < min, Medio min..target, Alto >= target)
             val hourly = evaluation.metrics.effectiveHourlyRate
             val hourlyColor = when {
                 isDangerZone -> Color.parseColor("#EF4444")
-                hourly >= targetHourly -> Color.parseColor("#10B981")          // Cumple meta (Verde)
-                hourly >= (targetHourly * 0.60) -> Color.parseColor("#F59E0B") // Aceptable (Ámbar)
-                else -> Color.parseColor("#EF4444")                            // Bajo (Rojo)
+                hourly >= hourlyTarget -> Color.parseColor("#10B981")  // Verde (Nivel Alto)
+                hourly >= hourlyMin -> Color.parseColor("#F59E0B")     // Ámbar (Nivel Medio)
+                else -> Color.parseColor("#EF4444")                    // Rojo (Nivel Bajo)
             }
             val hourlyText = String.format(Locale.US, "$%.2f/h", hourly)
 

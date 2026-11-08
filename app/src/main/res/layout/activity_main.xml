@@ -776,15 +776,18 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <SeekBar
-                        android:id="@+id/sbRendimientoPrice"
+                    <com.google.android.material.slider.RangeSlider
+                        android:id="@+id/sliderRendimientoPrice"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:max="120"
-                        android:progress="20"
-                        android:progressTint="@color/accent"
-                        android:thumbTint="@color/accent" />
+                        android:layout_marginTop="6dp"
+                        android:valueFrom="0.25"
+                        android:valueTo="1.00"
+                        android:stepSize="0.01"
+                        app:thumbColor="@color/accent"
+                        app:trackColorActive="@color/accent"
+                        app:trackColorInactive="#334155"
+                        app:labelBehavior="gone" />
 
                     <!-- Control 2: Ingreso mínimo por hora ? -->
                     <LinearLayout
@@ -814,15 +817,18 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <SeekBar
-                        android:id="@+id/sbRendimientoHourly"
+                    <com.google.android.material.slider.RangeSlider
+                        android:id="@+id/sliderRendimientoHourly"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:max="30"
-                        android:progress="6"
-                        android:progressTint="@color/accent"
-                        android:thumbTint="@color/accent" />
+                        android:layout_marginTop="6dp"
+                        android:valueFrom="3.0"
+                        android:valueTo="15.0"
+                        android:stepSize="0.5"
+                        app:thumbColor="@color/accent"
+                        app:trackColorActive="@color/accent"
+                        app:trackColorInactive="#334155"
+                        app:labelBehavior="gone" />
 
                     <!-- Control 3: Limitar recogida por distancia (km) -->
                     <LinearLayout
@@ -882,15 +888,18 @@
                                 android:textStyle="bold" />
                         </LinearLayout>
 
-                        <SeekBar
-                            android:id="@+id/sbRendimientoPickup"
+                        <com.google.android.material.slider.RangeSlider
+                            android:id="@+id/sliderRendimientoPickup"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:max="45"
-                            android:progress="10"
-                            android:progressTint="@color/accent"
-                            android:thumbTint="@color/accent" />
+                            android:layout_marginTop="6dp"
+                            android:valueFrom="0.5"
+                            android:valueTo="5.0"
+                            android:stepSize="0.1"
+                            app:thumbColor="@color/accent"
+                            app:trackColorActive="@color/accent"
+                            app:trackColorInactive="#334155"
+                            app:labelBehavior="gone" />
                     </LinearLayout>
 
                     <!-- Control 4: Distancia máxima del viaje ? -->
