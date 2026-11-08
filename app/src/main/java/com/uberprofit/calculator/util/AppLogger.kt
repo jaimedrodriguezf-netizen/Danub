@@ -12,7 +12,9 @@ import java.util.concurrent.ConcurrentLinkedDeque
 
 object AppLogger {
     private const val MAX_LOG_ENTRIES = 150
-    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    private val timeFormat = ThreadLocal.withInitial {
+        SimpleDateFormat("HH:mm:ss", Locale.US)
+    }
     private val logEntries = ConcurrentLinkedDeque<String>()
 
     private val _logsFlow = MutableStateFlow("[SISTEMA] Registro de actividad iniciado.\n")
@@ -40,7 +42,7 @@ object AppLogger {
     }
 
     private fun appendEntry(entry: String) {
-        val timestamp = timeFormat.format(Date())
+        val timestamp = timeFormat.get()?.format(Date()) ?: "00:00:00"
         val formatted = "$timestamp $entry"
         logEntries.addLast(formatted)
         while (logEntries.size > MAX_LOG_ENTRIES) {
@@ -52,7 +54,7 @@ object AppLogger {
     fun getFullReport(appVersion: String = "1.0.x"): String {
         val sb = StringBuilder()
         sb.append("=== REPORTE DE DIAGNÓSTICO UBER PROFIT ANALYZER ===\n")
-        sb.append("Fecha: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())}\n")
+        sb.append("Fecha: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}\n")
         sb.append("Versión App: $appVersion\n")
         sb.append("Dispositivo: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})\n")
         sb.append("===================================================\n\n")

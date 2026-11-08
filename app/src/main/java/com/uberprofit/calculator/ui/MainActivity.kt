@@ -97,8 +97,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etMountainZones: EditText
     private lateinit var btnResetMountainZones: Button
     private var btnSaveSecurityFilters: Button? = null
-    private var etSupabaseUrl: EditText? = null
-    private var etSupabaseKey: EditText? = null
     private lateinit var tvOverlayStatus: TextView
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var tvOcrStatus: TextView
@@ -1576,8 +1574,6 @@ class MainActivity : AppCompatActivity() {
 
         val defaultMountainZones = SafetySecurityGuard.DEFAULT_QUITO_MOUNTAIN_ZONES.sorted().joinToString(", ")
         etMountainZones.setText(prefs.getString(KEY_MOUNTAIN_ZONES, defaultMountainZones))
-        etSupabaseUrl?.setText(prefs.getString(KEY_SUPABASE_URL, DEFAULT_SUPABASE_URL))
-        etSupabaseKey?.setText(prefs.getString(KEY_SUPABASE_KEY, DEFAULT_SUPABASE_KEY))
 
         val modeId = prefs.getString(KEY_OPERATION_MODE, OperationMode.DEFAULT.id)
         applyOperationMode(OperationMode.fromId(modeId), saveToPrefs = false)
@@ -1614,8 +1610,8 @@ class MainActivity : AppCompatActivity() {
         val mountainZones = etMountainZones.text.toString().trim()
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val supabaseUrl = etSupabaseUrl?.text?.toString()?.trim() ?: prefs.getString(KEY_SUPABASE_URL, DEFAULT_SUPABASE_URL) ?: DEFAULT_SUPABASE_URL
-        val supabaseKey = etSupabaseKey?.text?.toString()?.trim() ?: prefs.getString(KEY_SUPABASE_KEY, DEFAULT_SUPABASE_KEY) ?: DEFAULT_SUPABASE_KEY
+        val supabaseUrl = prefs.getString(KEY_SUPABASE_URL, DEFAULT_SUPABASE_URL) ?: DEFAULT_SUPABASE_URL
+        val supabaseKey = prefs.getString(KEY_SUPABASE_KEY, DEFAULT_SUPABASE_KEY) ?: DEFAULT_SUPABASE_KEY
 
         prefs.edit().apply {
             putFloat(KEY_FUEL_PRICE_GALLON, fuelGallon)
