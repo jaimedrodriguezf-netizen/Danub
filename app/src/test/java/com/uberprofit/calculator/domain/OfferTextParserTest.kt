@@ -1436,4 +1436,40 @@ uniñahi
         assertEquals(5.0, result.tripDistanceKm, 0.1)
         assertEquals(16, result.totalDurationMinutes)
     }
+
+    @Test
+    fun testParseReport8c2c7050_RatePerKmAndPickupTime() {
+        val input = """
+            Uber Priority
+            X
+            ${'$'}47
+            ${'$'}1.56
+            DIA
+            RB
+            A
+            12 min 2.7 km• ${'$'}0.58/km est.
+            Identidad digital verificada o Tarje..
+            * 4.88 (930)
+            +${'$'}0.34 incluido para inicio de
+            A6 min (1.0 km) de distancia
+            S37D, La Concordia, Quitumbe
+            Viaje: 6 min (1.7 km)
+            Alonso Pablos 543-125, Florida, La
+            2
+            Ecuatoriana
+            NI
+            Me interesa
+            ria
+            )sd
+        """.trimIndent()
+
+        val result = parser.parse(input)
+        assertEquals(1.56, result.pay, 0.01)
+        assertEquals(2.7, result.totalDistanceKm, 0.05)
+        assertEquals(12, result.totalDurationMinutes)
+        assertEquals(1.0, result.pickupDistanceKm, 0.05)
+        assertEquals(6, result.pickupDurationMinutes)
+        assertEquals(1.7, result.tripDistanceKm, 0.05)
+        assertEquals(6, result.tripDurationMinutes)
+    }
 }

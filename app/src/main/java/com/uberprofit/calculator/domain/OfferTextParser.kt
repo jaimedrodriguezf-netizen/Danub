@@ -139,10 +139,10 @@ class OfferTextParser {
             }
         }.toList()
 
-        // Deduplicate consecutive identical durations (e.g. [14, 14] -> [14])
-        // BUT preserve two equal durations when there are distinct legs/distances (e.g. 7 min (1.9km) + 7 min (1.4km))
+        // Deduplicate consecutive identical durations (e.g. [14, 14] -> [14] from repeated layout view)
+        // BUT preserve equal durations when there are distinct legs/distances (e.g. 6 min (1.0km) + 6 min (1.7km))
         val distinctDurations = ArrayList<Int>()
-        if (allDurations.size == 2 && distinctDistances.size >= 2) {
+        if (distinctDistances.size >= 2 && allDurations.size >= 2) {
             distinctDurations.addAll(allDurations)
         } else {
             for (t in allDurations) {
@@ -377,7 +377,11 @@ class OfferTextParser {
         if (estimatedRatePerKm != null && estimatedRatePerKm > 0.0 && totalDist > 0.0) {
             val isMissingDistanceLeg = distinctDurations.size > sanitizedDistances.size
             val expectedPay = totalDist * estimatedRatePerKm
-            if (!isMissingDistanceLeg && (pay > expectedPay * 3.5 || pay < expectedPay * 0.25)) {
+            // Check if any other explicit pay candidate matches the expected fare (e.g. $1.56 when background had $47)
+            val matchingCandidate = explicitPayValues.firstOrNull { Math.abs(it - expectedPay) <= expectedPay * 0.35 }
+            if (matchingCandidate != null) {
+                pay = matchingCandidate
+            } else if (!isMissingDistanceLeg && (pay > expectedPay * 3.5 || pay < expectedPay * 0.25)) {
                 val isExplicitPay = explicitPayValues.isNotEmpty()
                 if (isExplicitPay && totalDist >= 10.0 && Math.abs((totalDist / 10.0) * estimatedRatePerKm - pay) < expectedPay * 0.5) {
                     totalDist = Math.round((totalDist / 10.0) * 10.0) / 10.0
