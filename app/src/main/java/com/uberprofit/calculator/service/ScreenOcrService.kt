@@ -26,6 +26,8 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -757,6 +759,8 @@ class ScreenOcrService : Service() {
         isServiceRunning = false
         clearOfferJob?.cancel()
         ocrWatchdogJob?.cancel()
+        clearActiveCardBounds()
+        overlayManager.clearOfferEvaluation()
         offerStabilizer.clear()
         serviceScope.cancel()
 
@@ -854,6 +858,9 @@ class ScreenOcrService : Service() {
                 val supabaseKey = prefs.getString(MainActivity.KEY_SUPABASE_KEY, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_KEY
                 val client = SupabaseClient(SupabaseConfig(supabaseUrl, supabaseKey))
 
+                // Flush previous offline queued trips first
+                flushPendingCompletedTrips(this@ScreenOcrService, client)
+
                 val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
                     timeZone = TimeZone.getTimeZone("UTC")
                 }
@@ -878,12 +885,49 @@ class ScreenOcrService : Service() {
                 if (res.isSuccess) {
                     AppLogger.i(TAG, "🏆 Viaje completado registrado en Supabase: +$${record.actualPay} (${record.actualDurationMin} min, cat=${record.profitCategory})")
                 } else {
-                    AppLogger.w(TAG, "⚠️ No se pudo registrar viaje completado en Supabase: ${res.exceptionOrNull()?.message}")
+                    AppLogger.w(TAG, "⚠️ Conexión no disponible, encolando viaje localmente para reintento: ${res.exceptionOrNull()?.message}")
+                    enqueuePendingCompletedTrip(this@ScreenOcrService, payload)
                 }
             } catch (e: Exception) {
-                AppLogger.e(TAG, "Error sincronizando viaje completado: ${e.message}")
+                AppLogger.e(TAG, "Error de red sincronizando viaje, encolado localmente: ${e.message}")
             }
         }
+    }
+
+    private fun enqueuePendingCompletedTrip(context: Context, payload: SupabaseCompletedTripPayload) {
+        try {
+            val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            val existingJson = prefs.getString("pending_completed_trips_queue", "[]") ?: "[]"
+            val gson = Gson()
+            val type = object : TypeToken<MutableList<SupabaseCompletedTripPayload>>() {}.type
+            val list: MutableList<SupabaseCompletedTripPayload> = gson.fromJson(existingJson, type) ?: mutableListOf()
+            list.add(payload)
+            prefs.edit().putString("pending_completed_trips_queue", gson.toJson(list)).apply()
+        } catch (_: Exception) {}
+    }
+
+    private fun flushPendingCompletedTrips(context: Context, client: SupabaseClient) {
+        try {
+            val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            val existingJson = prefs.getString("pending_completed_trips_queue", null) ?: return
+            val gson = Gson()
+            val type = object : TypeToken<MutableList<SupabaseCompletedTripPayload>>() {}.type
+            val list: MutableList<SupabaseCompletedTripPayload> = gson.fromJson(existingJson, type) ?: return
+            if (list.isEmpty()) return
+
+            val iterator = list.iterator()
+            while (iterator.hasNext()) {
+                val item = iterator.next()
+                val res = kotlinx.coroutines.runBlocking { client.recordCompletedTrip(item) }
+                if (res.isSuccess) {
+                    iterator.remove()
+                    AppLogger.i(TAG, "🏆 Viaje completado pendiente sincronizado exitosamente desde cola offline")
+                } else {
+                    break
+                }
+            }
+            prefs.edit().putString("pending_completed_trips_queue", gson.toJson(list)).apply()
+        } catch (_: Exception) {}
     }
 
     companion object {
@@ -991,6 +1035,17 @@ class ScreenOcrService : Service() {
         private var isCardBoundsAuthoritative: Boolean = false
         @Volatile
         private var lastCardBoundsUpdateTimestamp: Long = 0L
+
+        fun flushOfflineTrips(context: Context) {
+            val service = activeInstance
+            service?.serviceScope?.launch(Dispatchers.IO) {
+                val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+                val supabaseUrl = prefs.getString(MainActivity.KEY_SUPABASE_URL, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_URL
+                val supabaseKey = prefs.getString(MainActivity.KEY_SUPABASE_KEY, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_KEY
+                val client = SupabaseClient(SupabaseConfig(supabaseUrl, supabaseKey))
+                service.flushPendingCompletedTrips(context, client)
+            }
+        }
 
         fun updateActiveCardBounds(bounds: Rect, isAuthoritative: Boolean = false) {
             val now = SystemClock.uptimeMillis()

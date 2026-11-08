@@ -1164,6 +1164,8 @@ class UberAccessibilityService : AccessibilityService() {
         if (activeInstance == this) activeInstance = null
         clearOfferJob?.cancel()
         stopCardWatchdog()
+        ScreenOcrService.clearActiveCardBounds()
+        overlayManager.clearOfferEvaluation()
         overlayManager.setUberForeground(false)
         serviceScope.cancel()
     }

@@ -790,6 +790,7 @@ class MainActivity : AppCompatActivity() {
         updatePermissionStatus()
         updateShiftInfoDisplay()
         checkAndRetryPendingShiftSync()
+        ScreenOcrService.flushOfflineTrips(this)
         if (Settings.canDrawOverlays(this)) {
             OverlayManager.getInstance(this).ensureHudAttached()
         }

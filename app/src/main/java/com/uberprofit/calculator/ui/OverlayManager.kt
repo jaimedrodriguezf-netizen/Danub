@@ -33,6 +33,8 @@ import com.uberprofit.calculator.service.ScreenOcrService
 import com.uberprofit.calculator.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.google.gson.Gson
@@ -45,6 +47,7 @@ class OverlayManager(context: Context) {
     private val appContext = context.applicationContext
     private val windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val overlayScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private var hudView: View? = null
     private val cardBorderOverlay = CardBorderOverlay(appContext)
@@ -1060,7 +1063,7 @@ class OverlayManager(context: Context) {
             btnVoteNegative?.text = "👎"
         }, 2000L)
 
-        CoroutineScope(Dispatchers.IO).launch {
+        overlayScope.launch {
             try {
                 val prefs = appContext.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
                 val supabaseUrl = prefs.getString(MainActivity.KEY_SUPABASE_URL, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_URL
@@ -1225,6 +1228,19 @@ class OverlayManager(context: Context) {
             val color = if (isOffer) COLOR_EMERALD else COLOR_PRIMARY_BLUE
             updateStatus(if (isOffer) "🚗 OFERTA DETECTADA" else status, color, source, text)
         }
+    }
+
+    fun destroy() {
+        overlayScope.cancel()
+        cardBorderOverlay.destroy()
+        mainHandler.removeCallbacksAndMessages(null)
+        if (isHudAttached) {
+            try {
+                windowManager.removeView(hudView)
+            } catch (_: Exception) {}
+            isHudAttached = false
+        }
+        hudView = null
     }
 
     companion object {

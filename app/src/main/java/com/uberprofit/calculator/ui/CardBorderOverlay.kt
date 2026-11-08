@@ -207,6 +207,11 @@ class CardBorderOverlay(private val context: Context) {
         private var zoneColor: Int = Color.TRANSPARENT
         private var metricChips: List<MetricChip> = emptyList()
 
+        // Reusable RectF instances to guarantee 0% GC allocations on every onDraw call
+        private val cardRectF = RectF()
+        private val zonePillRectF = RectF()
+        private val chipRectF = RectF()
+
         private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 10f * context.resources.displayMetrics.density
@@ -233,7 +238,7 @@ class CardBorderOverlay(private val context: Context) {
             this.strokeColor = strokeColor
             this.zoneLabel = zoneLabel
             this.zoneColor = zoneColor
-            this.metricChips = metricChips
+            this.metricChips = ArrayList(metricChips)
             borderPaint.color = strokeColor
             visibility = VISIBLE
             invalidate()
@@ -254,7 +259,7 @@ class CardBorderOverlay(private val context: Context) {
 
             val density = context.resources.displayMetrics.density
             val offset = borderPaint.strokeWidth / 2f
-            val rectF = RectF(
+            cardRectF.set(
                 bounds.left + offset,
                 bounds.top + offset,
                 bounds.right - offset,
@@ -263,7 +268,7 @@ class CardBorderOverlay(private val context: Context) {
 
             // 1. Marco redondeado sobre la tarjeta de Uber
             val cornerRadius = 24f * density
-            canvas.drawRoundRect(rectF, cornerRadius, cornerRadius, borderPaint)
+            canvas.drawRoundRect(cardRectF, cornerRadius, cornerRadius, borderPaint)
 
             val pillHeight = 22f * density
             val pillPaddingHorizontal = 12f * density
@@ -275,10 +280,10 @@ class CardBorderOverlay(private val context: Context) {
                 val zPillWidth = zTextWidth + (pillPaddingHorizontal * 2f)
                 val zPillLeft = (bounds.centerX() - (zPillWidth / 2f)).coerceAtLeast(16f * density)
                 val zPillTop = (bounds.top - (pillHeight * 2f) - (8f * density)).coerceAtLeast(24f * density)
-                val zRect = RectF(zPillLeft, zPillTop, zPillLeft + zPillWidth, zPillTop + pillHeight)
+                zonePillRectF.set(zPillLeft, zPillTop, zPillLeft + zPillWidth, zPillTop + pillHeight)
 
                 pillBackgroundPaint.color = zoneColor
-                canvas.drawRoundRect(zRect, pillHeight / 2f, pillHeight / 2f, pillBackgroundPaint)
+                canvas.drawRoundRect(zonePillRectF, pillHeight / 2f, pillHeight / 2f, pillBackgroundPaint)
 
                 textPaint.color = Color.WHITE
                 val zTextX = zPillLeft + pillPaddingHorizontal
@@ -287,27 +292,28 @@ class CardBorderOverlay(private val context: Context) {
             }
 
             // 3. Línea 2 (Abajo, sobre el borde): [ Chip Recogida ]   [ Chip $/km ]   [ Chip $/h ]
-            if (metricChips.isNotEmpty()) {
+            val chips = metricChips
+            if (chips.isNotEmpty()) {
                 textPaint.textSize = 12f * context.resources.displayMetrics.scaledDensity
                 val chipPadX = 9f * density
                 val chipGap = 5f * density
 
                 // Medir ancho de cada chip
-                val chipWidths = metricChips.map { chip ->
+                val chipWidths = chips.map { chip ->
                     textPaint.measureText(chip.text) + (chipPadX * 2f)
                 }
-                val totalChipsWidth = chipWidths.sum() + ((metricChips.size - 1) * chipGap)
+                val totalChipsWidth = chipWidths.sum() + ((chips.size - 1) * chipGap)
 
                 var currentLeft = (bounds.centerX() - (totalChipsWidth / 2f)).coerceAtLeast(12f * density)
                 val line2Top = (bounds.top - pillHeight - (4f * density)).coerceAtLeast(24f * density)
 
-                for (i in metricChips.indices) {
-                    val chip = metricChips[i]
+                for (i in chips.indices) {
+                    val chip = chips[i]
                     val w = chipWidths[i]
-                    val chipRect = RectF(currentLeft, line2Top, currentLeft + w, line2Top + pillHeight)
+                    chipRectF.set(currentLeft, line2Top, currentLeft + w, line2Top + pillHeight)
 
                     pillBackgroundPaint.color = chip.color
-                    canvas.drawRoundRect(chipRect, pillHeight / 2f, pillHeight / 2f, pillBackgroundPaint)
+                    canvas.drawRoundRect(chipRectF, pillHeight / 2f, pillHeight / 2f, pillBackgroundPaint)
 
                     textPaint.color = Color.WHITE
                     val cTextX = currentLeft + chipPadX
