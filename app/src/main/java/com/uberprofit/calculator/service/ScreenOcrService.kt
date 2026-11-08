@@ -69,6 +69,8 @@ class ScreenOcrService : Service() {
     private val calculator = TripProfitabilityCalculator()
     private val anchorValidator = OfferCardAnchorValidator()
     private val roiCalculator = ScreenRoiCalculator()
+    @Volatile
+    private var lastUsedCropRatio: Float = ScreenRoiCalculator.DEFAULT_TOP_CROP_RATIO
     private lateinit var overlayManager: OverlayManager
 
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -350,7 +352,8 @@ class ScreenOcrService : Service() {
 
                     // Exclude HUD overlay bounding box and sort lines vertically by geometric top coordinate
                     val hudBounds = overlayManager.getHudBounds()
-                    val roiTop = (captureHeight * roiCalculator.topCropRatio).toInt()
+                    val isInsideUber = throttlePolicy.isUberForeground
+                    val roiTop = (captureHeight * lastUsedCropRatio).toInt()
 
                     val cleanLines = ArrayList<com.google.mlkit.vision.text.Text.Line>()
                     for (block in visionText.textBlocks) {
@@ -371,16 +374,20 @@ class ScreenOcrService : Service() {
 
                     val fullText = cleanLines.joinToString("\n") { it.text }.trim()
 
-                    // Identify the true card lines (from fare/type to Aceptar) located in bottom half
+                    // Identify the true card lines (from fare/type to Aceptar)
                     if (cleanLines.isNotEmpty() && anchorValidator.isOfferCardPresent(fullText)) {
-                        val roiTopEff = (captureHeight * roiCalculator.topCropRatio).toInt()
+                        val roiTopEff = (captureHeight * lastUsedCropRatio).toInt()
                         val scaleToScreen = screenWidth.toFloat() / captureWidth.toFloat()
 
-                        // Card lines are located in the lower half of the screen (BottomSheet region)
-                        val candidateLines = cleanLines.filter { line ->
-                            val b = line.boundingBox ?: return@filter false
-                            val screenTop = (b.top + roiTopEff) * scaleToScreen
-                            screenTop >= (screenHeight * 0.42f)
+                        // Card lines are located in the lower half if inside Uber, or anywhere if in Maps/Waze overlay
+                        val candidateLines = if (isInsideUber) {
+                            cleanLines.filter { line ->
+                                val b = line.boundingBox ?: return@filter false
+                                val screenTop = (b.top + roiTopEff) * scaleToScreen
+                                screenTop >= (screenHeight * 0.42f)
+                            }
+                        } else {
+                            cleanLines
                         }
 
                         // Filter out map POIs/street names above the true offer card by anchoring to the first vehicle/fare header line
@@ -531,7 +538,11 @@ class ScreenOcrService : Service() {
             buffer.rewind()
             cached.copyPixelsFromBuffer(buffer)
 
-            val roi = roiCalculator.calculateOfferCardRoi(captureWidth, captureHeight)
+            val isInsideUber = throttlePolicy.isUberForeground
+            val effectiveCropRatio = if (isInsideUber) ScreenRoiCalculator.DEFAULT_TOP_CROP_RATIO else 0.04f
+            lastUsedCropRatio = effectiveCropRatio
+
+            val roi = roiCalculator.calculateOfferCardRoi(captureWidth, captureHeight, customCropRatio = effectiveCropRatio)
             if (roi.height > 0 && roi.top >= 0 && roi.width > 0 && (roi.top + roi.height <= captureHeight) && (roi.left + roi.width <= targetWidth)) {
                 Bitmap.createBitmap(cached, roi.left, roi.top, roi.width, roi.height)
             } else {

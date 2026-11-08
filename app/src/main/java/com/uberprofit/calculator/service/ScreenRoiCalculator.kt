@@ -23,12 +23,13 @@ class ScreenRoiCalculator(
         const val DEFAULT_TOP_CROP_RATIO = 0.42f
     }
 
-    fun calculateOfferCardRoi(width: Int, height: Int): ScreenRoi {
+    fun calculateOfferCardRoi(width: Int, height: Int, customCropRatio: Float? = null): ScreenRoi {
         if (width <= 0 || height <= 0) {
             return ScreenRoi(0, 0, 0, 0)
         }
 
-        val top = (height * topCropRatio).roundToInt().coerceIn(0, height)
+        val effectiveRatio = customCropRatio ?: topCropRatio
+        val top = (height * effectiveRatio).roundToInt().coerceIn(0, height)
         val roiHeight = height - top
 
         return ScreenRoi(

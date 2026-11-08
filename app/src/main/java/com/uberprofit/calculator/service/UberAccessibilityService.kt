@@ -114,6 +114,8 @@ class UberAccessibilityService : AccessibilityService() {
             if (bounds.width() > 180 && bounds.height() > 180) {
                 ScreenOcrService.updateActiveCardBounds(bounds, isAuthoritative = true)
             }
+            ScreenOcrService.setUberAppActive(true)
+            overlayManager.setUberForeground(true)
             ScreenOcrService.triggerBurstMode(durationMs = 3000L)
             startCardWatchdog()
         } else if (overlayManager.isOfferActive && event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
