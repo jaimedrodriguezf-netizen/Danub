@@ -789,6 +789,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         updatePermissionStatus()
         updateShiftInfoDisplay()
+        checkAndRetryPendingShiftSync()
         if (Settings.canDrawOverlays(this)) {
             OverlayManager.getInstance(this).ensureHudAttached()
         }
@@ -1324,28 +1325,8 @@ class MainActivity : AppCompatActivity() {
 
                     updateShiftInfoDisplay()
 
-                    // Sincronización idempotente (UPSERT) a Supabase: nunca duplica
-                    lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                        try {
-                            val client = getSupabaseClient()
-                            val payload = SupabaseDriverShiftPayload(
-                                date = todayStr,
-                                initialOdometerKm = odoVal,
-                                fuelExpenseCash = fuelVal,
-                                notes = "Turno iniciado desde Danub",
-                                appVersion = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                                deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})"
-                            )
-                            val res = client.recordDriverShift(payload)
-                            if (res.isSuccess) {
-                                com.uberprofit.calculator.util.AppLogger.i("TURNO", "✅ Turno guardado en Supabase sin duplicar (Odómetro: $odoVal km, Gasolina: $$fuelVal)")
-                            } else {
-                                com.uberprofit.calculator.util.AppLogger.w("TURNO", "⚠️ No se pudo sincronizar turno: ${res.exceptionOrNull()?.message}")
-                            }
-                        } catch (e: Exception) {
-                            com.uberprofit.calculator.util.AppLogger.e("TURNO", "Error al enviar turno a Supabase: ${e.message}")
-                        }
-                    }
+                    // Sincronización idempotente (UPSERT) a Supabase con reintento offline automático
+                    syncDriverShiftToSupabase(todayStr, odoVal, fuelVal)
                     Toast.makeText(this, "Datos de turno guardados 🚗", Toast.LENGTH_SHORT).show()
                 }
             } else {
@@ -1357,6 +1338,50 @@ class MainActivity : AppCompatActivity() {
         }
 
         dialog.show()
+    }
+
+    private fun syncDriverShiftToSupabase(todayStr: String, odoVal: Double?, fuelVal: Double?) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_SHIFT_SYNC_PENDING, true).apply()
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val client = getSupabaseClient()
+                val payload = SupabaseDriverShiftPayload(
+                    date = todayStr,
+                    initialOdometerKm = odoVal,
+                    fuelExpenseCash = fuelVal,
+                    notes = "Turno iniciado desde Danub",
+                    appVersion = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})"
+                )
+                val res = client.recordDriverShift(payload)
+                if (res.isSuccess) {
+                    prefs.edit().putBoolean(KEY_SHIFT_SYNC_PENDING, false).apply()
+                    com.uberprofit.calculator.util.AppLogger.i("TURNO", "✅ Turno guardado en Supabase sin duplicar (Odómetro: $odoVal km, Gasolina: $$fuelVal)")
+                } else {
+                    com.uberprofit.calculator.util.AppLogger.w("TURNO", "⚠️ Conexión no disponible, pendiente de reintento: ${res.exceptionOrNull()?.message}")
+                }
+            } catch (e: Exception) {
+                com.uberprofit.calculator.util.AppLogger.w("TURNO", "⚠️ Error de red en sincronización de turno (pendiente): ${e.message}")
+            }
+        }
+    }
+
+    private fun checkAndRetryPendingShiftSync() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_SHIFT_SYNC_PENDING, false)) return
+
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+        val savedDate = prefs.getString(KEY_SHIFT_DATE, null)
+        if (savedDate == todayStr) {
+            val odo = prefs.getFloat(KEY_SHIFT_ODOMETER, -1f).takeIf { it >= 0f }?.toDouble()
+            val fuel = prefs.getFloat(KEY_SHIFT_FUEL_CASH, -1f).takeIf { it >= 0f }?.toDouble()
+            if (odo != null || fuel != null) {
+                com.uberprofit.calculator.util.AppLogger.i("TURNO", "🔄 Reintentando sincronización de turno pendiente...")
+                syncDriverShiftToSupabase(todayStr, odo, fuel)
+            }
+        }
     }
 
     private fun updateShiftInfoDisplay() {
@@ -1889,6 +1914,7 @@ class MainActivity : AppCompatActivity() {
         const val KEY_DANGER_ZONES = "danger_zones"
         const val KEY_GOOD_ZONES = "good_zones"
         const val KEY_SHIFT_DATE = "shift_date"
+        const val KEY_SHIFT_SYNC_PENDING = "shift_sync_pending"
         const val KEY_SHIFT_ODOMETER = "shift_odometer"
         const val KEY_SHIFT_FUEL_CASH = "shift_fuel_cash"
 

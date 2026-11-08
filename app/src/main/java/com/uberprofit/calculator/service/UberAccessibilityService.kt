@@ -35,6 +35,14 @@ class UberAccessibilityService : AccessibilityService() {
     private var lastProcessedText: String? = null
     private var clearOfferJob: Job? = null
     private var wasUberInForeground = false
+    private var lastThirdPartyWindowCheck = 0L
+    private var lastWindowsQueryTimestamp = 0L
+
+    private fun isNavigationOrMapPackage(pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        val lower = pkg.lowercase(java.util.Locale.US)
+        return lower.contains("maps") || lower.contains("waze") || lower.contains("navigation") || lower.contains("here")
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -60,6 +68,23 @@ class UberAccessibilityService : AccessibilityService() {
 
         val eventPkg = event.packageName?.toString().orEmpty()
         val isUber = isUberPackage(eventPkg)
+        val isNavOrSystem = isNavigationOrMapPackage(eventPkg) || eventPkg.contains("systemui")
+
+        // Battery Guard: Immediately bypass non-essential high-frequency events from unrelated third-party apps (social media, browser, chat)
+        if (!isUber && !isNavOrSystem) {
+            val isHighFrequency = event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
+                                  event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
+                                  event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED
+            if (isHighFrequency) {
+                return
+            }
+            val nowMs = SystemClock.uptimeMillis()
+            if (nowMs - lastThirdPartyWindowCheck < 350L) {
+                return
+            }
+            lastThirdPartyWindowCheck = nowMs
+        }
+
         val hasOfferHint = if (isUber) eventContainsOfferHint(event) else false
 
         // Auto-dismiss anti-screenshot warning dialogs from Uber
@@ -798,6 +823,12 @@ class UberAccessibilityService : AccessibilityService() {
         }
 
         // 1. Priority: Floating Overlay Window (Uber widget floating over Google Maps / Waze)
+        val now = SystemClock.uptimeMillis()
+        if (!isUberForeground && (now - lastWindowsQueryTimestamp < 300L)) {
+            return null
+        }
+        lastWindowsQueryTimestamp = now
+
         try {
             val screenWindows = windows
             for (window in screenWindows) {
