@@ -620,10 +620,11 @@ class UberAccessibilityService : AccessibilityService() {
     private fun hasOfferKeyword(text: String): Boolean {
         if (text.isBlank()) return false
         val lower = text.lowercase()
-        return lower == "aceptar" ||
-               lower == "accept" ||
+        return lower.contains("aceptar") ||
+               lower.contains("accept") ||
                lower.contains("toca para aceptar") ||
                lower.contains("me interesa") ||
+               lower.contains("interesa") ||
                lower.contains("radar de solicitud") ||
                lower.contains("radar") ||
                lower.contains("solicitud de viaje") ||
@@ -638,8 +639,12 @@ class UberAccessibilityService : AccessibilityService() {
                lower.contains("confort") ||
                lower.contains("black") ||
                lower.contains("exclusivo") ||
+               lower.contains("exclusiva") ||
                lower.contains("prioritario") ||
                lower.contains("priority") ||
+               lower.contains("planet") ||
+               lower.contains("green") ||
+               lower.contains("rideshare") ||
                (lower.contains("$") && (lower.contains("km") || lower.contains("min")))
     }
 
@@ -675,6 +680,7 @@ class UberAccessibilityService : AccessibilityService() {
         if (hasOffer) {
             ScreenOcrService.triggerBurstMode(durationMs = 2500L)
             ScreenOcrService.requestImmediateScan()
+            return true
         }
 
         val isCompletedTrip = combined.contains("calificar al usuario") ||
@@ -869,6 +875,9 @@ class UberAccessibilityService : AccessibilityService() {
         val knownIds = listOf(
             "com.ubercab.driver:id/primary_touch_area",
             "com.ubercab.driver:id/driver_offers_job_board_recycler_view",
+            "com.ubercab.driver:id/ub__trip_request",
+            "com.ubercab.driver:id/ub__action_button",
+            "com.ubercab.driver:id/ub__accept_button",
             "primary_touch_area",
             "driver_offers_job_board_recycler_view"
         )
@@ -912,12 +921,15 @@ class UberAccessibilityService : AccessibilityService() {
         val text = node.text?.toString()?.lowercase().orEmpty()
         val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
 
-        val isOfferMarker = text == "aceptar" || text == "accept" || text.contains("toca para aceptar") ||
+        val isOfferMarker = text.contains("aceptar") || text.contains("accept") || text.contains("toca para aceptar") ||
                             text.contains("me interesa") || text.contains("interesa") ||
+                            text.contains("exclusivo") || text.contains("exclusiva") ||
                             text.contains("uberx") || text.contains("priority") || text.contains("flash") ||
                             text.contains("comfort") || text.contains("confort") || text.contains("moto") ||
                             text.contains("black") || text.contains("promo") || text.contains("entrega") ||
-                            desc == "aceptar" || desc.contains("toca para aceptar") || desc.contains("me interesa")
+                            text.contains("planet") || text.contains("green") || text.contains("rideshare") ||
+                            desc.contains("aceptar") || desc.contains("accept") || desc.contains("toca para aceptar") ||
+                            desc.contains("me interesa") || desc.contains("interesa") || desc.contains("exclusivo")
 
         if (isOfferMarker) {
             var card = node

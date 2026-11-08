@@ -558,7 +558,6 @@ class ScreenOcrService : Service() {
 
     private fun analyzeScreenText(text: String) {
         if (text == lastProcessedText && overlayManager.isOfferActive) return
-        lastProcessedText = text
 
         serviceScope.launch(Dispatchers.Default) {
             try {
@@ -575,6 +574,7 @@ class ScreenOcrService : Service() {
 
                 when (stabilization) {
                     is StabilizationResult.Publish -> {
+                        lastProcessedText = text
                         val evaluation = stabilization.evaluation
                         clearOfferJob?.cancel()
                         throttlePolicy.isOfferActive = true
@@ -600,12 +600,15 @@ class ScreenOcrService : Service() {
                         )
                     }
                     is StabilizationResult.Retain -> {
+                        lastProcessedText = text
                         // Keep HUD stable with current best reading, do not flicker!
                         clearOfferJob?.cancel()
                         throttlePolicy.isOfferActive = true
                         AppLogger.d(TAG, "🔒 Oferta estable en pantalla: reteniendo lectura actual para evitar parpadeo")
                     }
                     is StabilizationResult.Discrepancy -> {
+                        // Reset lastProcessedText so confirming frame with identical text is not dropped!
+                        lastProcessedText = ""
                         AppLogger.w(
                             TAG,
                             "⚠️ Discrepancia OCR en misma tarjeta: actual=$${stabilization.current.offer.pay}, candidata=$${stabilization.candidate.offer.pay}. Esperando confirmación..."
@@ -614,6 +617,7 @@ class ScreenOcrService : Service() {
                     }
                 }
             } catch (e: IllegalArgumentException) {
+                lastProcessedText = text
                 // No es una oferta completa: clasificar estado de la pantalla
                 val lower = text.lowercase()
 

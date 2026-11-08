@@ -141,6 +141,22 @@ class OfferStabilizerTest {
     }
 
     @Test
+    fun testNewOfferArrivingAfterInterFrameGapPublishesImmediately() {
+        val firstOffer = createEvaluation(pay = 5.37, totalDist = 15.1, totalDur = 22)
+        stabilizer.process(firstOffer, nowMs = 1000L)
+
+        // 3.5 seconds later (previous offer expired or was skipped), an exclusive offer arrives ($3.59)
+        // With > 2.5s gap, previous offer is no longer actively on screen and new complete offer must publish immediately
+        val exclusiveOffer = createEvaluation(pay = 3.59, totalDist = 13.3, totalDur = 25)
+        val result = stabilizer.process(exclusiveOffer, nowMs = 4500L)
+
+        assertTrue("Oferta nueva tras pausa inter-frame (>2.5s) debe publicarse de inmediato sin discrepancia", result is StabilizationResult.Publish)
+        val publish = result as StabilizationResult.Publish
+        assertEquals(3.59, publish.evaluation.offer.pay, 0.001)
+        assertEquals(exclusiveOffer, stabilizer.currentBestEvaluation)
+    }
+
+    @Test
     fun testOfferWindowExpirationResetsStabilizerForNextOffer() {
         val eval1 = createEvaluation(pay = 3.00, totalDist = 5.0, totalDur = 15)
         stabilizer.process(eval1, nowMs = 1000L)

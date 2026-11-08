@@ -84,8 +84,10 @@ class OfferStabilizer(
             return StabilizationResult.Retain(current)
         }
 
-        // Case 1: No current active offer, or previous offer window has expired
-        if (current == null || (nowMs - currentOfferLastSeenMs > offerWindowMs)) {
+        // Case 1: No current active offer, previous offer window expired,
+        // OR inter-frame gap > MAX_INTER_FRAME_GAP_MS (previous offer no longer active on screen)
+        val timeSinceLastSeen = nowMs - currentOfferLastSeenMs
+        if (current == null || (timeSinceLastSeen > offerWindowMs) || (timeSinceLastSeen > MAX_INTER_FRAME_GAP_MS && !isSameOfferCard(current, evaluation))) {
             currentBestEvaluation = evaluation
             currentOfferFirstSeenMs = nowMs
             currentOfferLastSeenMs = nowMs
@@ -147,6 +149,7 @@ class OfferStabilizer(
 
     companion object {
         const val DEFAULT_OFFER_WINDOW_MS = 14_000L
+        const val MAX_INTER_FRAME_GAP_MS = 2500L
         const val MIN_COMPLETENESS_SCORE = 15
     }
 }

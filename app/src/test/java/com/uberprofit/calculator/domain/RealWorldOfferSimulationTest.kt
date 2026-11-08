@@ -225,4 +225,64 @@ class RealWorldOfferSimulationTest {
         assertEquals(25, evaluation.metrics.totalDurationMinutes)
         assertEquals(Category.POOR, evaluation.category)
     }
+
+    @Test
+    fun testRealWorldExclusiveReport_95f6f368_3_59_KennedyAceptar() {
+        val ocr = """
+            Ruta
+            2 UberX Exclusivo
+            X
+            ${'$'}3.59
+            25 min 13.3 kmn${'$'}0.27/km est.
+            Identidad digital verificada o Tarje...
+            LAI
+            4.83 (255) 9 +${'$'}0.60 incluido
+            na)
+            A6 min (2.8 km) de distancia
+            Diego Ladrón de Guevara, Itchimbía
+            Ur
+            Viaje: 19 min (10.5 km)
+            de
+            Fray Leonardo Murialdo E9-170,
+            Ar
+            Kennedy
+            Aceptar
+            CTO Chil
+        """.trimIndent()
+
+        val evaluation = calculator.evaluateOfferText(ocr, driverConfig)
+
+        assertEquals(3.59, evaluation.offer.pay, 0.001)
+        assertEquals(13.3, evaluation.metrics.totalDistanceKm, 0.05)
+        assertEquals(25, evaluation.metrics.totalDurationMinutes)
+        assertEquals(Category.POOR, evaluation.category)
+    }
+
+    @Test
+    fun testRealWorldExclusiveReport_652c866a_5_57_GuamaniAceptar() {
+        val ocr = """
+            Uber Priority Exclusivo
+            X
+            ${'$'}5.57
+            32 min •15.9 kmn•${'$'}0.35/km est.
+            Identidad digital verificada o Tarje...
+            Co
+            ★ 4.87 (231) 9 +${'$'}0.70 incluido
+            +${'$'}0.63 incluido para inicio de
+            A5 min (2.0 km) de distancia
+            García Moreno, San Juan
+            Viaje: 27 min (13.9 km)
+            Camilo Orejuela &, El Manantial,
+            Vi
+            Guamani
+            Aceptar
+        """.trimIndent()
+
+        val evaluation = calculator.evaluateOfferText(ocr, driverConfig)
+
+        assertEquals(5.57, evaluation.offer.pay, 0.001)
+        assertEquals(15.9, evaluation.metrics.totalDistanceKm, 0.05)
+        assertEquals(32, evaluation.metrics.totalDurationMinutes)
+        assertEquals(Category.POOR, evaluation.category)
+    }
 }
