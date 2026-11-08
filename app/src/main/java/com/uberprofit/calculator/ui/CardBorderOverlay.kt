@@ -82,13 +82,13 @@ class CardBorderOverlay(private val context: Context) {
             val maxPickupKm = costConfig.maxPickupDistanceKm
             val isDangerZone = safety?.matchedDangerZone != null
 
-            // Chip A: Recogida al cliente (Distancia y Minutos)
+            // Chip A: Recogida al cliente (Distancia y Minutos adaptados al tráfico real de Quito)
             val pDist = evaluation.offer.pickupDistanceKm
             val pMin = evaluation.offer.pickupDurationMinutes
             val pickupColor = when {
                 isDangerZone -> Color.parseColor("#EF4444")
-                pDist > 0.0 && pDist <= maxPickupKm && pMin <= 5 -> Color.parseColor("#10B981") // Rápido (Verde)
-                (pDist > 0.0 && pDist <= maxPickupKm * 1.3) || (pMin in 1..8) -> Color.parseColor("#F59E0B") // Aceptable (Ámbar)
+                (pDist > 0.0 && pDist <= 2.2) || (pMin in 1..6) -> Color.parseColor("#10B981") // Rápido / Cerca (Verde)
+                (pDist > 0.0 && pDist <= 3.8) || (pMin in 1..11) -> Color.parseColor("#F59E0B") // Aceptable / Normal (Ámbar)
                 else -> Color.parseColor("#EF4444") // Lejos (Rojo)
             }
             val pickupText = when {
@@ -102,8 +102,8 @@ class CardBorderOverlay(private val context: Context) {
             val grossPerKm = evaluation.metrics.grossRatePerKm
             val rateColor = when {
                 isDangerZone -> Color.parseColor("#EF4444")
-                grossPerKm >= targetPrice -> Color.parseColor("#10B981")        // Cumple objetivo (Verde)
-                grossPerKm >= (targetPrice * 0.85) -> Color.parseColor("#F59E0B") // Cerca (Ámbar)
+                grossPerKm >= (targetPrice * 0.95) -> Color.parseColor("#10B981")        // Cumple objetivo (Verde)
+                grossPerKm >= (targetPrice * 0.70) -> Color.parseColor("#F59E0B") // Aceptable (Ámbar)
                 else -> Color.parseColor("#EF4444")                              // Bajo (Rojo)
             }
             val rateText = String.format(Locale.US, "$%.2f/km", grossPerKm)
@@ -113,7 +113,7 @@ class CardBorderOverlay(private val context: Context) {
             val hourlyColor = when {
                 isDangerZone -> Color.parseColor("#EF4444")
                 hourly >= targetHourly -> Color.parseColor("#10B981")          // Cumple meta (Verde)
-                hourly >= (targetHourly * 0.80) -> Color.parseColor("#F59E0B") // Aceptable (Ámbar)
+                hourly >= (targetHourly * 0.60) -> Color.parseColor("#F59E0B") // Aceptable (Ámbar)
                 else -> Color.parseColor("#EF4444")                            // Bajo (Rojo)
             }
             val hourlyText = String.format(Locale.US, "$%.2f/h", hourly)

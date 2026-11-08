@@ -961,7 +961,7 @@ class OverlayManager(context: Context) {
         isOfferActive = false
         isAlertActive = false
         currentPendingIntent = null
-        lastEvaluation = null
+        // Retain lastEvaluation so sendQuickFeedback still attaches the trip evaluation if tapped
         cancelErrorCountdown()
         cardBorderOverlay.hideCardBorder()
         mainHandler.post {
