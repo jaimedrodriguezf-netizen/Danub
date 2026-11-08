@@ -1078,6 +1078,24 @@ class MainActivity : AppCompatActivity() {
         val etShiftFuel = dialogView.findViewById<EditText>(R.id.etShiftFuel)
         val btnSkipShift = dialogView.findViewById<Button>(R.id.btnSkipShift)
         val btnStartShift = dialogView.findViewById<Button>(R.id.btnStartShift)
+        val layoutCiclopaseoWarning = dialogView.findViewById<View>(R.id.layoutCiclopaseoWarning)
+        val tvCiclopaseoTitle = dialogView.findViewById<TextView>(R.id.tvCiclopaseoTitle)
+
+        val cal = java.util.Calendar.getInstance()
+        val isSunday = com.uberprofit.calculator.domain.QuitoCiclopaseoGuard.isSunday(cal)
+        val isCiclopaseoActiveNow = com.uberprofit.calculator.domain.QuitoCiclopaseoGuard.isCiclopaseoActive(cal)
+        if (isSunday) {
+            layoutCiclopaseoWarning?.visibility = View.VISIBLE
+            if (isCiclopaseoActiveNow) {
+                tvCiclopaseoTitle?.text = "🚲 Ciclopaseo Activo Ahora (08:00 - 16:00)"
+                layoutCiclopaseoWarning?.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#33EF4444"))
+            } else {
+                tvCiclopaseoTitle?.text = "🚲 Alerta: Ciclopaseo Hoy (08:00 - 16:00)"
+                layoutCiclopaseoWarning?.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#33EAB308"))
+            }
+        } else {
+            layoutCiclopaseoWarning?.visibility = View.GONE
+        }
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())

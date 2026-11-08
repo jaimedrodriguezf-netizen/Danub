@@ -57,6 +57,52 @@
         android:textColor="@color/text_secondary"
         android:textSize="12.5sp" />
 
+    <!-- Alerta Situacional: Ciclopaseo Dominical de Quito (Solo visible los domingos) -->
+    <LinearLayout
+        android:id="@+id/layoutCiclopaseoWarning"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_card_inner_rounded"
+        android:backgroundTint="#26EAB308"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="🚲"
+                android:textSize="18sp" />
+
+            <TextView
+                android:id="@+id/tvCiclopaseoTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="Alerta: Ciclopaseo Dominical (08:00 - 16:00)"
+                android:textColor="#FDE047"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvCiclopaseoDesc"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Eje Av. Amazonas y Centro Histórico cerrados para autos. Tráfico pesado en cruces Este-Oeste. Zonas recomendadas hoy: Valles (Cumbayá) o Corredor Occidental."
+            android:textColor="#FEF08A"
+            android:textSize="11.5sp" />
+    </LinearLayout>
+
     <!-- Campo 1: Odómetro Inicial -->
     <TextView
         android:layout_width="wrap_content"

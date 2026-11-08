@@ -325,5 +325,54 @@ class ProfitabilityCategorizerTest {
         val category = categorizer.categorize(goldTrip, config)
         assertEquals("Carrera corta oro debe ser promovida a GREAT", Category.GREAT, category)
     }
+
+    @Test
+    fun testCiclopaseoCorridor_lowRateTripDegradesVerdict() {
+        // Trip with netRatePerKm = 0.60, hourly = 13.0 (normally GOOD, but below premium 0.70 threshold)
+        val trip = CalculationMetrics(
+            pay = 4.00,
+            totalDistanceKm = 5.0,
+            totalDurationMinutes = 15,
+            operatingCost = 1.00,
+            netProfit = 3.00,
+            profitMarginPercentage = 75.0,
+            grossRatePerKm = 0.80,
+            netRatePerKm = 0.60,
+            effectiveHourlyRate = 13.0
+        )
+        val ciclopaseoSafety = SafetyEvaluation(
+            isSafe = true,
+            flags = emptyList(),
+            isCiclopaseoCorridor = true
+        )
+
+        val category = categorizer.categorize(trip, config, ciclopaseoSafety)
+        // Standard category would be GOOD, but due to Ciclopaseo bottleneck it must degrade to ACCEPTABLE
+        assertEquals(Category.ACCEPTABLE, category)
+    }
+
+    @Test
+    fun testCiclopaseoCorridor_premiumRatePreservesVerdict() {
+        // High surge/premium trip with netRatePerKm >= 0.75 (pays enough to justify detour)
+        val premiumTrip = CalculationMetrics(
+            pay = 5.50,
+            totalDistanceKm = 5.0,
+            totalDurationMinutes = 15,
+            operatingCost = 1.00,
+            netProfit = 4.50,
+            profitMarginPercentage = 81.0,
+            grossRatePerKm = 1.10,
+            netRatePerKm = 0.90,
+            effectiveHourlyRate = 18.0
+        )
+        val ciclopaseoSafety = SafetyEvaluation(
+            isSafe = true,
+            flags = emptyList(),
+            isCiclopaseoCorridor = true
+        )
+
+        val category = categorizer.categorize(premiumTrip, config, ciclopaseoSafety)
+        assertEquals(Category.GREAT, category)
+    }
 }
 

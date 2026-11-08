@@ -133,6 +133,7 @@ data class SafetyEvaluation(
     val matchedExclusiveZone: String? = null,
     val isExclusiveZoneActive: Boolean = false,
     val isOutsideExclusiveZone: Boolean = false,
+    val isCiclopaseoCorridor: Boolean = false,
     val isGoodDestination: Boolean = matchedGoodZone != null && matchedNoReturnZone == null && matchedDangerZone == null,
     val isMountainTerrain: Boolean = matchedMountainZone != null,
     val isNoReturnZone: Boolean = matchedNoReturnZone != null,
@@ -382,6 +383,8 @@ class SafetySecurityGuard(
             isOutsideExclusiveZone = isOutsideExclusiveZone
         )
 
+        val isCiclopaseo = QuitoCiclopaseoGuard.isCiclopaseoActive() && QuitoCiclopaseoGuard.touchesCiclopaseoCorridor(text)
+
         return SafetyEvaluation(
             isSafe = isSafe,
             flags = flags,
@@ -398,6 +401,7 @@ class SafetySecurityGuard(
             matchedExclusiveZone = matchedExclusiveZone,
             isExclusiveZoneActive = exclusiveZoneEnabled,
             isOutsideExclusiveZone = isOutsideExclusiveZone,
+            isCiclopaseoCorridor = isCiclopaseo,
             zoneTier = zoneTier,
             safetyLock = safetyLock
         )

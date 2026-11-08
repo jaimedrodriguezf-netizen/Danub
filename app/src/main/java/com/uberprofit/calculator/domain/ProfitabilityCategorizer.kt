@@ -82,6 +82,18 @@ class ProfitabilityCategorizer {
             finalCategory = Category.POOR
         }
 
+        // Ciclopaseo Dominical penalty (Domingos 08:00 - 16:00 en Quito):
+        // Trips touching the closed Av. Amazonas/Centro corridor suffer severe detour/bottleneck delays.
+        // Unless paying a premium rate (netPerKm >= 0.70), degrade verdict to prevent traffic trap.
+        if (safety?.isCiclopaseoCorridor == true && netPerKm < 0.70) {
+            finalCategory = when (finalCategory) {
+                Category.GREAT -> Category.GOOD
+                Category.GOOD -> Category.ACCEPTABLE
+                Category.ACCEPTABLE -> Category.POOR
+                Category.POOR, Category.UNKNOWN -> finalCategory
+            }
+        }
+
         return finalCategory
     }
 }

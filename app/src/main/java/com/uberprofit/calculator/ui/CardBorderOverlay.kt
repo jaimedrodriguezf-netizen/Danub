@@ -61,7 +61,12 @@ class CardBorderOverlay(private val context: Context) {
                 ?: safety?.matchedResidentialZone
                 ?: safety?.matchedMountainZone
 
+            val isCiclopaseo = safety?.isCiclopaseoCorridor == true ||
+                (com.uberprofit.calculator.domain.QuitoCiclopaseoGuard.isCiclopaseoActive() &&
+                 com.uberprofit.calculator.domain.QuitoCiclopaseoGuard.touchesCiclopaseoCorridor(evaluation.offer.rawText))
+
             val (zoneTag, zoneColor) = when {
+                isCiclopaseo -> "🚲 CICLOPASEO" to Color.parseColor("#EA580C")
                 safety?.matchedDangerZone != null -> "🔴 PELIGRO" to Color.parseColor("#EF4444")
                 safety?.matchedNoReturnZone != null -> "🚫 NO RETORNO" to Color.parseColor("#EA580C")
                 safety?.zoneTier == ZoneTier.COMMERCIAL_BARS -> "🟢 COMER" to Color.parseColor("#10B981")
@@ -69,7 +74,9 @@ class CardBorderOverlay(private val context: Context) {
                 else -> "🟢 ZONA" to Color.parseColor("#10B981")
             }
 
-            val zoneLabel = if (!sectorName.isNullOrBlank()) {
+            val zoneLabel = if (isCiclopaseo) {
+                "🚲 CICLOPASEO · CORREDOR CERRADO"
+            } else if (!sectorName.isNullOrBlank()) {
                 "$zoneTag · ${sectorName.uppercase(Locale.US)}"
             } else {
                 zoneTag
