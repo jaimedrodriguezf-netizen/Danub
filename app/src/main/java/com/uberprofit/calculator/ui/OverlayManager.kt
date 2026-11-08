@@ -54,29 +54,11 @@ class OverlayManager(context: Context) {
     @Volatile
     var isHudAttached = false
         private set
-    private var isCollapsed = false
     private var hudLayoutParams: WindowManager.LayoutParams? = null
 
-    // Views inside HUD
+    // Views inside HUD (Retained solely for the transparent floating report button & error categories)
     private var hudRootContainer: LinearLayout? = null
-    private var tvStatusBadge: TextView? = null
-    private var tvSourceBadge: TextView? = null
-    private var btnQuickFeedback: TextView? = null
-    private var btnToggleCollapse: TextView? = null
-    private var layoutOfferSection: View? = null
-    private var tvZonePill: TextView? = null
-    private var tvTimePill: TextView? = null
-    private var tvHourlyPill: TextView? = null
-    private var tvPickupPill: TextView? = null
-    private var tvNetProfit: TextView? = null
-    private var tvRateDetails: TextView? = null
-    private var tvContextBadge: TextView? = null
-    private var tvLiveStatusMessage: TextView? = null
-    private var btnOpenUberAction: Button? = null
     private var btnVoteNegative: TextView? = null
-    private var layoutOfferDetailsExpanded: View? = null
-    private var tvSafetyFullDetails: TextView? = null
-    private var tvOfferSummary: TextView? = null
 
     // Error Category Chips & Auto-submit
     private var layoutErrorCategories: View? = null
@@ -131,53 +113,17 @@ class OverlayManager(context: Context) {
         hudView = inflater.inflate(R.layout.overlay_unified_hud, null)
 
         hudRootContainer = hudView?.findViewById(R.id.hudRootContainer)
-        tvStatusBadge = hudView?.findViewById(R.id.tvStatusBadge)
-        tvSourceBadge = hudView?.findViewById(R.id.tvSourceBadge)
-        btnToggleCollapse = hudView?.findViewById(R.id.btnToggleCollapse)
-        layoutOfferSection = hudView?.findViewById(R.id.layoutOfferSection)
-        tvZonePill = hudView?.findViewById(R.id.tvZonePill)
-        tvTimePill = hudView?.findViewById(R.id.tvTimePill)
-        tvHourlyPill = hudView?.findViewById(R.id.tvHourlyPill)
-        tvPickupPill = hudView?.findViewById(R.id.tvPickupPill)
-        tvNetProfit = hudView?.findViewById(R.id.tvNetProfit)
-        tvRateDetails = hudView?.findViewById(R.id.tvRateDetails)
-        tvContextBadge = hudView?.findViewById(R.id.tvContextBadge)
-        tvLiveStatusMessage = hudView?.findViewById(R.id.tvLiveStatusMessage)
-        btnOpenUberAction = hudView?.findViewById(R.id.btnOpenUberAction)
-        btnQuickFeedback = hudView?.findViewById(R.id.btnQuickFeedback)
         btnVoteNegative = hudView?.findViewById(R.id.btnVoteNegative)
-        layoutOfferDetailsExpanded = hudView?.findViewById(R.id.layoutOfferDetailsExpanded)
-        tvSafetyFullDetails = hudView?.findViewById(R.id.tvSafetyFullDetails)
-        tvOfferSummary = hudView?.findViewById(R.id.tvOfferSummary)
-
-        val toggleDetailsAction = {
-            layoutOfferDetailsExpanded?.let { panel ->
-                val willShow = panel.visibility != View.VISIBLE
-                panel.visibility = if (willShow) View.VISIBLE else View.GONE
-            }
-            Unit
-        }
+        layoutErrorCategories = hudView?.findViewById(R.id.layoutErrorCategories)
+        tvErrorPrompt = hudView?.findViewById(R.id.tvErrorPrompt)
+        btnCategoryFare = hudView?.findViewById(R.id.btnCategoryFare)
+        btnCategoryRoute = hudView?.findViewById(R.id.btnCategoryRoute)
+        btnCategoryFrozen = hudView?.findViewById(R.id.btnCategoryFrozen)
+        btnCategoryCancel = hudView?.findViewById(R.id.btnCategoryCancel)
 
         attachDragAndClick(hudView)
-        attachDragAndClick(tvStatusBadge) { toggleCollapse() }
-        attachDragAndClick(btnToggleCollapse) { toggleCollapse() }
-        attachDragAndClick(tvZonePill, toggleDetailsAction)
-        attachDragAndClick(tvTimePill, toggleDetailsAction)
-        attachDragAndClick(tvHourlyPill, toggleDetailsAction)
-        attachDragAndClick(tvPickupPill, toggleDetailsAction)
         attachDragAndClick(btnVoteNegative) {
-            sendQuickFeedback(
-                isPositive = false,
-                errorCategory = "GENERAL_BUG",
-                driverNotes = "VOTE_NEGATIVE (Reporte instantáneo 1-tap)"
-            )
-        }
-        attachDragAndClick(btnQuickFeedback) {
-            sendQuickFeedback(
-                isPositive = false,
-                errorCategory = "GENERAL_BUG",
-                driverNotes = "VOTE_NEGATIVE (Reporte instantáneo 1-tap)"
-            )
+            promptErrorCategory()
         }
 
         val openFeedbackDialog = View.OnLongClickListener {
@@ -193,23 +139,6 @@ class OverlayManager(context: Context) {
             true
         }
         btnVoteNegative?.setOnLongClickListener(openFeedbackDialog)
-        btnQuickFeedback?.setOnLongClickListener(openFeedbackDialog)
-
-        // Permanent Vertical Dock: Initial idle neutral gray appearance
-        tvZonePill?.text = "🟢\nZONA"
-        tvZonePill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
-        tvZonePill?.setTextColor(COLOR_TEXT_MUTED)
-        tvTimePill?.text = "--\n/km"
-        tvTimePill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
-        tvTimePill?.setTextColor(COLOR_TEXT_MUTED)
-        tvHourlyPill?.text = "--\n/h"
-        tvHourlyPill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
-        tvHourlyPill?.setTextColor(COLOR_TEXT_MUTED)
-        tvPickupPill?.text = "⏱️\n--m"
-        tvPickupPill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
-        tvPickupPill?.setTextColor(COLOR_TEXT_MUTED)
-        layoutOfferSection?.visibility = View.VISIBLE
-        btnQuickFeedback?.visibility = View.GONE
 
         attachDragAndClick(btnCategoryFare) {
             cancelErrorCountdown()
@@ -241,26 +170,6 @@ class OverlayManager(context: Context) {
         attachDragAndClick(btnCategoryCancel) {
             cancelErrorCountdown()
             Toast.makeText(appContext, "Reporte cancelado", Toast.LENGTH_SHORT).show()
-        }
-
-        attachDragAndClick(btnOpenUberAction) {
-            try {
-                currentPendingIntent?.send()
-            } catch (e: Exception) {
-                // Fallback to opening Uber Driver by package
-                val launchIntent = appContext.packageManager.getLaunchIntentForPackage("com.ubercab.driver")
-                if (launchIntent != null) {
-                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    appContext.startActivity(launchIntent)
-                }
-            }
-            com.uberprofit.calculator.service.ScreenOcrService.requestImmediateScan()
-            mainHandler.postDelayed({
-                com.uberprofit.calculator.service.ScreenOcrService.requestImmediateScan()
-            }, 300L)
-            mainHandler.postDelayed({
-                com.uberprofit.calculator.service.ScreenOcrService.requestImmediateScan()
-            }, 650L)
         }
 
         val density = appContext.resources.displayMetrics.density
@@ -407,41 +316,6 @@ class OverlayManager(context: Context) {
         }
     }
 
-    private fun toggleCollapse() {
-        isCollapsed = !isCollapsed
-        if (isCollapsed) {
-            btnToggleCollapse?.text = "+"
-            cancelErrorCountdown()
-            layoutOfferSection?.visibility = View.GONE
-            layoutOfferDetailsExpanded?.visibility = View.GONE
-            layoutErrorCategories?.visibility = View.GONE
-            tvLiveStatusMessage?.visibility = View.GONE
-            btnOpenUberAction?.visibility = View.GONE
-            btnQuickFeedback?.visibility = View.GONE
-        } else {
-            btnToggleCollapse?.text = "—"
-            layoutOfferSection?.visibility = View.VISIBLE
-            if (!isOfferActive) {
-                tvZonePill?.text = "🟢\nZONA"
-                tvZonePill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
-                tvZonePill?.setTextColor(COLOR_TEXT_MUTED)
-                tvTimePill?.text = "--\n/km"
-                tvTimePill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
-                tvTimePill?.setTextColor(COLOR_TEXT_MUTED)
-                tvHourlyPill?.text = "--\n/h"
-                tvHourlyPill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
-                tvHourlyPill?.setTextColor(COLOR_TEXT_MUTED)
-                tvPickupPill?.text = "⏱️\n--m"
-                tvPickupPill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
-                tvPickupPill?.setTextColor(COLOR_TEXT_MUTED)
-            }
-            if (isAlertActive) {
-                btnOpenUberAction?.visibility = View.VISIBLE
-            }
-            btnQuickFeedback?.visibility = View.GONE
-        }
-    }
-
     fun getHudBounds(): Rect? {
         val view = hudView ?: return null
         if (!isHudAttached || view.visibility != View.VISIBLE) return null
@@ -558,29 +432,6 @@ class OverlayManager(context: Context) {
         }
     }
 
-    private fun resetIdleBadgesIfNecessary() {
-        if (tvZonePill?.text != "🟢\nZONA") {
-            tvZonePill?.text = "🟢\nZONA"
-            tvZonePill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
-            tvZonePill?.setTextColor(COLOR_TEXT_MUTED)
-        }
-        if (tvTimePill?.text != "--\n/km") {
-            tvTimePill?.text = "--\n/km"
-            tvTimePill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
-            tvTimePill?.setTextColor(COLOR_TEXT_MUTED)
-        }
-        if (tvHourlyPill?.text != "--\n/h") {
-            tvHourlyPill?.text = "--\n/h"
-            tvHourlyPill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
-            tvHourlyPill?.setTextColor(COLOR_TEXT_MUTED)
-        }
-        if (tvPickupPill?.text != "⏱️\n--m") {
-            tvPickupPill?.text = "⏱️\n--m"
-            tvPickupPill?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
-            tvPickupPill?.setTextColor(COLOR_TEXT_MUTED)
-        }
-    }
-
     fun showOfferEvaluation(evaluation: TripEvaluation, source: String = "PANTALLA", autoDismissMs: Long? = null) {
         val isIdenticalOffer = isOfferActive && lastEvaluation?.let { last ->
             last.offer.pay == evaluation.offer.pay &&
@@ -623,252 +474,13 @@ class OverlayManager(context: Context) {
 
         mainHandler.post {
             ensureHudAttached()
-            hudView?.visibility = View.VISIBLE
 
-            val safety = evaluation.safety
-            val isAccountHazard = safety != null && (
-                safety.isCash ||
-                safety.hasMultipleStops ||
-                (safety.detectedRating != null && safety.flags.contains(SafetyFlag.LOW_RATING)) ||
-                (safety.detectedTripsCount != null && safety.flags.contains(SafetyFlag.LOW_TRIPS_COUNT))
-            )
-            val isDangerZoneHazard = safety?.matchedDangerZone != null || safety?.flags?.contains(SafetyFlag.DANGER_ZONE) == true
-
-            // Ensure HUD is expanded so offer is visible
-            if (isCollapsed) {
-                isCollapsed = false
-                btnToggleCollapse?.text = "—"
-            }
-
-            // Update Header
-            tvStatusBadge?.text = "🚗"
-            tvStatusBadge?.background?.mutate()?.setTint(COLOR_SLATE_BORDER)
-            tvSourceBadge?.text = source
-            btnQuickFeedback?.visibility = View.GONE
-
-            // Show Offer Section (keep floating HUD capsules active)
-            layoutOfferSection?.visibility = View.VISIBLE
-
-            if (isAccountHazard && safety != null) {
-                // 🔒 MASTER SAFETY CIRCUIT BREAKER (CUENTA SOSPECHOSA / EFECTIVO / PARADAS):
-                // Bloqueo total de cápsulas con candados para evitar asaltos
-                val lock = safety.safetyLock
-                val redLockColor = COLOR_RED
-
-                tvZonePill?.text = lock.pill1Text
-                tvZonePill?.background?.mutate()?.setTint(redLockColor)
-                tvZonePill?.setTextColor(Color.WHITE)
-
-                tvTimePill?.text = lock.pill2Text
-                tvTimePill?.background?.mutate()?.setTint(redLockColor)
-                tvTimePill?.setTextColor(Color.WHITE)
-
-                tvHourlyPill?.text = "🔒\n/H"
-                tvHourlyPill?.background?.mutate()?.setTint(redLockColor)
-                tvHourlyPill?.setTextColor(Color.WHITE)
-
-                tvPickupPill?.text = "🔒\nREC"
-                tvPickupPill?.background?.mutate()?.setTint(redLockColor)
-                tvPickupPill?.setTextColor(Color.WHITE)
-
-                tvNetProfit?.text = "🔒 VETO"
-                tvNetProfit?.setTextColor(COLOR_LOSS_RED)
-                tvRateDetails?.text = lock.shortReason ?: "INSEGURO"
-                tvOfferSummary?.text = safety.warningMessage ?: "PELIGRO"
-            } else {
-                // CÁLCULOS VISIBLES: Zonas seguras o Zonas Rojas donde el conductor decide si ir viendo los números
-
-                // 🟢 Pill 1: Destination Zone (Green = Commercial/Bars, Orange = Residential, Red = Danger Zone)
-                val (zoneText, zoneColor) = when {
-                    isDangerZoneHazard -> {
-                        val zName = safety?.matchedDangerZone?.take(5)?.uppercase(Locale.US) ?: "ROJA"
-                        "🔴\n$zName" to COLOR_RED
-                    }
-                    safety?.zoneTier == ZoneTier.COMMERCIAL_BARS -> {
-                        val zName = safety.matchedGoodZone?.take(5)?.uppercase(Locale.US) ?: "COMER"
-                        "🟢\n$zName" to COLOR_EMERALD
-                    }
-                    safety?.zoneTier == ZoneTier.RESIDENTIAL -> {
-                        val zName = (safety.matchedResidentialZone ?: safety.matchedNoReturnZone)?.take(5)?.uppercase(Locale.US) ?: "RESID"
-                        "🟠\n$zName" to COLOR_AMBER
-                    }
-                    else -> "🟢\nZONA" to COLOR_EMERALD
-                }
-                tvZonePill?.text = zoneText
-                tvZonePill?.background?.mutate()?.setTint(zoneColor)
-                tvZonePill?.setTextColor(Color.WHITE)
-
-                // 💰 Pill 2: Tarifa Bruta Real $/KM (Métrica Reina 1: Auto)
-                // Si es zona de riesgo, se tiñe de rojo de advertencia pero MOSTRANDO la cifra calculada
-                val targetPrice = MainActivity.getRendimientoTargetPrice(appContext).toDouble()
-                val grossPerKm = evaluation.metrics.grossRatePerKm
-                val rateColor = when {
-                    isDangerZoneHazard -> COLOR_RED
-                    grossPerKm >= targetPrice -> COLOR_EMERALD       // Cumple o supera el precio objetivo
-                    grossPerKm >= (targetPrice * 0.85) -> COLOR_AMBER // Cerca del objetivo
-                    else -> COLOR_RED                                // Por debajo de la meta
-                }
-                tvTimePill?.text = String.format(Locale.US, "$%.2f\n/km", grossPerKm)
-                tvTimePill?.background?.mutate()?.setTint(rateColor)
-                tvTimePill?.setTextColor(Color.WHITE)
-
-                // ⚡ Pill 3: Ritmo de Facturación $/HORA (Métrica Reina 2: Tiempo)
-                // Si es zona de riesgo, fondo rojo pero MOSTRANDO los $/h para evaluar si paga la pena
-                val costConfig = MainActivity.getCostConfig(appContext)
-                val hourlyRate = evaluation.metrics.effectiveHourlyRate
-                val targetHourly = costConfig.targetHourlyRate
-
-                val hourlyColor = when {
-                    isDangerZoneHazard -> COLOR_RED
-                    hourlyRate >= targetHourly -> COLOR_EMERALD       // Cumple meta horaria
-                    hourlyRate >= (targetHourly * 0.80) -> COLOR_AMBER // Aceptable
-                    else -> COLOR_RED                                 // Trancón o tarifa muy baja
-                }
-                val hourlyText = if (hourlyRate >= 10.0) {
-                    String.format(Locale.US, "$%.1f\n/h", hourlyRate)
-                } else if (hourlyRate > 0.0) {
-                    String.format(Locale.US, "$%.2f\n/h", hourlyRate)
-                } else {
-                    "--\n/h"
-                }
-                tvHourlyPill?.text = hourlyText
-                tvHourlyPill?.background?.mutate()?.setTint(hourlyColor)
-                tvHourlyPill?.setTextColor(Color.WHITE)
-
-                // ⏱️ Pill 4: Tiempo y Distancia de Recogida (Pickup al cliente)
-                val pDist = evaluation.offer.pickupDistanceKm
-                val pMin = evaluation.offer.pickupDurationMinutes
-                val maxPickupKm = costConfig.maxPickupDistanceKm
-
-                val pickupColor = when {
-                    isDangerZoneHazard -> COLOR_RED
-                    pDist > 0.0 && pDist <= maxPickupKm && pMin <= 5 -> COLOR_EMERALD // Rápido
-                    (pDist > 0.0 && pDist <= maxPickupKm * 1.3) || (pMin in 1..8) -> COLOR_AMBER // Aceptable
-                    pDist > 0.0 -> COLOR_RED // Lejos
-                    pMin <= 5 -> COLOR_EMERALD
-                    pMin <= 8 -> COLOR_AMBER
-                    else -> COLOR_RED
-                }
-                val pickupText = when {
-                    pDist > 0.0 && pMin > 0 -> String.format(Locale.US, "%.1fk\n%dm", pDist, pMin)
-                    pMin > 0 -> "⏱️\n${pMin}m"
-                    pDist > 0.0 -> String.format(Locale.US, "%.1fk\nrec", pDist)
-                    else -> "⏱️\n--m"
-                }
-                tvPickupPill?.text = pickupText
-                tvPickupPill?.background?.mutate()?.setTint(pickupColor)
-                tvPickupPill?.setTextColor(Color.WHITE)
-
-                // Collapsed secondary details setup: totales claros sin restas confusas
-                tvNetProfit?.text = String.format(Locale.US, "Tarifa: $%.2f", evaluation.offer.pay)
-                tvNetProfit?.setTextColor(if (isDangerZoneHazard) COLOR_LOSS_RED else COLOR_PROFIT_GREEN)
-
-                tvRateDetails?.text = String.format(
-                    Locale.US,
-                    "Total: %.1f km (%dm)",
-                    evaluation.offer.totalDistanceKm,
-                    evaluation.offer.totalDurationMinutes
-                )
-
-                tvOfferSummary?.text = if (isDangerZoneHazard) {
-                    val z = safety?.matchedDangerZone?.uppercase(Locale.US) ?: "ZONA ROJA"
-                    String.format(
-                        Locale.US,
-                        "⚠️ %s (%.1fk en %dm)",
-                        z,
-                        evaluation.offer.totalDistanceKm,
-                        evaluation.offer.totalDurationMinutes
-                    )
-                } else {
-                    String.format(
-                        Locale.US,
-                        "Rec: %.1fk (%dm)\nViaje: %.1fk (%dm)",
-                        evaluation.offer.pickupDistanceKm,
-                        evaluation.offer.pickupDurationMinutes,
-                        evaluation.offer.tripDistanceKm,
-                        evaluation.offer.tripDurationMinutes
-                    )
-                }
-            }
-            tvLiveStatusMessage?.visibility = View.GONE
-
-            val ratingStr = safety?.detectedRating?.let { String.format(Locale.US, "%.1f★", it) } ?: ""
-            val tripsStr = safety?.detectedTripsCount?.let { "\n${it}v" } ?: ""
-            tvSafetyFullDetails?.text = "$ratingStr$tripsStr"
-            tvSafetyFullDetails?.visibility = if (ratingStr.isNotEmpty() || tripsStr.isNotEmpty()) View.VISIBLE else View.GONE
-
-            // 3. Context alerts (Mountain / Long pickup / Pickup deadhead / Return deadhead / Exclusive zone)
-            val contextAlerts = mutableListOf<String>()
-            if (!evaluation.metrics.pickupWarning.isNullOrEmpty()) {
-                contextAlerts.add(evaluation.metrics.pickupWarning)
-            } else if (evaluation.offer.pickupDistanceKm > 0.0 || evaluation.offer.pickupDurationMinutes > 0) {
-                val pMin = evaluation.offer.pickupDurationMinutes
-                val pDist = String.format(Locale.US, "%.1f", evaluation.offer.pickupDistanceKm)
-                val str = if (pMin > 0 && evaluation.offer.pickupDistanceKm > 0.0) {
-                    "📍 A ${pMin}m (${pDist}k)"
-                } else if (pMin > 0) {
-                    "📍 A ${pMin}m"
-                } else {
-                    "📍 A ${pDist}k"
-                }
-                contextAlerts.add(str)
-            }
-            if (safety?.matchedMountainZone != null) {
-                contextAlerts.add("⛰️ ${safety.matchedMountainZone.take(4).uppercase(Locale.US)}")
-            }
-            if (safety?.matchedNoReturnZone != null) {
-                val z = safety.matchedNoReturnZone.take(8).uppercase(Locale.US)
-                if (evaluation.offer.totalDistanceKm >= 10.0 && evaluation.metrics.netRatePerKm < 0.45) {
-                    contextAlerts.add("🚫 VALLE SIN RETORNO ($z)")
-                } else {
-                    contextAlerts.add("🟠 S/RET: $z")
-                }
-            }
-            if (evaluation.metrics.isSevereTraffic) {
-                val speed = String.format(Locale.US, "%.0f", evaluation.metrics.estimatedSpeedKmH)
-                contextAlerts.add("🔴 TRANCÓN ($speed km/h)")
-            }
-            if (evaluation.metrics.isShortGoldTrip) {
-                val rate = String.format(Locale.US, "$%.2f/k", evaluation.metrics.netRatePerKm)
-                contextAlerts.add("💎 CORTO ORO ($rate)")
-            }
-            if (safety?.isExclusiveZoneActive == true) {
-                if (safety.isOutsideExclusiveZone) {
-                    contextAlerts.add("🔵 FUERA DE ZONA TURBO")
-                } else if (safety.matchedExclusiveZone != null) {
-                    contextAlerts.add("🎯 EN ZONA: ${safety.matchedExclusiveZone.take(8).uppercase(Locale.US)}")
-                }
-            }
-
-            if (contextAlerts.isNotEmpty()) {
-                tvContextBadge?.text = contextAlerts.joinToString("\n")
-                val tintColor = when {
-                    evaluation.metrics.isLongPickup -> COLOR_RED
-                    safety?.isExclusiveZoneActive == true && safety.isOutsideExclusiveZone -> COLOR_PRIMARY_BLUE
-                    evaluation.offer.totalDistanceKm >= 10.0 && safety?.matchedNoReturnZone != null && evaluation.metrics.netRatePerKm < 0.45 -> COLOR_RED
-                    evaluation.metrics.isSevereTraffic && evaluation.metrics.netRatePerKm < 0.60 -> COLOR_RED
-                    evaluation.metrics.isShortGoldTrip -> COLOR_EMERALD
-                    safety?.matchedNoReturnZone != null -> COLOR_AMBER
-                    else -> COLOR_SLATE_BORDER
-                }
-                tvContextBadge?.background?.mutate()?.setTint(tintColor)
-                tvContextBadge?.visibility = View.VISIBLE
-            } else {
-                tvContextBadge?.visibility = View.GONE
-            }
-
-            // Always reset secondary details to collapsed on new offer
-            layoutOfferDetailsExpanded?.visibility = View.GONE
-
-            btnOpenUberAction?.visibility = View.GONE
-
-            // Opción A: Dibuja el marco / línea física redondeada sobre la tarjeta de Uber (BottomSheet inferior)
+            // 1. Dibuja el marco y las dos líneas sobre la tarjeta nativa
             val metrics = appContext.resources.displayMetrics
             val cardBounds = com.uberprofit.calculator.service.ScreenOcrService.getActiveCardBounds()
             val effectiveBounds = if (cardBounds != null && cardBounds.top >= (metrics.heightPixels * 0.42f) && cardBounds.height() in 200..((metrics.heightPixels * 0.65f).toInt())) {
                 cardBounds
             } else {
-                // Posición exacta del BottomSheet nativo de Uber (ocupa el 52% inferior)
                 val padX = (12 * metrics.density).toInt()
                 val bottom = metrics.heightPixels - (12 * metrics.density).toInt()
                 val top = (metrics.heightPixels * 0.48f).toInt()
@@ -877,86 +489,29 @@ class OverlayManager(context: Context) {
 
             cardBorderOverlay.showCardBorder(effectiveBounds, evaluation)
 
-            // Posiciona el botón de reporte transparente al lado de la tarjeta de oferta
+            // 2. Posiciona el botón de reporte transparente al lado de la tarjeta de oferta
             val density = metrics.density
             hudLayoutParams?.let { params ->
+                params.width = (38 * density).toInt()
+                params.height = (32 * density).toInt()
                 params.x = (effectiveBounds.left + 4 * density).toInt().coerceAtLeast(8)
                 params.y = (effectiveBounds.top - 36 * density).toInt().coerceAtLeast((24 * density).toInt())
                 try { windowManager.updateViewLayout(hudView, params) } catch (_: Exception) {}
             }
 
-            // Retira la ventana emergente lateral (oculta las 4 cápsulas del dock) y deja únicamente el botón de reporte transparente
-            hudRootContainer?.background = null
-            tvStatusBadge?.visibility = View.GONE
-            btnToggleCollapse?.visibility = View.GONE
-            tvZonePill?.visibility = View.GONE
-            tvTimePill?.visibility = View.GONE
-            tvHourlyPill?.visibility = View.GONE
-            tvPickupPill?.visibility = View.GONE
-            layoutOfferDetailsExpanded?.visibility = View.GONE
-            layoutErrorCategories?.visibility = View.GONE
-            tvLiveStatusMessage?.visibility = View.GONE
-            btnOpenUberAction?.visibility = View.GONE
-            tvContextBadge?.visibility = View.GONE
-
-            layoutOfferSection?.visibility = View.VISIBLE
+            btnVoteNegative?.text = "👎"
             btnVoteNegative?.visibility = View.VISIBLE
+            layoutErrorCategories?.visibility = View.GONE
             hudView?.visibility = View.VISIBLE
         }
     }
 
     fun showIncomingNotificationAlert(notificationText: String, pendingIntent: PendingIntent?) {
         com.uberprofit.calculator.util.AppLogger.d("HUD", "Alerta de notificación entrante: $notificationText")
-        if (isOfferActive) {
-            com.uberprofit.calculator.util.AppLogger.d("HUD", "Ignorando alerta de notificación porque ya hay una oferta activa en pantalla")
-            return
-        }
-        isAlertActive = true
-        lastStatusText = null
-        lastCompactStatus = null
-        hideHudRunnable?.let {
-            mainHandler.removeCallbacks(it)
-            hideHudRunnable = null
-        }
-        offerDismissRunnable?.let { mainHandler.removeCallbacks(it) }
-        alertDismissRunnable?.let { mainHandler.removeCallbacks(it) }
-
+        if (isOfferActive) return
+        currentPendingIntent = pendingIntent
         mainHandler.post {
-            ensureHudAttached()
-            hudView?.visibility = View.VISIBLE
-            currentPendingIntent = pendingIntent
-
-            if (isCollapsed) {
-                isCollapsed = false
-                btnToggleCollapse?.text = "—"
-            }
-
-            tvStatusBadge?.text = "🔔"
-            tvStatusBadge?.background?.mutate()?.setTint(COLOR_AMBER)
-            tvSourceBadge?.text = "NOTIF"
-
-            layoutOfferSection?.visibility = View.VISIBLE
-            resetIdleBadgesIfNecessary()
-
-            tvLiveStatusMessage?.visibility = View.GONE
-            btnOpenUberAction?.text = "📲"
-            btnOpenUberAction?.visibility = View.VISIBLE
-            btnQuickFeedback?.visibility = View.GONE
-
-            val runnable = Runnable {
-                if (isAlertActive) {
-                    isAlertActive = false
-                    btnOpenUberAction?.visibility = View.GONE
-                    updateStatus(
-                        status = lastKnownDriverStatus,
-                        pillColor = lastKnownDriverColor,
-                        source = if (isUberForeground) "ASISTENTE" else "ESPERA",
-                        message = "Monitoreando solicitudes..."
-                    )
-                }
-            }
-            alertDismissRunnable = runnable
-            mainHandler.postDelayed(runnable, 4_000L)
+            Toast.makeText(appContext, "🔔 Uber: $notificationText", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1041,20 +596,7 @@ class OverlayManager(context: Context) {
 
         // Immediate visual response directly inside the HUD
         btnVoteNegative?.isEnabled = false
-        if (isPositive) {
-            tvStatusBadge?.text = "👍 OFERTA VÁLIDA"
-            tvStatusBadge?.background?.setTint(COLOR_GREEN_DARK)
-        } else {
-            btnVoteNegative?.text = "✓"
-            val badgeText = when (resolvedCategory) {
-                "FARE_MISREAD" -> "💵 ERROR TARIFA"
-                "ROUTE_MISREAD" -> "📍 ERROR KM/MIN"
-                "FROZEN_HUD" -> "❄️ HUD PEGADO"
-                else -> "🚨 ERROR REPORTADO"
-            }
-            tvStatusBadge?.text = badgeText
-            tvStatusBadge?.background?.setTint(COLOR_DARK_RED)
-        }
+        btnVoteNegative?.text = if (isPositive) "✓" else "✓"
 
         Toast.makeText(appContext, if (isPositive) "👍 Calificación registrada" else "🚨 Reporte registrado al instante", Toast.LENGTH_SHORT).show()
 
