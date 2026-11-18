@@ -75,6 +75,10 @@ class OverlayManager(context: Context) {
 
     @Volatile
     private var lastEvaluation: TripEvaluation? = null
+    @Volatile
+    private var activeCardBounds: RectBounds? = null
+    @Volatile
+    private var offerSequence: Long = 0L
 
     // Pending intent to open Uber if notification arrives
     private var currentPendingIntent: PendingIntent? = null
@@ -450,69 +454,92 @@ class OverlayManager(context: Context) {
 
     fun showOfferEvaluation(evaluation: TripEvaluation, source: String = "PANTALLA", autoDismissMs: Long? = null) {
         com.uberprofit.calculator.util.AppLogger.d("HUD", "[$source] showOfferEvaluation: $${evaluation.offer.pay}")
-        val isIdenticalOffer = isOfferActive && lastEvaluation?.let { last ->
-            last.offer.pay == evaluation.offer.pay &&
-            last.offer.totalDistanceKm == evaluation.offer.totalDistanceKm &&
-            last.offer.totalDurationMinutes == evaluation.offer.totalDurationMinutes &&
-            last.category == evaluation.category &&
-            last.safety?.detectedRating == evaluation.safety?.detectedRating &&
-            last.safety?.isSafe == evaluation.safety?.isSafe
-        } ?: false
 
-        if (isIdenticalOffer) {
+        val metrics = appContext.resources.displayMetrics
+        val density = metrics.density
+        val rawBounds = ScreenOcrService.getActiveCardBounds()?.let {
+            RectBounds(it.left, it.top, it.right, it.bottom)
+        }
+        val safeInsets = Insets(
+            top = (24 * density).toInt(),
+            bottom = (48 * density).toInt()
+        )
+        val resolvedBounds = CardOverlayGeometry.resolveEffectiveCardBounds(
+            detectedBounds = rawBounds,
+            viewportWidth = metrics.widthPixels,
+            viewportHeight = metrics.heightPixels,
+            insets = safeInsets,
+            density = density
+        )
+
+        val decision = OfferOverlayRefreshPolicy.evaluate(
+            isOfferActive = isOfferActive,
+            currentEvaluation = lastEvaluation,
+            currentBounds = activeCardBounds,
+            incomingEvaluation = evaluation,
+            incomingBounds = resolvedBounds,
+            isClearedOrStale = false
+        )
+
+        if (decision.action == RefreshAction.IGNORE_NO_CHANGE || decision.action == RefreshAction.IGNORE_STALE_OR_CLEARED) {
             return
         }
 
+        if (decision.resetAutoDismissTimer) {
+            offerSequence++
+            hideHudRunnable?.let {
+                mainHandler.removeCallbacks(it)
+                hideHudRunnable = null
+            }
+            alertDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+            offerDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+
+            // Start auto-dismiss timer (default to OFFER_AUTO_DISMISS_DELAY_MS = 10s so no offer freezes forever)
+            val dismissDelay = if (autoDismissMs != null && autoDismissMs > 0L) autoDismissMs else OFFER_AUTO_DISMISS_DELAY_MS
+            val currentSeq = offerSequence
+            val offerDismiss = Runnable {
+                if (isOfferActive && offerSequence == currentSeq) {
+                    com.uberprofit.calculator.util.AppLogger.i("HUD", "⏰ Auto-descarte de seguridad de oferta (${dismissDelay}ms)")
+                    clearOfferEvaluation()
+                }
+            }
+            offerDismissRunnable = offerDismiss
+            mainHandler.postDelayed(offerDismiss, dismissDelay)
+        }
+
+        if (decision.requestWatchdog) {
+            // Ensure accessibility card watchdog is running to catch dismissal in <500ms
+            com.uberprofit.calculator.service.UberAccessibilityService.requestCardWatchdog()
+        }
+
         lastEvaluation = evaluation
+        activeCardBounds = resolvedBounds
         isOfferActive = true
         isAlertActive = false
         lastStatusText = null
         lastCompactStatus = null
-        hideHudRunnable?.let {
-            mainHandler.removeCallbacks(it)
-            hideHudRunnable = null
-        }
-        alertDismissRunnable?.let { mainHandler.removeCallbacks(it) }
-        offerDismissRunnable?.let { mainHandler.removeCallbacks(it) }
 
-        // Start auto-dismiss timer (default to OFFER_AUTO_DISMISS_DELAY_MS = 10s so no offer freezes forever)
-        val dismissDelay = if (autoDismissMs != null && autoDismissMs > 0L) autoDismissMs else OFFER_AUTO_DISMISS_DELAY_MS
-        val offerDismiss = Runnable {
-            if (isOfferActive) {
-                com.uberprofit.calculator.util.AppLogger.i("HUD", "⏰ Auto-descarte de seguridad de oferta (${dismissDelay}ms)")
-                clearOfferEvaluation()
-            }
-        }
-        offerDismissRunnable = offerDismiss
-        mainHandler.postDelayed(offerDismiss, dismissDelay)
-
-        // Ensure accessibility card watchdog is running to catch dismissal in <500ms
-        com.uberprofit.calculator.service.UberAccessibilityService.requestCardWatchdog()
-
+        val postSeq = offerSequence
         mainHandler.post {
+            if (!isOfferActive || (decision.resetAutoDismissTimer && offerSequence != postSeq)) {
+                return@post
+            }
             ensureHudAttached()
 
             // 1. Dibuja el marco y las dos líneas sobre la tarjeta nativa
-            val metrics = appContext.resources.displayMetrics
-            val cardBounds = com.uberprofit.calculator.service.ScreenOcrService.getActiveCardBounds()
-            val effectiveBounds = if (cardBounds != null && cardBounds.top >= (metrics.heightPixels * 0.42f) && cardBounds.height() in 200..((metrics.heightPixels * 0.65f).toInt())) {
-                cardBounds
-            } else {
-                val padX = (12 * metrics.density).toInt()
-                val bottom = metrics.heightPixels - (12 * metrics.density).toInt()
-                val top = (metrics.heightPixels * 0.48f).toInt()
-                Rect(padX, top, metrics.widthPixels - padX, bottom)
-            }
-
-            cardBorderOverlay.showCardBorder(effectiveBounds, evaluation)
+            val effectiveRect = Rect(resolvedBounds.left, resolvedBounds.top, resolvedBounds.right, resolvedBounds.bottom)
+            cardBorderOverlay.showCardBorder(
+                bounds = effectiveRect,
+                evaluation = evaluation,
+                requestStackRefresh = decision.refreshStacking
+            )
 
             // 2. Posiciona el botón de reporte transparente al lado de la tarjeta de oferta
-            val density = metrics.density
             hudLayoutParams?.let { params ->
                 params.width = (38 * density).toInt()
                 params.height = (32 * density).toInt()
-                params.x = (effectiveBounds.left + 4 * density).toInt().coerceAtLeast(8)
-                params.y = (effectiveBounds.top - 36 * density).toInt().coerceAtLeast((24 * density).toInt())
+                params.x = (resolvedBounds.left + 4 * density).toInt().coerceAtLeast(8)
+                params.y = (resolvedBounds.top - 36 * density).toInt().coerceAtLeast((24 * density).toInt())
                 try { windowManager.updateViewLayout(hudView, params) } catch (_: Exception) {}
             }
 
@@ -533,12 +560,16 @@ class OverlayManager(context: Context) {
     }
 
     fun clearOfferEvaluation() {
+        offerSequence++
         isOfferActive = false
         isAlertActive = false
+        activeCardBounds = null
         currentPendingIntent = null
         // Retain lastEvaluation so sendQuickFeedback still attaches the trip evaluation if tapped
         cancelErrorCountdown()
         cardBorderOverlay.hideCardBorder()
+        offerDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+        offerDismissRunnable = null
         mainHandler.post {
             if (isBotActive) {
                 showFloatingBubble()
@@ -558,7 +589,9 @@ class OverlayManager(context: Context) {
                     showFloatingBubble()
                 }
             } else {
+                offerSequence++
                 isOfferActive = false
+                activeCardBounds = null
                 cardBorderOverlay.hideCardBorder()
                 hudView?.visibility = View.GONE
                 btnVoteNegative?.visibility = View.GONE

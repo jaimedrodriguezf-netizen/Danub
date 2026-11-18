@@ -39,6 +39,23 @@ The overlay enforces strict viewport and display-inset constraints:
 - **Inset-safe bottom border**: The border rectangle is clamped against `safeBottom` (accounting for the navigation bar or gesture pill), preventing the border from protruding below the floating card or off-screen.
 - **Unobstructed native actions**: Native Uber controls (**“Me interesa”** and the **X** button) remain completely uncovered and directly tappable.
 
+### Moved identical offer refresh
+
+If an active offer card moves or resizes (or when authoritative accessibility coordinates arrive after initial OCR), Danub updates the overlay layout without resetting the 10-second auto-dismiss watchdog or queuing duplicate timers. Stale updates queued before an offer dismissal are dropped to prevent resurrecting cleared cards.
+
+| Event | Layout update | Auto-dismiss timer | Watchdog request | Stacking reorder |
+|---|---|---|---|---|
+| New offer detected | Yes | Reset (10s) | Requested | Safe re-attach |
+| Same offer moved / resized | Yes | Kept running | Not requested | No-op (no churn) |
+| Same offer identical position | No-op | Kept running | Not requested | No-op |
+| Stale update after dismissal | Ignored | Ignored | Ignored | Ignored |
+
+## Window stacking and OEM z-order
+
+Android manages floating windows (`TYPE_APPLICATION_OVERLAY`) in window-addition order. Because simple canvas invalidation redraws only within an existing window surface without raising its layer, Danub reattaches its non-touchable overlay on new offers so it renders above previously attached windows without requiring privileged APIs or accessibility overlay workarounds.
+
+> **Note on OEM z-order**: While re-adding raises the window under standard Android WindowManager, proprietary OEM window managers (e.g. MIUI/HyperOS, One UI, ColorOS) handle floating multi-window stacking with vendor-specific policies. Verifying that the overlay remains strictly on top of floating Uber cards requires testing on an actual physical device.
+
 ## Privacy and limits
 
 - Whole-screen capture can include private content from other apps. Stop the OCR reader before opening sensitive content or when monitoring is no longer needed.

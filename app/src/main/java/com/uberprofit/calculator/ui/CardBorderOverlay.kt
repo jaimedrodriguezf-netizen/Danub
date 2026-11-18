@@ -31,6 +31,7 @@ class CardBorderOverlay(private val context: Context) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private var canvasView: BorderCanvasView? = null
+    private var layoutParams: WindowManager.LayoutParams? = null
     private var isAttached = false
 
     data class MetricChip(
@@ -38,11 +39,15 @@ class CardBorderOverlay(private val context: Context) {
         val color: Int
     )
 
-    fun showCardBorder(bounds: Rect, evaluation: TripEvaluation) {
+    fun showCardBorder(bounds: Rect, evaluation: TripEvaluation, requestStackRefresh: Boolean = false) {
         if (!Settings.canDrawOverlays(context)) return
 
         mainHandler.post {
-            ensureViewAttached()
+            if (requestStackRefresh) {
+                refreshOverlayStacking()
+            } else {
+                ensureViewAttached()
+            }
 
             // 1. Color general del marco según veredicto de rentabilidad
             val strokeColor = when (evaluation.category) {
@@ -172,6 +177,29 @@ class CardBorderOverlay(private val context: Context) {
         }
     }
 
+    private fun refreshOverlayStacking() {
+        val view = canvasView
+        val params = layoutParams
+        if (view == null || params == null || !isAttached) {
+            ensureViewAttached()
+            return
+        }
+        try {
+            if (view.isAttachedToWindow) {
+                windowManager.removeViewImmediate(view)
+            }
+            windowManager.addView(view, params)
+            isAttached = true
+        } catch (_: Exception) {
+            try {
+                if (!view.isAttachedToWindow) {
+                    windowManager.addView(view, params)
+                    isAttached = true
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
     private fun ensureViewAttached() {
         if (canvasView != null && isAttached) return
 
@@ -204,6 +232,7 @@ class CardBorderOverlay(private val context: Context) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
+        layoutParams = params
 
         try {
             windowManager.addView(view, params)
