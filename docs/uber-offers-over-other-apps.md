@@ -9,13 +9,29 @@ Danub requests whole-screen capture so its existing OCR scanner can see visible 
 3. Keep Uber online and allow Uber to show floating offers or notifications over other apps.
 4. Open another app. A visible Uber offer can be inspected by the existing background scanner; an offer hidden inside Uber cannot be read from the screen.
 
+## Offer persistence while using another app
+
+When a Uber offer appears as a floating card over Maps, Waze, or any other foreground app, the offer result now stays visible until the card is confirmed absent across **all** visible windows. Prior to this fix, the accessibility watchdog only checked the active foreground window; because that window was the third-party app, the card was never found and the overlay was cleared after roughly half a second.
+
+Furthermore, incomplete scans do not count as proof of absence: if the active third-party window is scanned successfully without a card, but the subsequent floating-window query fails or is unavailable, the overlay is retained rather than dismissed.
+
+| Scenario | Before fix | After fix |
+|---|---|---|
+| Uber offer floating over Maps | Result clears in ~0.5 s | Result persists until card is gone or accepted |
+| Uber offer in foreground Uber app | Correct | Unchanged |
+| Offer dismissed by driver (tap X / Decline) | Cleared correctly | Cleared correctly |
+| Active non-Uber window checked, floating window query throws/fails | Cleared prematurely | Held conservatively as unknown, overlay retained |
+| Accessibility API temporarily unavailable | May clear prematurely | Held conservatively, retried next cycle |
+
+Timing is unchanged: the watchdog still checks every 400 ms and requires two consecutive absent checks (~800 ms) before clearing the overlay.
+
 ## Privacy and limits
 
 - Whole-screen capture can include private content from other apps. Stop the OCR reader before opening sensitive content or when monitoring is no longer needed.
 - Android consent remains mandatory; this change does not silently start capture or bypass protected screens.
 - Device manufacturers may override the full-display request. If the system still offers a capture scope selector, choose the entire screen.
 - If the current capture session shares only Uber, stop and reactivate the OCR reader to request a new session.
-- Background scanning and floating-window detection already exist; this change adjusts capture scope, not offer parsing or scan timing.
+- Background scanning and floating-window detection already exist; this change adjusts the dismissal check, not offer parsing or scan timing.
 
 ## Device verification
 

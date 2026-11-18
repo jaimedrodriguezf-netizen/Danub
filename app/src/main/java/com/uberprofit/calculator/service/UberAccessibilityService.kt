@@ -28,6 +28,7 @@ class UberAccessibilityService : AccessibilityService() {
     private val calculator = TripProfitabilityCalculator()
     private val anchorValidator = OfferCardAnchorValidator()
     private val stateEvaluator = UberAppStateEvaluator()
+    private val offerPresencePolicy = UberOfferPresencePolicy()
     private lateinit var overlayManager: OverlayManager
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
@@ -147,16 +148,13 @@ class UberAccessibilityService : AccessibilityService() {
             // Fast check on user clicks (tapping 'X', 'Rechazar', or outside): check if card was dismissed
             serviceScope.launch(Dispatchers.Main) {
                 delay(150L)
-                val currentRoot = try { rootInActiveWindow } catch (_: Exception) { null }
-                val cardStillHere = currentRoot?.let { findOfferCard(it) }
-                try { currentRoot?.recycle() } catch (_: Exception) {}
-                if (cardStillHere == null && overlayManager.isOfferActive) {
-                    com.uberprofit.calculator.util.AppLogger.i(TAG, "👆 Clic de usuario detectado y tarjeta ausente -> Descartando overlay en 0ms")
+                // Check all visible windows via exhaustive presence policy so a floating
+                // Uber card over another app is not mistaken for absence.
+                if (evaluateOfferDismissal() && overlayManager.isOfferActive) {
+                    com.uberprofit.calculator.util.AppLogger.i(TAG, "👆 Clic de usuario: tarjeta ausente en todas las ventanas -> Descartando overlay en 0ms")
                     stopCardWatchdog()
                     ScreenOcrService.clearActiveCardBounds()
                     overlayManager.clearOfferEvaluation()
-                } else {
-                    try { cardStillHere?.recycle() } catch (_: Exception) {}
                 }
             }
         }
@@ -539,30 +537,102 @@ class UberAccessibilityService : AccessibilityService() {
         cardWatchdogJob = serviceScope.launch(Dispatchers.Main) {
             while (isActive && overlayManager.isOfferActive) {
                 delay(400L)
-                val activeRoot = try { rootInActiveWindow } catch (_: Exception) { null }
-                if (activeRoot != null) {
-                    val card = try {
-                        findOfferCard(activeRoot)
-                    } finally {
-                        try { activeRoot.recycle() } catch (_: Exception) {}
-                    }
-
-                    if (card != null) {
+                // Check all visible windows via exhaustive presence policy so a floating
+                // Uber card over Maps/WhatsApp is not mistaken for absence. See S1 fix.
+                if (evaluateOfferDismissal()) {
+                    missingCardConsecutiveChecks++
+                    if (missingCardConsecutiveChecks >= 2) { // 2 checks x 400ms = 800ms
+                        com.uberprofit.calculator.util.AppLogger.i(TAG, "🏁 Watchdog: Tarjeta ausente en todas las ventanas tras ${missingCardConsecutiveChecks * 400}ms -> Removiendo marco y HUD")
+                        ScreenOcrService.clearActiveCardBounds()
+                        overlayManager.clearOfferEvaluation()
                         missingCardConsecutiveChecks = 0
-                        try { card.recycle() } catch (_: Exception) {}
-                    } else {
-                        missingCardConsecutiveChecks++
-                        if (missingCardConsecutiveChecks >= 2) { // 2 checks x 400ms = 800ms
-                            com.uberprofit.calculator.util.AppLogger.i(TAG, "🏁 Watchdog: Tarjeta ausente tras ${missingCardConsecutiveChecks * 400}ms -> Removiendo marco y HUD")
-                            ScreenOcrService.clearActiveCardBounds()
-                            overlayManager.clearOfferEvaluation()
-                            missingCardConsecutiveChecks = 0
-                            break
-                        }
+                        break
                     }
+                } else {
+                    // Card confirmed present or scan incomplete/uncertain — be conservative
+                    missingCardConsecutiveChecks = 0
                 }
             }
         }
+    }
+
+    /**
+     * Evaluates whether the active offer overlay should be dismissed by performing
+     * an exhaustive inspection across all windows using [offerPresencePolicy].
+     *
+     * Incomplete scans (e.g. windows query throws, window roots unavailable) are
+     * treated as uncertain — returning false to prevent false dismissal.
+     * Dismissal requires confirmed absence across all relevant windows.
+     */
+    private fun evaluateOfferDismissal(): Boolean {
+        return offerPresencePolicy.shouldDismissOverlay(
+            activeWindowScan = {
+                val activeRoot = try { rootInActiveWindow } catch (_: Exception) { null }
+                if (activeRoot == null) {
+                    UberOfferPresencePolicy.ScanOutcome.UNAVAILABLE
+                } else {
+                    try {
+                        val card = findOfferCard(activeRoot)
+                        if (card != null) {
+                            try { card.recycle() } catch (_: Exception) {}
+                            UberOfferPresencePolicy.ScanOutcome.CARD_FOUND
+                        } else {
+                            UberOfferPresencePolicy.ScanOutcome.NO_CARD
+                        }
+                    } finally {
+                        try { activeRoot.recycle() } catch (_: Exception) {}
+                    }
+                }
+            },
+            floatingWindowsScan = {
+                try {
+                    val screenWindows = windows
+                    if (screenWindows.isNullOrEmpty()) {
+                        UberOfferPresencePolicy.ScanOutcome.UNAVAILABLE
+                    } else {
+                        var cardFound = false
+                        var allRootsInspected = true
+
+                        for (window in screenWindows) {
+                            val root = window.root
+                            if (root == null) {
+                                allRootsInspected = false
+                                continue
+                            }
+                            try {
+                                var pkg = root.packageName?.toString().orEmpty()
+                                if (pkg.isEmpty() && root.childCount > 0) {
+                                    try {
+                                        pkg = root.getChild(0)?.packageName?.toString().orEmpty()
+                                    } catch (_: Exception) {}
+                                }
+                                val isSystemUi = pkg.contains("systemui")
+                                if (isUberPackage(pkg) || isSystemUi) {
+                                    val card = findOfferCard(root)
+                                    if (card != null) {
+                                        cardFound = true
+                                        try { card.recycle() } catch (_: Exception) {}
+                                        break
+                                    }
+                                }
+                            } finally {
+                                try { root.recycle() } catch (_: Exception) {}
+                            }
+                        }
+
+                        if (cardFound) {
+                            UberOfferPresencePolicy.ScanOutcome.CARD_FOUND
+                        } else if (!allRootsInspected) {
+                            UberOfferPresencePolicy.ScanOutcome.UNAVAILABLE
+                        } else {
+                            UberOfferPresencePolicy.ScanOutcome.NO_CARD
+                        }
+                    }
+                } catch (_: Exception) {
+                    UberOfferPresencePolicy.ScanOutcome.UNAVAILABLE
+                }
+            }
+        )
     }
 
     private fun stopCardWatchdog() {
