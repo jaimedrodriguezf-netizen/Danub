@@ -25,6 +25,20 @@ Furthermore, incomplete scans do not count as proof of absence: if the active th
 
 Timing is unchanged: the watchdog still checks every 400 ms and requires two consecutive absent checks (~800 ms) before clearing the overlay.
 
+## Floating card layout and viewport safety
+
+When an offer appears as a floating bottom card over another app (or inside Uber), Danub draws an inset-safe rounded border and two indicator lines directly above the card:
+- **Line 1 (Top)**: Zone badge and sector name (e.g. `[ 🚲 CICLOPASEO · CORREDOR CERRADO ]` or `[ 🔴 PELIGRO · LA MENA ]`).
+- **Line 2 (Bottom)**: 3 metric chips: Pickup (`1.3k 6m`), Gross rate (`$0.35/km`), and Effective hourly rate (`$4.37/h`).
+
+### Safe boundaries and truncation
+
+The overlay enforces strict viewport and display-inset constraints:
+- **Horizontal containment**: Both ends of the border, the zone pill, and the metric chips are clamped within `safeLeft` and `safeRight`. Labels that exceed available width (e.g. long sector names or large font scale) are cleanly truncated with an ellipsis (`…`) rather than spilling off-screen.
+- **Vertical safety**: Line 1 and Line 2 are guaranteed to stay above the card top and separated without vertical collision, even when the card is positioned near the top of the screen.
+- **Inset-safe bottom border**: The border rectangle is clamped against `safeBottom` (accounting for the navigation bar or gesture pill), preventing the border from protruding below the floating card or off-screen.
+- **Unobstructed native actions**: Native Uber controls (**“Me interesa”** and the **X** button) remain completely uncovered and directly tappable.
+
 ## Privacy and limits
 
 - Whole-screen capture can include private content from other apps. Stop the OCR reader before opening sensitive content or when monitoring is no longer needed.

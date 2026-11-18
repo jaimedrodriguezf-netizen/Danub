@@ -267,76 +267,111 @@ class CardBorderOverlay(private val context: Context) {
             invalidate()
         }
 
+        private fun getSafeInsets(): Insets {
+            val density = context.resources.displayMetrics.density
+            val defaultStatusBar = (24 * density).toInt()
+            val defaultNavBar = (48 * density).toInt()
+
+            val rootInsets = rootWindowInsets
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && rootInsets != null) {
+                val systemBars = rootInsets.getInsets(
+                    android.view.WindowInsets.Type.systemBars() or
+                    android.view.WindowInsets.Type.displayCutout()
+                )
+                Insets(
+                    left = systemBars.left,
+                    top = systemBars.top.coerceAtLeast(defaultStatusBar),
+                    right = systemBars.right,
+                    bottom = systemBars.bottom.coerceAtLeast(defaultNavBar)
+                )
+            } else if (rootInsets != null) {
+                @Suppress("DEPRECATION")
+                Insets(
+                    left = rootInsets.systemWindowInsetLeft,
+                    top = rootInsets.systemWindowInsetTop.coerceAtLeast(defaultStatusBar),
+                    right = rootInsets.systemWindowInsetRight,
+                    bottom = rootInsets.systemWindowInsetBottom.coerceAtLeast(defaultNavBar)
+                )
+            } else {
+                Insets(0, defaultStatusBar, 0, defaultNavBar)
+            }
+        }
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val bounds = cardBounds ?: return
             if (bounds.width() <= 0 || bounds.height() <= 0) return
 
+            val canvasWidth = width
+            val canvasHeight = height
+            if (canvasWidth <= 0 || canvasHeight <= 0) return
+
             val density = context.resources.displayMetrics.density
-            val offset = borderPaint.strokeWidth / 2f
-            cardRectF.set(
-                bounds.left + offset,
-                bounds.top + offset,
-                bounds.right - offset,
-                bounds.bottom - offset
+            val insets = getSafeInsets()
+
+            val rawBounds = RectBounds(bounds.left, bounds.top, bounds.right, bounds.bottom)
+            val effectiveBounds = CardOverlayGeometry.resolveEffectiveCardBounds(
+                detectedBounds = rawBounds,
+                viewportWidth = canvasWidth,
+                viewportHeight = canvasHeight,
+                insets = insets,
+                density = density
+            )
+
+            val layout = CardOverlayGeometry.calculateFullLayout(
+                cardBounds = effectiveBounds,
+                viewportWidth = canvasWidth,
+                viewportHeight = canvasHeight,
+                insets = insets,
+                density = density,
+                strokeWidth = borderPaint.strokeWidth,
+                zoneLabel = zoneLabel,
+                chips = metricChips.map { it.text to it.color },
+                measureZoneTextWidth = { text ->
+                    textPaint.textSize = 11.5f * context.resources.displayMetrics.scaledDensity
+                    textPaint.measureText(text)
+                },
+                measureChipTextWidth = { text ->
+                    textPaint.textSize = 12f * context.resources.displayMetrics.scaledDensity
+                    textPaint.measureText(text)
+                }
             )
 
             // 1. Marco redondeado sobre la tarjeta de Uber
             val cornerRadius = 24f * density
+            cardRectF.set(
+                layout.borderRect.left,
+                layout.borderRect.top,
+                layout.borderRect.right,
+                layout.borderRect.bottom
+            )
             canvas.drawRoundRect(cardRectF, cornerRadius, cornerRadius, borderPaint)
 
-            val pillHeight = 22f * density
-            val pillPaddingHorizontal = 12f * density
-
             // 2. Línea 1 (Arriba): [ Tipo de Zona ] · [ Nombre del Sector ]
-            if (zoneLabel.isNotEmpty()) {
-                textPaint.textSize = 11.5f * context.resources.displayMetrics.scaledDensity
-                val zTextWidth = textPaint.measureText(zoneLabel)
-                val zPillWidth = zTextWidth + (pillPaddingHorizontal * 2f)
-                val zPillLeft = (bounds.centerX() - (zPillWidth / 2f)).coerceAtLeast(16f * density)
-                val zPillTop = (bounds.top - (pillHeight * 2f) - (8f * density)).coerceAtLeast(24f * density)
-                zonePillRectF.set(zPillLeft, zPillTop, zPillLeft + zPillWidth, zPillTop + pillHeight)
-
+            val pill = layout.zonePill
+            if (pill != null) {
+                zonePillRectF.set(pill.rect.left, pill.rect.top, pill.rect.right, pill.rect.bottom)
                 pillBackgroundPaint.color = zoneColor
-                canvas.drawRoundRect(zonePillRectF, pillHeight / 2f, pillHeight / 2f, pillBackgroundPaint)
+                val corner = pill.rect.height / 2f
+                canvas.drawRoundRect(zonePillRectF, corner, corner, pillBackgroundPaint)
 
                 textPaint.color = Color.WHITE
-                val zTextX = zPillLeft + pillPaddingHorizontal
-                val zTextBaseline = zPillTop + (pillHeight / 2f) - ((textPaint.descent() + textPaint.ascent()) / 2f)
-                canvas.drawText(zoneLabel, zTextX, zTextBaseline, textPaint)
+                textPaint.textSize = 11.5f * context.resources.displayMetrics.scaledDensity
+                val baseline = pill.rect.top + (pill.rect.height / 2f) - ((textPaint.descent() + textPaint.ascent()) / 2f)
+                canvas.drawText(pill.displayText, pill.textX, baseline, textPaint)
             }
 
             // 3. Línea 2 (Abajo, sobre el borde): [ Chip Recogida ]   [ Chip $/km ]   [ Chip $/h ]
-            val chips = metricChips
-            if (chips.isNotEmpty()) {
+            for (chip in layout.chips) {
+                chipRectF.set(chip.rect.left, chip.rect.top, chip.rect.right, chip.rect.bottom)
+                pillBackgroundPaint.color = chip.color
+                val corner = chip.rect.height / 2f
+                canvas.drawRoundRect(chipRectF, corner, corner, pillBackgroundPaint)
+
+                textPaint.color = Color.WHITE
                 textPaint.textSize = 12f * context.resources.displayMetrics.scaledDensity
-                val chipPadX = 9f * density
-                val chipGap = 5f * density
-
-                // Medir ancho de cada chip
-                val chipWidths = chips.map { chip ->
-                    textPaint.measureText(chip.text) + (chipPadX * 2f)
-                }
-                val totalChipsWidth = chipWidths.sum() + ((chips.size - 1) * chipGap)
-
-                var currentLeft = (bounds.centerX() - (totalChipsWidth / 2f)).coerceAtLeast(12f * density)
-                val line2Top = (bounds.top - pillHeight - (4f * density)).coerceAtLeast(24f * density)
-
-                for (i in chips.indices) {
-                    val chip = chips[i]
-                    val w = chipWidths[i]
-                    chipRectF.set(currentLeft, line2Top, currentLeft + w, line2Top + pillHeight)
-
-                    pillBackgroundPaint.color = chip.color
-                    canvas.drawRoundRect(chipRectF, pillHeight / 2f, pillHeight / 2f, pillBackgroundPaint)
-
-                    textPaint.color = Color.WHITE
-                    val cTextX = currentLeft + chipPadX
-                    val cTextBaseline = line2Top + (pillHeight / 2f) - ((textPaint.descent() + textPaint.ascent()) / 2f)
-                    canvas.drawText(chip.text, cTextX, cTextBaseline, textPaint)
-
-                    currentLeft += (w + chipGap)
-                }
+                val baseline = chip.rect.top + (chip.rect.height / 2f) - ((textPaint.descent() + textPaint.ascent()) / 2f)
+                canvas.drawText(chip.displayText, chip.textX, baseline, textPaint)
             }
         }
     }
