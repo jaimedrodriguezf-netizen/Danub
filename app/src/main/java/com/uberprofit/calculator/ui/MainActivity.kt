@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -521,7 +522,16 @@ class MainActivity : AppCompatActivity() {
             } else {
                 showShiftFeasibilityDialog {
                     val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                    mediaProjectionLauncher.launch(projectionManager.createScreenCaptureIntent())
+                    // Uber offers can appear over other apps; a single-app capture misses them.
+                    // Android still asks for consent before sharing the entire display.
+                    val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        projectionManager.createScreenCaptureIntent(
+                            MediaProjectionConfig.createConfigForDefaultDisplay()
+                        )
+                    } else {
+                        projectionManager.createScreenCaptureIntent()
+                    }
+                    mediaProjectionLauncher.launch(captureIntent)
                 }
             }
         }
@@ -530,7 +540,7 @@ class MainActivity : AppCompatActivity() {
             if (!ScreenOcrService.isServiceRunning) {
                 AlertDialog.Builder(this)
                     .setTitle("Lector OCR no está activo")
-                    .setMessage("Para probar el reconocimiento OCR en pantalla, primero activá el botón:\n\n'3. Activar Lector OCR'\n\ny aceptá la captura de pantalla de Android.")
+                    .setMessage("Para probar el reconocimiento OCR en pantalla, primero activá el botón:\n\n'3. Activar Lector OCR'\n\ny aceptá compartir toda la pantalla con Android. Así puede detectar ofertas visibles de Uber mientras usás otras apps. La captura puede incluir contenido privado de esas apps; detené el lector cuando no lo necesites.")
                     .setPositiveButton("Entendido", null)
                     .show()
             } else {
