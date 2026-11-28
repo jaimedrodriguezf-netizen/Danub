@@ -42,6 +42,23 @@
                 android:text="v1.0.x"
                 android:textColor="@color/text_muted"
                 android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnCheckUpdates"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:backgroundTint="#334155"
+                android:contentDescription="@string/cd_check_updates"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minHeight="48dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="@string/btn_check_updates"
+                android:textAllCaps="false"
+                android:textColor="@color/white"
+                android:textSize="12sp" />
         </LinearLayout>
 
         <!-- Chip de Estado del Asistente -->

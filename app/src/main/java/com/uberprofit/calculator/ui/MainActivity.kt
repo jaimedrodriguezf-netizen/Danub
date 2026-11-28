@@ -1,6 +1,7 @@
 package com.uberprofit.calculator.ui
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -57,6 +58,9 @@ import com.uberprofit.calculator.domain.analytics.ZoneProfitAnalytics
 import com.uberprofit.calculator.domain.analytics.ZoneProfitMetric
 import com.uberprofit.calculator.service.ScreenOcrService
 import com.uberprofit.calculator.service.UberAccessibilityService
+import com.uberprofit.calculator.update.AndroidUpdateGateway
+import com.uberprofit.calculator.update.UpdateUiController
+import com.uberprofit.calculator.update.UpdateUiState
 import com.uberprofit.calculator.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -197,6 +201,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pickImageLauncher: ActivityResultLauncher<String>
 
     private lateinit var mediaProjectionLauncher: ActivityResultLauncher<Intent>
+    private lateinit var btnCheckUpdates: Button
+    private lateinit var unknownSourcesLauncher: ActivityResultLauncher<Intent>
+    private lateinit var updateController: UpdateUiController
+    private var updateDialog: AlertDialog? = null
+    private var downloadProgressBar: ProgressBar? = null
+    private var downloadProgressText: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -478,6 +488,7 @@ class MainActivity : AppCompatActivity() {
 
         val tvAppVersion = findViewById<TextView>(R.id.tvAppVersion)
         tvAppVersion.text = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+        setupInAppUpdates()
 
         checkAndShowPreviousCrash()
         loadSavedConfig()
@@ -738,6 +749,107 @@ class MainActivity : AppCompatActivity() {
         if (Settings.canDrawOverlays(this)) {
             OverlayManager.getInstance(this).ensureHudAttached()
         }
+    }
+
+    override fun onDestroy() {
+        dismissUpdateDialog()
+        if (::updateController.isInitialized) updateController.onHostDestroyed()
+        super.onDestroy()
+    }
+
+    private fun setupInAppUpdates() {
+        btnCheckUpdates = findViewById(R.id.btnCheckUpdates)
+        updateController = UpdateUiController(lifecycleScope, BuildConfig.VERSION_CODE.toLong(), AndroidUpdateGateway(this))
+        unknownSourcesLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            updateController.onPermissionSettingsReturned()
+        }
+        btnCheckUpdates.setOnClickListener { updateController.startCheck() }
+        lifecycleScope.launch { updateController.state.collect(::renderUpdateState) }
+    }
+
+    private fun renderUpdateState(state: UpdateUiState) {
+        btnCheckUpdates.isEnabled = !state.isActiveFlow
+        btnCheckUpdates.text = getString(if (state is UpdateUiState.Checking) R.string.btn_checking_updates else R.string.btn_check_updates)
+        if (state is UpdateUiState.Downloading && downloadProgressBar != null && downloadProgressText != null) {
+            downloadProgressBar?.progress = state.progressPercent
+            downloadProgressText?.text = getString(R.string.update_downloading_progress, state.manifest.versionName, state.progressPercent)
+            return
+        }
+        dismissUpdateDialog()
+        when (state) {
+            UpdateUiState.Idle, UpdateUiState.AwaitingPermissionReturn -> Unit
+            UpdateUiState.Checking -> showProgressUpdateDialog(R.string.update_checking_title, getString(R.string.update_checking_msg), false)
+            is UpdateUiState.Downloading -> showProgressUpdateDialog(
+                R.string.update_downloading_title, getString(R.string.update_downloading_progress, state.manifest.versionName, state.progressPercent), true, state.progressPercent
+            )
+            is UpdateUiState.Verifying -> showProgressUpdateDialog(R.string.update_downloading_title, getString(R.string.update_verifying_msg), false)
+            is UpdateUiState.UpToDate -> showUpdateAlert(R.string.update_up_to_date_title, getString(R.string.update_up_to_date_msg, BuildConfig.VERSION_NAME), R.string.update_btn_close, null, null) { updateController.dismissTerminalState() }
+            is UpdateUiState.Unavailable -> showUpdateAlert(R.string.update_unavailable_title, getString(R.string.update_unavailable_msg), R.string.update_btn_close, null, null) { updateController.dismissTerminalState() }
+            is UpdateUiState.Invalid -> showUpdateAlert(R.string.update_invalid_title, state.reason, R.string.update_btn_close, null, null) { updateController.dismissTerminalState() }
+            is UpdateUiState.NetworkError -> showUpdateAlert(R.string.update_error_title, state.message, R.string.update_btn_close, null, null) { updateController.dismissTerminalState() }
+            is UpdateUiState.InstallRejected -> showUpdateAlert(R.string.update_rejected_title, state.reason, R.string.update_btn_close, null, null) { updateController.dismissTerminalState() }
+            is UpdateUiState.InstallerLaunched -> {
+                Toast.makeText(this, R.string.update_installer_opened, Toast.LENGTH_LONG).show()
+                updateController.dismissTerminalState()
+            }
+            is UpdateUiState.UpdateAvailable -> showUpdateAvailableDialog(state)
+            is UpdateUiState.PermissionRequired -> showUpdateAlert(
+                if (state.retryAfterDenial) R.string.update_perm_retry_title else R.string.update_perm_title,
+                getString(if (state.retryAfterDenial) R.string.update_perm_retry_msg else R.string.update_perm_msg),
+                if (state.retryAfterDenial) R.string.update_perm_retry else R.string.update_perm_open,
+                { launchIntentSafely(state.settingsIntent) { if (updateController.markLaunchingSettings()) unknownSourcesLauncher.launch(it) } },
+                R.string.update_btn_cancel
+            ) { updateController.cancel() }
+            is UpdateUiState.ReadyToInstall -> showUpdateAlert(
+                R.string.update_ready_title, getString(R.string.update_ready_msg, state.manifest.versionName),
+                R.string.update_btn_install, { launchIntentSafely(state.installIntent) { startActivity(it); updateController.onInstallerLaunched() } },
+                R.string.update_btn_later
+            ) { updateController.cancel() }
+        }
+    }
+
+    private fun showProgressUpdateDialog(titleRes: Int, message: String, determinate: Boolean, progress: Int = 0) {
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad / 2, pad, 0) }
+        val tv = TextView(this).apply { text = message; setTextColor(COLOR_HEX_SECONDARY) }
+        val bar = if (determinate) ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; this.progress = progress } else ProgressBar(this)
+        box.addView(tv); box.addView(bar)
+        downloadProgressBar = if (determinate) bar else null; downloadProgressText = if (determinate) tv else null
+        updateDialog = AlertDialog.Builder(this).setTitle(titleRes).setView(box)
+            .setNegativeButton(R.string.update_btn_cancel) { _, _ -> updateController.cancel() }
+            .setOnCancelListener { updateController.cancel() }.show()
+    }
+
+    private fun showUpdateAvailableDialog(state: UpdateUiState.UpdateAvailable) {
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad / 2, pad, 0) }
+        box.addView(TextView(this).apply { text = getString(R.string.update_available_version, state.manifest.versionName, state.manifest.versionCode); setTextColor(COLOR_HEX_ACTIVE) })
+        val notes = TextView(this).apply { autoLinkMask = 0; linksClickable = false; movementMethod = null; setPadding(0, pad / 2, 0, 0); setText(state.manifest.releaseNotes) }
+        box.addView(ScrollView(this).apply { addView(notes) })
+        updateDialog = AlertDialog.Builder(this).setTitle(getString(R.string.update_available_title, state.manifest.versionName)).setView(box)
+            .setPositiveButton(R.string.update_btn_update) { _, _ -> updateController.startDownload() }
+            .setNegativeButton(R.string.update_btn_later) { _, _ -> updateController.cancel() }
+            .setOnCancelListener { updateController.cancel() }.show()
+    }
+
+    private fun showUpdateAlert(titleRes: Int, msg: String, posRes: Int, onPos: (() -> Unit)?, negRes: Int?, onDismissOrNeg: () -> Unit) {
+        val b = AlertDialog.Builder(this).setTitle(titleRes).setMessage(msg)
+            .setPositiveButton(posRes) { _, _ -> if (onPos != null) onPos() else onDismissOrNeg() }
+            .setOnCancelListener { onDismissOrNeg() }
+        if (negRes != null) b.setNegativeButton(negRes) { _, _ -> onDismissOrNeg() }
+        updateDialog = b.show()
+    }
+
+    private inline fun launchIntentSafely(intent: Intent?, launch: (Intent) -> Unit) {
+        if (intent == null) { updateController.onLaunchFailed(getString(R.string.update_launch_error)); return }
+        try { launch(intent) }
+        catch (e: ActivityNotFoundException) { updateController.onLaunchFailed(e.message ?: getString(R.string.update_launch_error)) }
+        catch (e: SecurityException) { updateController.onLaunchFailed(e.message ?: getString(R.string.update_launch_error)) }
+    }
+
+    private fun dismissUpdateDialog() {
+        downloadProgressBar = null; downloadProgressText = null
+        updateDialog?.let { if (it.isShowing) it.dismiss() }; updateDialog = null
     }
 
     private fun updatePermissionStatus() {
