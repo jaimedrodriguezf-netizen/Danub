@@ -25,3 +25,15 @@
   - Bound APK download to `manifest.sizeBytes` (`<= 150 MiB`) and verify exact byte count + SHA-256 digest before installer handoff.
   - Render `releaseNotes` strictly as literal plain text (e.g., `TextView.setText(...)` with NO `Html.fromHtml`, NO `WebView`, and NO `autoLink`/clickable linkification); never auto-install silently or enforce mandatory updates (user chooses Update vs Later).
   - Verify downloaded APK signing certificate and `packageName`/`versionCode` against the installed app and `manifest` via Android package/signing APIs before invoking the system installer.
+
+## T3b Verification & Install Bridge (`UpdateApkPolicy` & `UpdateInstaller`)
+- `AndroidManifest.xml` declares `REQUEST_INSTALL_PACKAGES` and a non-exported `FileProvider` (`${applicationId}.updates`, `grantUriPermissions="true"`) scoped strictly by `res/xml/update_file_paths.xml` to `<cache-path name="updates" path="updates/" />`.
+- `UpdateApkPolicy` enforces fail-closed pure checks: positive/trusted `UpdateManifest` bounds, regular `.apk` file strictly inside `cacheDir/updates` canonical path (no symlinks/escapes), exact byte length and SHA-256 re-verification, `packageName` match, strictly newer `versionCode`, `versionName` match, and exact current signer SHA-256 **set** equality (derived at runtime from `PackageManager`; API 28+ `GET_SIGNING_CERTIFICATES` uses `signingCertificateHistory.last()` for single-signer or all `apkContentsSigners` when `hasMultipleSigners()` without accepting rotated/historical keys; API 26-27 uses `GET_SIGNATURES`).
+- `UpdateInstaller.prepareInstall(context, apkFile, manifest)` runs off-main (`Dispatchers.IO`, propagating `CancellationException`) and returns `UpdateInstallResult`:
+  - `ReadyToInstall(installIntent)`: `ACTION_VIEW` with `content://` `FileProvider` URI, `application/vnd.android.package-archive`, and `FLAG_GRANT_READ_URI_PERMISSION` (never `file://`). Caller launches explicitly on user action; Android's system installer performs final APK signature/integrity verification.
+  - `PermissionRequired(settingsIntent)`: `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES` for `package:${context.packageName}` when `canRequestPackageInstalls()` is false.
+  - `Rejected(reason)`: fail-closed validation/IO/package error.
+- **T4 UI & Cache Ownership Contract**:
+  - Download APKs into `UpdateInstaller.updatesDirectory(context)` (`cacheDir/updates`).
+  - Never auto-start `installIntent` silently; after returning from `PermissionRequired(settingsIntent)`, T4 UI MUST re-call `prepareInstall(...)` to revalidate before launching the installer.
+  - `UpdateInstaller` never deletes APKs; T4 UI owns deleting cached APK files only after the user install flow completes, is canceled, or is superseded.
