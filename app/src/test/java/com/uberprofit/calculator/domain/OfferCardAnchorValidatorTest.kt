@@ -306,4 +306,134 @@ class OfferCardAnchorValidatorTest {
         """.trimIndent()
         assertFalse("Debe rechazar pantalla de historial de ganancias del chofer", validator.isOfferCardPresent(text))
     }
+
+    @Test
+    fun testRejectsRadarScreenWithOnlyOverlayCurrencyAndTrafficRanges() {
+        val ocrC3ae4a70 = """
+            A Centro Comercial
+            tano
+            PELIGR0 PUENGASI0
+            Mariscal
+            l-3 min
+            6.1k 25m
+            ${'$'}0.26/km
+            ${'$'}2.89/h
+            A-3 min
+            NA
+            SOLANDA
+            MERCADO
+            MAYORISTA
+            1-2
+            on alo
+            Ripalda
+            GUAJALO
+            +${'$'}0.60
+            28A
+            osolívar
+            uneraria
+            m
+            Radar de solicitud de viaje
+            oogle
+            Estás conectado
+        """.trimIndent()
+        assertFalse("Debe rechazar pantalla radar sin oferta activa con solo overlay", validator.isOfferCardPresent(ocrC3ae4a70))
+
+        val ocrF4d4e36e = """
+            0.6k 2m ${'$'}0.31/km ${'$'}6.44/h
+            +${'$'}0.50
+            Gal
+            +${'$'}0.60
+            Radar de solicitud de viaje 1
+            Dogle
+            Universidad
+            Internacional del.
+            FLORA
+            Centro Comercial
+            Gral. Runiñar
+            El Recreo
+            1-6 min
+            Hospital Psiquiatrico () LA ARMENI
+            Julio Endara
+            P
+            41-8 m
+            Monto mínimo de Tarifa dinámica
+        """.trimIndent()
+        assertFalse("Debe rechazar pantalla radar 1 sin oferta activa con solo overlay", validator.isOfferCardPresent(ocrF4d4e36e))
+    }
+
+    @Test
+    fun testPreservesQuestAndIdleRejectionEvenWithVehicleCategory() {
+        assertFalse(
+            "Debe rechazar promoción con UberX y Ver detalles sin botón de acción",
+            validator.isOfferCardPresent("Promoción UberX: ${'$'}20 adicionales por realizar 10 viajes · 5 km · Ver detalles")
+        )
+        assertFalse(
+            "Debe rechazar desafío con Promo y Ver detalles sin botón de acción",
+            validator.isOfferCardPresent("Desafío Promo: ${'$'}20 adicionales por realizar 10 viajes · 5 km · Ver detalles")
+        )
+        assertFalse(
+            "Debe rechazar pantalla Buscando viajes aunque mencione UberX",
+            validator.isOfferCardPresent("Estás conectado\nBuscando viajes UberX\n${'$'}15\n10 min")
+        )
+    }
+
+    @Test
+    fun testAcceptsCroppedRealRadarWithTripLegEvidenceWithoutActionOrVehicle() {
+        val croppedRadar = """
+            Radar de solicitud de viaje
+            ${'$'}3.50
+            12 min 4.5 km ${'$'}0.30/km est.
+            A 4 min (1.2 km)
+            Viaje: 8 min (3.3 km)
+        """.trimIndent()
+        assertTrue(
+            "Debe aceptar radar real recortado con tarifa y piernas de viaje aunque falten botón/vehículo",
+            validator.isOfferCardPresent(croppedRadar)
+        )
+    }
+
+    @Test
+    fun testPreservesRateOnlyGenuineOffersWithAndWithoutEstimado() {
+        val withEstimado = """
+            1.76
+            ${'$'}0.35/km (estimado)
+            A 9 min (1.8 km)
+            Viaje: 13 min (3.4 km)
+        """.trimIndent()
+        assertTrue(
+            "Debe aceptar oferta genuina cuya única divisa está en la tasa estimada",
+            validator.isOfferCardPresent(withEstimado)
+        )
+
+        val withoutEstimado = """
+            1.76
+            ${'$'}0.35/km
+            A 9 min (1.8 km)
+            Viaje: 13 min (3.4 km)
+        """.trimIndent()
+        assertTrue(
+            "Debe aceptar oferta genuina cuya única divisa está en la tasa sin '(estimado)'",
+            validator.isOfferCardPresent(withoutEstimado)
+        )
+    }
+
+    @Test
+    fun testIncomingTripBannerVsRadarHeaderWithWhitespace() {
+        assertTrue(
+            "Debe aceptar notificación entrante explícita de solicitud de viaje",
+            validator.isOfferCardPresent("Solicitud de viaje\n${'$'}6.50\n12 min")
+        )
+        assertTrue(
+            "Debe aceptar notificación entrante en isNotificationOffer",
+            validator.isNotificationOffer("Solicitud de viaje · ${'$'}6.50 · 12 min")
+        )
+        assertFalse(
+            "Debe rechazar encabezado de radar con espacios múltiples sin piernas ni botón",
+            validator.isOfferCardPresent("Radar   de   solicitud   de   viaje\n+${'$'}0.60\n5 min")
+        )
+        assertFalse(
+            "Debe rechazar encabezado de radar en isNotificationOffer",
+            validator.isNotificationOffer("Radar de solicitud de viaje · ${'$'}0.30/km · 5 min")
+        )
+    }
 }

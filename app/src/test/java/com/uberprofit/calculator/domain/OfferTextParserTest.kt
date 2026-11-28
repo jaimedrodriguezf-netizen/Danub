@@ -1506,4 +1506,150 @@ uniñahi
         assertEquals(11, result.tripDurationMinutes)
         assertEquals(22, result.totalDurationMinutes)
     }
+
+    @Test
+    fun testParseReport8fbc62f3_excludeDanubHudOverlayAndIsolatedMeters() {
+        val ocr = """
+            3.Opción Gama Alta
+            Tri
+            ${'$'}211.69
+            ${'$'}10.84/h
+            ${'$'}0.44/km
+            0.0k 20m
+            m0 Tmaes convAemouoo etoeosUS ceupos y materanees Lumane ue obre bese uou
+            instalación, montaje y configuración de cámara Wi-Fi exterior con tendido superficial de hasta 20 m. En las
+            2 Uber Priority
+            X
+            ${'$'}3.93
+            32 min 9.0 km• ${'$'}0.44/km est.
+            * 4.87 (595) 4 +${'$'}0.90 incluido
+            +${'$'}0.34 incluido para inicio de
+            A 20 min (5.8 km) de distancia
+            Oe2J, San Bartolo
+            Viaje: 12 min (3.2 km)
+            Hualcopo 1360, Chilibulo
+            Me interesa
+            Cobre (hasta 20 m)
+            Exterior
+            Cód. 19517
+            Chagueta neara intemperie. 8 hilos
+        """.trimIndent()
+
+        val result = parser.parse(ocr)
+        assertEquals(3.93, result.pay, 0.01)
+        assertEquals(9.0, result.totalDistanceKm, 0.05)
+        assertEquals(32, result.totalDurationMinutes)
+        assertEquals(5.8, result.pickupDistanceKm, 0.05)
+        assertEquals(20, result.pickupDurationMinutes)
+        assertEquals(3.2, result.tripDistanceKm, 0.05)
+        assertEquals(12, result.tripDurationMinutes)
+    }
+
+    private fun ocrF49e6ac4Raw(): String = """
+        El GatO Manaba
+        RESID rio Cununyacu
+        Google
+        ${'$'}9.39/h
+        0.8k 4m ${'$'}0.98/km
+        ni
+        Comfort Exclusivo
+        X
+        ${'$'}4.46
+        25 min 14.3 km • ${'$'}0.31/km est.
+        al
+        4.95 (65) 9 +${'$'}0.60 incluido
+        A4 min (1.1 km) de distancia
+        ia
+        in
+        Av. Cristóbal Colón, Belisario
+        Quevedo
+        Viaje: 21 min (13.2 km)
+        C.A 205, La Primavera, Cumbaya
+        Aceptar
+        ieShannin
+    """.trimIndent()
+
+    @Test
+    fun testParseReportF49e6ac4_honorUberEstimatedRateOverDanubOverlay() {
+        val result = parser.parse(ocrF49e6ac4Raw())
+        assertEquals(4.46, result.pay, 0.01)
+        assertEquals(14.3, result.totalDistanceKm, 0.05)
+        assertEquals(25, result.totalDurationMinutes)
+        assertEquals(1.1, result.pickupDistanceKm, 0.05)
+        assertEquals(4, result.pickupDurationMinutes)
+        assertEquals(13.2, result.tripDistanceKm, 0.05)
+        assertEquals(21, result.tripDurationMinutes)
+    }
+
+    @Test
+    fun testParseReportDdba088f_obscuredFareWithoutRealPayDoesNotFabricateHourlyRate() {
+        val ocr = """
+            ${'$'}0.36/km ${'$'}9.13/h
+            min 34.7 km -${'$'}0.36/km est.
+            * 4.88 (382)
+            Verificado
+            as
+            9 +${'$'}0.50 incluido
+            ${'$'}2.20 Turbo+ incluido
+            A 13 min (4.9 km) de distancia
+            El4B & N45, Quito
+            Viaje: 41 min (29.8 km)
+            Cosme Renella & Gonzalo Gallo,
+            Quito
+            A Viaje largo (45+ min)
+            Me interesa
+        """.trimIndent()
+
+        val result = parser.parse(ocr)
+        // Must never fabricate pay from hourly chip $9.13/h
+        org.junit.Assert.assertNotEquals(9.13, result.pay, 0.01)
+        // Recovers pay via valid Uber rate estimate ($0.36/km * 34.7 km = $12.49, approximating $12.36)
+        assertEquals(12.49, result.pay, 0.05)
+        assertEquals(34.7, result.totalDistanceKm, 0.05)
+        assertEquals(54, result.totalDurationMinutes)
+        assertEquals(4.9, result.pickupDistanceKm, 0.05)
+        assertEquals(13, result.pickupDurationMinutes)
+        assertEquals(29.8, result.tripDistanceKm, 0.05)
+        assertEquals(41, result.tripDurationMinutes)
+    }
+
+    @Test
+    fun testPreserveMeterUnits_below50AndAbove1000() {
+        val r1 = parser.parse("Recogida a 1200 m (4 min) · Destino: 6.0 km (14 min) · ${'$'} 12.00")
+        assertEquals(12.00, r1.pay, 0.01)
+        assertEquals(7.2, r1.totalDistanceKm, 0.01)
+        assertEquals(1.2, r1.pickupDistanceKm, 0.01)
+        assertEquals(6.0, r1.tripDistanceKm, 0.01)
+        assertEquals(18, r1.totalDurationMinutes)
+
+        val r2 = parser.parse("UberX ${'$'}4.00 · 1200 m · Aceptar")
+        assertEquals(4.00, r2.pay, 0.01)
+        assertEquals(1.2, r2.totalDistanceKm, 0.01)
+
+        val r3 = parser.parse("Recogida a 30 m (1 min) · Destino: 6.0 km (14 min) · ${'$'} 12.00")
+        assertEquals(12.00, r3.pay, 0.01)
+        assertEquals(6.03, r3.totalDistanceKm, 0.005)
+        assertEquals(0.03, r3.pickupDistanceKm, 0.005)
+        assertEquals(6.0, r3.tripDistanceKm, 0.01)
+        assertEquals(15, r3.totalDurationMinutes)
+
+        val r4 = parser.parse("UberX ${'$'}2.50 · A 1 min (40 m) · Viaje: 10 min (3.0 km) · Aceptar")
+        assertEquals(2.50, r4.pay, 0.01)
+        assertEquals(3.04, r4.totalDistanceKm, 0.005)
+        assertEquals(0.04, r4.pickupDistanceKm, 0.005)
+        assertEquals(3.0, r4.tripDistanceKm, 0.01)
+        assertEquals(11, r4.totalDurationMinutes)
+    }
+
+    @Test
+    fun testParseReportF49e6ac4_withoutOfficialEstStillPrefersSummaryRateOverHudChip() {
+        val result = parser.parse(ocrF49e6ac4Raw().replace(" • ${'$'}0.31/km est.", " • ${'$'}0.31/km"))
+        assertEquals(4.46, result.pay, 0.01)
+        assertEquals(14.3, result.totalDistanceKm, 0.05)
+        assertEquals(25, result.totalDurationMinutes)
+        assertEquals(1.1, result.pickupDistanceKm, 0.05)
+        assertEquals(4, result.pickupDurationMinutes)
+        assertEquals(13.2, result.tripDistanceKm, 0.05)
+        assertEquals(21, result.tripDurationMinutes)
+    }
 }

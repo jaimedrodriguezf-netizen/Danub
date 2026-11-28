@@ -32,6 +32,8 @@ class OfferCardAnchorValidator {
         RegexOption.IGNORE_CASE
     )
 
+    private val radarPhraseRegex = Regex("""\bradar\s+de\s+solicitud\s+de\s+viaje\b""", RegexOption.IGNORE_CASE)
+
     private val incomingRequestRegex = Regex(
         """\b(?:nueva\s+solicitud|nuevo\s+viaje|nueva\s+oferta|solicitud\s+de\s+viaje|oferta\s+de\s+viaje|nuevo\s+pedido|tienes\s+una\s+solicitud|solicitud\s+entrante|new\s+request|new\s+trip\s+request|trip\s+request)\b""",
         RegexOption.IGNORE_CASE
@@ -40,6 +42,26 @@ class OfferCardAnchorValidator {
     // Regex to filter out map surge incentive bubbles (e.g. "+$1", "+$0.60", "+ $0.40")
     private val mapSurgeRegex = Regex(
         """\+\s*[${'$'}€£¥]\s*[0-9]+(?:[.,][0-9]{1,2})?"""
+    )
+
+    private val hudCompactChipsRegex = Regex(
+        """\b[0-9]+(?:[.,][0-9]+)?k\s+[0-9]+m\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val hourlyRateRegex = Regex(
+        """(?:[${'$'}€£¥]|USD|US${'$'}|S\/\.?|COP|MXN)?\s*[0-9]+(?:[.,][0-9]+)?\s*\/\s*(?:h|hr|hrs|hora|horas)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val nonEstUnitRateRegex = Regex(
+        """(?:(?:[${'$'}€£¥]|USD|US${'$'}|S\/\.?|COP|MXN)\s*[0-9]+(?:[.,][0-9]+)?|[0-9]+(?:[.,][0-9]+)?\s*(?:[${'$'}€£¥]|USD|US${'$'}|S\/\.?|COP|MXN))\s*\/\s*(?:km|kms|kmn|krm|mi|mis)(?!\s*(?:est\.?|\(estimado\)|estimado))""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val trafficRangeRegex = Regex(
+        """(?<![.,0-9$])(?:[a-zA-Z^~]\s*)?[0-9]{1,2}\s*[-–—]\s*[0-9]{1,2}\s*(?:min|mins|minutos|m)\b""",
+        RegexOption.IGNORE_CASE
     )
 
     fun isOfferCardPresent(text: String): Boolean {
@@ -71,8 +93,13 @@ class OfferCardAnchorValidator {
             return false
         }
 
-        // Clean out map surge bonuses so they don't trigger false currency anchors
-        val cleanText = text.replace(mapSurgeRegex, " ")
+        // Clean out map surge bonuses, HUD compact/hourly chips, and map traffic ranges.
+        // Preserve per-km rates in cleanText so legitimate rate-only offers remain valid.
+        val cleanText = text
+            .replace(mapSurgeRegex, " ")
+            .replace(hudCompactChipsRegex, " ")
+            .replace(hourlyRateRegex, " ")
+            .replace(trafficRangeRegex, " ")
 
         val hasAction = actionButtonRegex.containsMatchIn(cleanText)
         val hasVehicle = vehicleCategoryRegex.containsMatchIn(cleanText)
@@ -81,11 +108,17 @@ class OfferCardAnchorValidator {
         val hasTripMetrics = hasDistance && hasDuration
         val hasCurrency = currencyRegex.containsMatchIn(cleanText)
         val hasTripKeyword = tripKeywordsRegex.containsMatchIn(cleanText)
-        val hasIncoming = incomingRequestRegex.containsMatchIn(cleanText)
+        val hasIncoming = incomingRequestRegex.containsMatchIn(cleanText.replace(radarPhraseRegex, " "))
 
         val distanceCount = distanceRegex.findAll(cleanText).count()
         val durationCount = durationRegex.findAll(cleanText).count()
         val hasMultipleLegs = distanceCount >= 2 || durationCount >= 2
+
+        // On radar screens without action/vehicle, require full trip metrics AND non-overlay currency (fare or Uber est.)
+        if (radarPhraseRegex.containsMatchIn(text) && !hasAction && !hasVehicle) {
+            val radarCleanText = cleanText.replace(nonEstUnitRateRegex, " ")
+            return hasTripMetrics && currencyRegex.containsMatchIn(radarCleanText) && (hasTripKeyword || hasMultipleLegs)
+        }
 
         // 1. Explicit action button ("Aceptar", "Me interesa") with at least one trip metric or vehicle category
         if (hasAction && (hasTripMetrics || hasVehicle || hasDistance || hasDuration)) {
@@ -116,7 +149,7 @@ class OfferCardAnchorValidator {
         if (text.isBlank()) return false
         val hasCurrency = currencyRegex.containsMatchIn(text)
         val hasAnyMetric = distanceRegex.containsMatchIn(text) || durationRegex.containsMatchIn(text)
-        val hasIncoming = incomingRequestRegex.containsMatchIn(text)
+        val hasIncoming = incomingRequestRegex.containsMatchIn(text.replace(radarPhraseRegex, " "))
         val hasVehicle = vehicleCategoryRegex.containsMatchIn(text) || text.contains("Uber", ignoreCase = true)
         return (hasIncoming || hasVehicle) && hasCurrency && hasAnyMetric
     }

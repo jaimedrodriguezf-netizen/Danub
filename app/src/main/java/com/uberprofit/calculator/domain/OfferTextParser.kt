@@ -8,6 +8,11 @@ class OfferTextParser {
         // Strip out our own floating HUD overlay text first so it never creates a self-detection loop
         var cleanedText = text.replace(hudSignatureRegex, " ")
 
+        // Strip out Danub HUD compact chips (e.g. "0.8k 4m", "0.0k 20m"), hourly rates, and unrelated cable/measurement specs ("hasta 20 m")
+        cleanedText = cleanedText.replace(hudCompactChipsRegex, " ")
+        cleanedText = cleanedText.replace(hourlyRateRegex, " ")
+        cleanedText = cleanedText.replace(nonTripMeterSpecRegex, " ")
+
         // Strip out driver daily earnings, balance, and stats so they never contaminate trip calculations
         cleanedText = cleanedText.replace(topBarStatsRegex, " ")
 
@@ -72,8 +77,10 @@ class OfferTextParser {
         cleanedText = cleanedText.replace(ocrLetterOAsZeroLeading, "${'$'}10")
         cleanedText = cleanedText.replace(ocrLetterOAsZeroTrailing, "0${'$'}1")
 
-        // Extract estimated unit rate ($0.39/km) before stripping, useful for fallback pay recovery
-        val unitRateMatch = unitRateExtractionRegex.find(cleanedText)
+        // Extract estimated unit rate ($0.39/km) before stripping, preferring explicit Uber estimates and summary-line rates over HUD chips
+        val unitRateMatch = uberEstimatedRateRegex.find(cleanedText)
+            ?: summaryLineRateRegex.find(cleanedText)
+            ?: unitRateExtractionRegex.find(cleanedText)
         val estimatedRatePerKm = unitRateMatch?.let { match ->
             val raw = match.groupValues[1].ifEmpty { match.groupValues[2] }
             parseAmount(raw)
@@ -342,6 +349,9 @@ class OfferTextParser {
         // 6. Fallback Pay Extraction: If pay is still 0.0, look for plausible number candidates
         if (pay <= 0.0 && (distinctDistances.isNotEmpty() || distinctDurations.isNotEmpty())) {
             val candidateText = cleanedText
+                .replace(unitRateRegex, " ")
+                .replace(hourlyRateRegex, " ")
+                .replace(surgeBonusRegex, " ")
                 .replace(ratingRegex, " ")
                 .replace(ratingTripCountRegex, " ")
                 .replace(secondsRegex, " ")
@@ -485,8 +495,16 @@ class OfferTextParser {
     ): List<Double> {
         if (distances.isEmpty()) return distances
 
+        // Align durations when distances has [total, leg1, leg2] but durations only has individual legs [leg1, leg2] (summary duration omitted)
+        val alignedDurations = if (distances.size >= 3 && durations.size == 2 &&
+            Math.abs((distances[1] + distances[2]) - distances[0]) < 0.35) {
+            listOf(durations[0] + durations[1], durations[0], durations[1])
+        } else {
+            durations
+        }
+
         return distances.mapIndexed { index, dist ->
-            val pairedDuration = durations.getOrNull(index) ?: durations.firstOrNull() ?: 0
+            val pairedDuration = alignedDurations.getOrNull(index) ?: alignedDurations.firstOrNull() ?: 0
             var correctedDist = distanciaCreible(dist, pairedDuration)
 
             // Check with estimatedRatePerKm from the card (e.g. $0.45/km)
@@ -565,8 +583,23 @@ class OfferTextParser {
             RegexOption.IGNORE_CASE
         )
 
+        private val hudCompactChipsRegex = Regex(
+            """\b[0-9]+(?:[.,][0-9]+)?k\s+[0-9]+m\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val hourlyRateRegex = Regex(
+            """(?:$currencyPrefixPattern\s*[0-9]+(?:[.,][0-9]+)?|[0-9]+(?:[.,][0-9]+)?\s*$currencyPrefixPattern)\s*\/\s*(?:h|hr|hrs|hora|horas)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val nonTripMeterSpecRegex = Regex(
+            """\b(?:hasta|m[áa]x(?:imo)?)\s+[0-9]+(?:[.,][0-9]+)?\s*(?:m|mts?|metros?)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
         private val unitRateRegex = Regex(
-            """(?:$currencyPrefixPattern\s*[0-9]+(?:[.,][0-9]+)?|[0-9]+(?:[.,][0-9]+)?\s*$currencyPrefixPattern)\s*\/\s*(?:km|kms|kmn|mi|mis|h|hr|hrs|hora|horas)""",
+            """(?:$currencyPrefixPattern\s*[0-9]+(?:[.,][0-9]+)?|[0-9]+(?:[.,][0-9]+)?\s*$currencyPrefixPattern)\s*\/\s*(?:km|kms|kmn|krm|mi|mis|h|hr|hrs|hora|horas)""",
             RegexOption.IGNORE_CASE
         )
 
@@ -601,7 +634,17 @@ class OfferTextParser {
         )
 
         private val unitRateExtractionRegex = Regex(
-            """(?:$currencyPrefixPattern\s*([0-9]+(?:[.,][0-9]+)?)|([0-9]+(?:[.,][0-9]+)?)\s*$currencyPrefixPattern)\s*\/\s*(?:km|kms|kmn|mi|mis)""",
+            """(?:$currencyPrefixPattern\s*([0-9]+(?:[.,][0-9]+)?)|([0-9]+(?:[.,][0-9]+)?)\s*$currencyPrefixPattern)\s*\/\s*(?:km|kms|kmn|krm|mi|mis)""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val uberEstimatedRateRegex = Regex(
+            """(?:$currencyPrefixPattern\s*([0-9]+(?:[.,][0-9]+)?)|([0-9]+(?:[.,][0-9]+)?)\s*$currencyPrefixPattern)\s*\/\s*(?:km|kms|kmn|krm|mi|mis)\s*(?:est\.?|\(estimado\)|estimado)""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val summaryLineRateRegex = Regex(
+            """\b[0-9]+(?:[.,][0-9]+)?\s*(?:km|kms)\s*[•·-]?\s*(?:$currencyPrefixPattern\s*([0-9]+(?:[.,][0-9]+)?)|([0-9]+(?:[.,][0-9]+)?)\s*$currencyPrefixPattern)\s*\/\s*(?:km|kms|kmn|krm|mi|mis)""",
             RegexOption.IGNORE_CASE
         )
 
