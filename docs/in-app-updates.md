@@ -4,7 +4,15 @@
 - Planned metadata URL constant: `UpdateUrlPolicy.METADATA_URL` (`https://github.com/jaimedrodriguezf-netizen/Danub/releases/latest/download/update.json`).
 - `UpdateUrlPolicy.validateApkUrl(rawUrl)` / `validateMetadataUrl(rawUrl)` return `UrlValidationResult.Valid(normalizedUrl)` or `UrlValidationResult.Invalid(reason)`.
 - APK initial URLs must be `https://github.com/jaimedrodriguezf-netizen/Danub/releases/download/<tag>/<apkasset>.apk` with no credentials, explicit/non-default ports, queries, fragments, backslashes, or dot/encoded traversal segments.
-- **T3 redirect obligation**: Initial URL validation does NOT validate HTTP redirects. The T3 HTTP fetcher must separately enforce HTTPS-only redirects (and pin/allowlist GitHub release CDN redirect targets).
+- **T3 redirect obligation**: Initial URL validation does NOT validate HTTP redirects. The T3 HTTP fetcher (`UpdateRedirectPolicy` + `UpdateDownloader`) separately enforces HTTPS-only redirects (`followRedirects=false`, `followSslRedirects=false`, max 5 hops, loop detection, pre-request hop validation) allowing `github.com` exact Danub release routes (metadata `latest` -> `download/<tag>/update.json`; APK pinned release route) and `release-assets.githubusercontent.com` (signed query permitted on CDN only). CDN hostname alone does NOT authenticate file contents; exact size + SHA-256 and T3b package/version/signer checks are mandatory.
+
+## T3 Downloader Contract (`UpdateDownloader` & `UpdateRedirectPolicy`)
+- `suspend fun fetchManifest(currentVersionCode: Long): UpdateFetchResult` (runs on `Dispatchers.IO`, no auth headers, streams <= 64 KiB even when `Content-Length` is unknown, parses via `UpdateManifest.fromJson`):
+  - Returns `UpdateFetchResult.UpdateAvailable(manifest)`, `NoUpdate(current, remote)`, `Unavailable(reason)` on HTTP 404 (explicit no-release state), or `Invalid(reason)`. Throws `IOException` on transport/redirect/HTTP/overflow errors, `CancellationException` on job cancel.
+- `suspend fun download(manifest: UpdateManifest, updateDirectory: File, onProgress: (Long, Long) -> Unit = { _, _ -> }): File`:
+  - Revalidates all `UpdateManifest` fields before any network or file write (`IllegalArgumentException` on unsafe manifest).
+  - Streams to a unique `.part` file, aborts before writing beyond `manifest.sizeBytes` (`<= 150 MiB`), verifies exact byte count and SHA-256, and atomically moves to a distinct verified `.apk` file. Only its own `.part` file is deleted on failure/cancel.
+  - Cancel via coroutine `Job.cancel()`, which immediately cancels OkHttp calls and closes active streams. Does NOT install or execute APKs (T3b). Fake OkHttp `Interceptor` unit checks do not prove live network socket or TLS handshake behavior.
 
 ## Manifest Contract (`UpdateManifest`)
 - Fields: `versionCode: Long`, `versionName: String`, `apkUrl: String`, `sha256: String` (normalized lowercase 64-hex), `sizeBytes: Long` (`1..150 MiB`), `releaseNotes: String` (arbitrary literal string within `MAX_METADATA_BYTES` without unsafe ASCII control characters; `<`/`>` prose and markup-looking text are preserved literally).
