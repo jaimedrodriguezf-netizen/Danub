@@ -274,6 +274,27 @@ class OfferTextParser {
             tripDuration = distinctDurations[0]
         }
 
+        // When the fare is missing, corroborate the summary with the labeled card legs
+        // before using distance to infer pay. Unlabeled map metrics can surround the card.
+        if (pay == 0.0 && summaryMatch != null && summaryTotalDist != null && summaryTotalDur != null) {
+            val pickup = summaryPickupLegRegex.find(cleanedText, summaryMatch.range.last + 1)
+            val trip = pickup?.let { summaryTripLegRegex.find(cleanedText, it.range.last + 1) }
+            if (pickup != null && trip != null) {
+                val pickupMin = pickup.groupValues[1].toIntOrNull()
+                val tripMin = trip.groupValues[1].toIntOrNull()
+                val pickupKm = parseAmount(pickup.groupValues[2])
+                val tripKm = parseAmount(trip.groupValues[2])
+                if (pickupMin != null && tripMin != null && pickupMin + tripMin == summaryTotalDur &&
+                    pickupKm != null && tripKm != null && Math.abs(pickupKm + tripKm - summaryTotalDist) < 0.05
+                ) {
+                    pickupDistance = pickupKm
+                    tripDistance = tripKm
+                    pickupDuration = pickupMin
+                    tripDuration = tripMin
+                }
+            }
+        }
+
         // Sanitize and cross-validate summaryTotalDist against individual legs (pickup + trip)
         if (summaryTotalDist != null) {
             val sumOfLegs = if (pickupDistance > 0.0 && tripDistance > 0.0) pickupDistance + tripDistance else 0.0
@@ -652,6 +673,10 @@ class OfferTextParser {
             """(?:(?<![a-zA-Z0-9.,$])([0-9]+)\s*(?:h|hr|hrs|hora|horas)\b(?:\s*([0-9]+)\s*(?:min|mins|minutos)\b)?|(?:\b|[aA])([0-9]+)\s*(?:min|mins|minutos)\b)\s*[•·-]?\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:km|kms)\s*[•·-]?\s*(?:$currencyPrefixPattern[ \t]*)?[0-9]+(?:[.,][0-9]+)?\s*\/\s*(?:km|kms|kmn|mi)\s*est\.?""",
             RegexOption.IGNORE_CASE
         )
+
+        private const val summaryLegMetrics = """([0-9]{1,3})[ \t]*min[ \t]*\([ \t]*([0-9]+(?:[.,][0-9]+)?)[ \t]*km[ \t]*\)"""
+        private val summaryPickupLegRegex = Regex("""\bA[ \t]*$summaryLegMetrics""", RegexOption.IGNORE_CASE)
+        private val summaryTripLegRegex = Regex("""\bViaje[ \t]*:[ \t]*$summaryLegMetrics""", RegexOption.IGNORE_CASE)
 
         private val surgeBonusRegex = Regex(
             """(?:\+\s*(?:$currencyPrefixPattern\s*)?[0-9]+(?:[.,][0-9]+)?(?:\s*(?:por\s+[^\n·]+|incentivo|tarifa\s+de\s+inicio|extra|incluido))?)|""" +
