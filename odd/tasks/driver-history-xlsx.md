@@ -11,8 +11,8 @@ Resumed from `f9294a7`; the previous uncommitted checkout and task file are unav
 
 ## Tasks
 
-- T1 — [S1–S5] Durable capture and snapshot export foundations; queue `0f4dd05` on sibling feature branch, export commit pending; in progress.
-- T2 — [S2,S5] Account session and owner-bound capture integration into Android; commit pending.
+- T1 — [S1–S5] Durable capture and snapshot export foundations; `6f8fc18` and `797de8b`; done.
+- T2 — [S2,S5] Account session and owner-bound capture integration into Android; session controller first (bounded worker), then storage adapter and capture wiring; commit pending; in progress.
 - T3 — [S1–S5] In-app account and XLSX download integration, verify in Android; commit pending.
 
 ## Log
@@ -26,3 +26,9 @@ L1 — "ok dale" accepted the immediately preceding proposal:
 L2 — Prior recorded decisions (Engram #1067–1068): email/password; history private to the account, never reassign legacy ownerless rows; no fallback to the public history from the new capture/export path. Captures with a known signed-in owner remain attributable while offline or expired; a deliberate sign-out ends that ownership for new captures. A different account never sees or uploads the previous owner's queued histories. Export uses the existing workbook column contract.
 
 L3 — Recovery: saved DB/storage `5284df0`, XLSX writer `b55ee32`, authenticated transport `f9294a7`; no matching recoverable preexisting UI found in the Git object scan. Offline JVM baseline at `f9294a7`: 321 passed, 0 failures/errors/skipped. ADB currently lists no device or emulator. Main HUD worktree untouched.
+
+L4 — Queue: independent verifier reproduced padded-ID corruption; fixed with RED/GREEN (1/13 failed before fix, 334 JVM suite passed after). Native approval acknowledged and authority consumed (`review-620010bb9ffa98c3`); `0f4dd05` cherry-picked as `797de8b` with identical queue files. Offline Android lint unavailable (lint-gradle 31.2.2 not cached).
+
+L5 — Export: independent verifier reproduced null numbers becoming zero; nullable numeric/boolean read DTOs preserve missing values without changing auth/write DTOs. RED 1/11; GREEN 36 focused and 332 JVM; independent focused 36, independent scratch probes 2/2 green and 2/2 red when reverting nullability. Native approval acknowledged and authority consumed (`review-9392153a5564aec1`); export in `6f8fc18`. Combined suite: 345 tests, no failures/errors/skips. Each behavior slice includes its tests and exceeds the ~400-line target. No delivery authorized. T3 must use a private temporary file and expose it only after successful export.
+
+L6 — Session controller: independent verification identified and confirmed a fix for the unexpired-token sign-out race. Native review `review-7c2c49287a1b6481` required durable logout invalidation and ordered interactive auth attempts. The 158-line correction passed 361 JVM tests (writer) and 16 focused plus 8 verifier probes independently, but native review escalated (`targeted_validator_rejected`, `native_stop_required`). No approval or reset. User later asked "ya el que fallo es gwbtle ai y puedes omitir esa pru3ba ?" and explicitly chose to disable RDD only for this clone and continue with tests. Effective clone-local off, global on. Android storage must implement the durable invalidation contract and reject sessions for a different configured endpoint. No publishing authorized.
