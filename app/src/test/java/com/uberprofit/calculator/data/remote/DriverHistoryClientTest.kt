@@ -314,9 +314,9 @@ class DriverHistoryClientTest {
         assertEquals(2, page.rows.size)
         assertEquals(listOf("offer-1", "offer-2"), page.rows.map { it.id })
         assertEquals("evt-offer-1", page.rows[0].clientEventId)
-        assertEquals(12.5, page.rows[0].fare, 0.0001)
-        assertTrue(page.rows[0].isProfitable)
-        assertEquals(8.4, page.rows[0].netProfit, 0.0001)
+        assertEquals(12.5, requireNotNull(page.rows[0].fare) { "offer fare must be present" }, 0.0001)
+        assertTrue(requireNotNull(page.rows[0].isProfitable) { "offer is_profitable must be present" })
+        assertEquals(8.4, requireNotNull(page.rows[0].netProfit) { "offer net_profit must be present" }, 0.0001)
         assertEquals("offer-2", page.nextCursor)
     }
 
@@ -406,7 +406,7 @@ class DriverHistoryClientTest {
         assertEquals(2, page.rows.size)
         assertEquals("trip-1", page.rows[0].id)
         assertEquals("user-1", page.rows[0].ownerId)
-        assertEquals(12.5, page.rows[0].actualPay, 0.0001)
+        assertEquals(12.5, requireNotNull(page.rows[0].actualPay) { "trip actual_pay must be present" }, 0.0001)
         assertEquals(26, page.rows[0].actualDurationMin)
         assertEquals("OK", page.rows[0].driverVerdict)
         assertEquals("aceptado", page.rows[0].driverNotes)
