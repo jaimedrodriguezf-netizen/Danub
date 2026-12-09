@@ -15,6 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.net.UnknownHostException
 
 /**
  * Deterministic, network-free tests for the driver-scoped Supabase transport.
@@ -518,6 +519,96 @@ class DriverHistoryClientTest {
     }
 
     // ---------------------------------------------------------------
+    // Failure classification (spec S7 / task T5)
+    // ---------------------------------------------------------------
+
+    @Test
+    fun `a missing private table reports the allowlisted schema cache code`() = runBlocking {
+        transport.reply = {
+            FakeTransport.Reply(
+                404,
+                """{"code":"PGRST205","message":"Could not find the table 'public.driver_offers' in the schema cache","details":"https://demo-project.supabase.co/rest/v1/driver_offers","hint":"owner@example.com"}"""
+            )
+        }
+
+        val failure = client().fetchOffers(session()).exceptionOrNull()
+        val classified = failure as DriverHistoryTransportException
+
+        assertEquals(DriverHistoryOperation.OFFERS_READ, classified.operation)
+        assertEquals(DriverHistoryFailureClass.SERVER, classified.failureClass)
+        assertEquals(classified.message, 404, classified.httpStatus)
+        assertEquals(classified.message, DriverHistoryPostgrestCode.MISSING_TABLE_OR_SCHEMA_CACHE, classified.postgrestCode)
+        assertTrue(classified.message.orEmpty().contains("PGRST205"))
+        assertFalse(classified.message.orEmpty().contains("public.driver_offers"))
+        assertFalse(classified.message.orEmpty().contains("demo-project.supabase.co"))
+        assertFalse(classified.message.orEmpty().contains("owner@example.com"))
+    }
+
+    @Test
+    fun `a permission failure reports the allowlisted forbidden code`() = runBlocking {
+        transport.reply = {
+            FakeTransport.Reply(
+                403,
+                """{"code":"42501","message":"permission denied for table driver_offers"}"""
+            )
+        }
+
+        val classified = client().fetchOffers(session()).exceptionOrNull()
+            as DriverHistoryTransportException
+
+        assertEquals(classified.message, 403, classified.httpStatus)
+        assertEquals(DriverHistoryPostgrestCode.PERMISSION_DENIED, classified.postgrestCode)
+        assertEquals(DriverHistoryFailureClass.SERVER, classified.failureClass)
+        assertFalse(classified.message.orEmpty().contains("permission denied for table"))
+    }
+
+    @Test
+    fun `an unknown postgrest code is not echoed`() = runBlocking {
+        transport.reply = {
+            FakeTransport.Reply(
+                400,
+                """{"code":"XX999","message":"hostile detail driver@example.com /sdcard/Download/x.xlsx"}"""
+            )
+        }
+
+        val classified = client().fetchOffers(session()).exceptionOrNull()
+            as DriverHistoryTransportException
+
+        assertEquals(classified.message, 400, classified.httpStatus)
+        assertNull(classified.postgrestCode)
+        assertFalse(classified.message.orEmpty().contains("XX999"))
+        assertFalse(classified.message.orEmpty().contains("hostile detail"))
+        assertFalse(classified.message.orEmpty().contains("/sdcard/Download"))
+    }
+
+    @Test
+    fun `an offline read is classified without echoing the host`() = runBlocking {
+        transport.failure = UnknownHostException(PROJECT_URL)
+
+        val classified = client().fetchOffers(session()).exceptionOrNull()
+            as DriverHistoryTransportException
+
+        assertEquals(DriverHistoryOperation.OFFERS_READ, classified.operation)
+        assertEquals(DriverHistoryFailureClass.OFFLINE, classified.failureClass)
+        assertNull(classified.httpStatus)
+        assertNull(classified.postgrestCode)
+        assertFalse(classified.message.orEmpty().contains("demo-project.supabase.co"))
+        assertFalse(classified.message.orEmpty().contains(ACCESS_TOKEN))
+    }
+
+    @Test
+    fun `a rejected access token is classified as a session failure`() = runBlocking {
+        transport.reply = { FakeTransport.Reply(401, """{"message":"JWT expired"}""") }
+
+        val classified = client().fetchOffers(session()).exceptionOrNull()
+            as DriverHistoryTransportException
+
+        assertEquals(classified.message, 401, classified.httpStatus)
+        assertEquals(DriverHistoryFailureClass.AUTH, classified.failureClass)
+        assertFalse(classified.message.orEmpty().contains("JWT expired"))
+    }
+
+    // ---------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------
 
@@ -553,6 +644,9 @@ class DriverHistoryClientTest {
         val recorded = mutableListOf<Recorded>()
         var reply: (Recorded) -> Reply = { Reply(200, "{}") }
 
+        /** Simulated transport breakage (offline, timeout), thrown instead of a response. */
+        var failure: IOException? = null
+
         val interceptor = Interceptor { chain ->
             val request = chain.request()
             val requestBody = request.body?.let { body ->
@@ -566,6 +660,8 @@ class DriverHistoryClientTest {
                 body = requestBody
             )
             recorded.add(record)
+
+            failure?.let { throw it }
 
             val canned = reply(record)
             Response.Builder()

@@ -76,6 +76,9 @@
     <string name="driver_history_destination_failed">No se pudo guardar el archivo en la ubicación elegida.</string>
     <string name="driver_history_operation_failed">No se pudo completar la operación. Intentá de nuevo.</string>
     <string name="driver_history_unavailable">El historial privado no está disponible en este dispositivo.</string>
+    <string name="driver_history_diagnostic_copy">Copiar diagnóstico</string>
+    <string name="driver_history_diagnostic_copied">Diagnóstico copiado. Ya podés pegarlo donde quieras.</string>
+    <string name="driver_history_diagnostic_clip_label">Diagnóstico del Excel</string>
     <string name="driver_history_save_dialog_title">Guardar historial en Excel</string>
 
     <!-- Live Console -->

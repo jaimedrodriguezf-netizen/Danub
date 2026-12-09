@@ -2,6 +2,7 @@ package com.uberprofit.calculator.data.export
 
 import com.uberprofit.calculator.data.remote.DriverHistoryClient
 import com.uberprofit.calculator.data.remote.DriverHistoryDrainResult
+import com.uberprofit.calculator.data.remote.DriverHistoryFailureClass
 import com.uberprofit.calculator.data.remote.DriverHistorySessionController
 import com.uberprofit.calculator.data.remote.DriverHistorySessionException
 import kotlinx.coroutines.CancellationException
@@ -15,6 +16,7 @@ import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 
 /** Why the in-app download refused or failed. Stable for the caller's copy mapping. */
 class DriverHistoryDownloadException(
@@ -93,6 +95,11 @@ data class PreparedDriverHistoryDownload(
  *    local + cloud file when events are still queued.
  *  * Nothing here logs, returns or embeds a password, a token, a destination URI or workbook
  *    content.
+ *  * A failed attempt leaves a bounded [DriverHistoryExportDiagnostic] in memory for the
+ *    "Copiar diagnóstico" action (spec S7): the app version/build, the failing stage, an
+ *    allowlisted failure class, a safe HTTP status and an allowlisted PostgREST code. It is
+ *    dropped when the next attempt starts, when the driver signs out and after a successful save;
+ *    no raw throwable message or server text ever reaches it.
  */
 class DriverHistoryDownload(
     private val sessions: DriverHistorySessionController,
@@ -108,6 +115,20 @@ class DriverHistoryDownload(
 
     /** Single-operation coordination for the whole prepare -> pick -> deliver sequence. */
     private val operation = Mutex()
+
+    /** Latest failed attempt, memory only: never persisted, logcat-copied or shared. */
+    private val latestDiagnosticRef = AtomicReference<DriverHistoryExportDiagnostic?>(null)
+
+    /**
+     * Diagnostic of the latest failed attempt, or `null` when the last attempt succeeded, was
+     * cleared or nothing ran yet.
+     */
+    fun latestDiagnostic(): DriverHistoryExportDiagnostic? = latestDiagnosticRef.get()
+
+    /**
+     * Forgets the remembered attempt (sign-out, fresh screen). Returns `true` when there was one.
+     */
+    fun clearDiagnostic(): Boolean = latestDiagnosticRef.getAndSet(null) != null
 
     /**
      * Generates one complete workbook for the signed-in driver, off the main thread.
@@ -162,6 +183,8 @@ class DriverHistoryDownload(
     }
 
     private suspend fun prepareLocked(): Result<PreparedDriverHistoryDownload> {
+        // Every attempt starts clean: a diagnostic can only describe the attempt that produced it.
+        latestDiagnosticRef.set(null)
         val owner = sessions.captureOwner() ?: return Result.failure(notSignedIn())
         // A leftover workbook from an earlier run can only be stale, and it may belong to a
         // different account, so the private cache starts empty for every download.
@@ -233,6 +256,7 @@ class DriverHistoryDownload(
         prepared: PreparedDriverHistoryDownload,
         write: suspend (File) -> Result<Unit>
     ): Result<DriverHistoryExportSummary> {
+        latestDiagnosticRef.set(null)
         val current = sessions.captureOwner()
         if (current == null) {
             prepared.file.delete()
@@ -261,24 +285,12 @@ class DriverHistoryDownload(
             throw cancelled
         } catch (error: Exception) {
             prepared.file.delete()
-            return Result.failure(
-                DriverHistoryDownloadException(
-                    DriverHistoryDownloadException.Reason.DESTINATION_FAILED,
-                    "The workbook could not be written to the chosen destination",
-                    error
-                )
-            )
+            return Result.failure(destinationFailure(error))
         }
 
         if (written.isFailure) {
             prepared.file.delete()
-            return Result.failure(
-                DriverHistoryDownloadException(
-                    DriverHistoryDownloadException.Reason.DESTINATION_FAILED,
-                    "The workbook could not be written to the chosen destination",
-                    written.exceptionOrNull()
-                )
-            )
+            return Result.failure(destinationFailure(written.exceptionOrNull()))
         }
 
         prepared.file.delete()
@@ -315,6 +327,11 @@ class DriverHistoryDownload(
         }
         Result.success(target)
     } catch (error: Exception) {
+        recordFailure(
+            DriverHistoryExportDiagnostic.Stage.CACHE_FILE,
+            error,
+            DriverHistoryFailureClass.LOCAL
+        )
         Result.failure(
             DriverHistoryDownloadException(
                 DriverHistoryDownloadException.Reason.EXPORT_FAILED,
@@ -344,11 +361,26 @@ class DriverHistoryDownload(
         "A driver history download is already in progress"
     )
 
+    /**
+     * Generic export failure: the raw cause is kept for the stack trace only, never for the copy.
+     */
     private fun exportFailure(error: Throwable) = DriverHistoryDownloadException(
         DriverHistoryDownloadException.Reason.EXPORT_FAILED,
-        "The driver history workbook could not be generated: ${error.message}",
+        "The driver history workbook could not be generated",
         error
-    )
+    ).also { recordFailure(DriverHistoryExportDiagnostic.Stage.EXPORT, error, DriverHistoryFailureClass.UNKNOWN) }
+
+    private fun destinationFailure(error: Throwable?) = DriverHistoryDownloadException(
+        DriverHistoryDownloadException.Reason.DESTINATION_FAILED,
+        "The workbook could not be written to the chosen destination",
+        error
+    ).also {
+        recordFailure(
+            DriverHistoryExportDiagnostic.Stage.DESTINATION,
+            error,
+            DriverHistoryFailureClass.LOCAL
+        )
+    }
 
     private fun sessionFailure(error: Throwable) = when (error) {
         is DriverHistorySessionException -> when (error.reason) {
@@ -361,7 +393,24 @@ class DriverHistoryDownload(
             DriverHistoryDownloadException.Reason.SESSION_UNAVAILABLE,
             "The driver session could not be used for this export",
             error
-        )
+        ).also {
+            recordFailure(
+                DriverHistoryExportDiagnostic.Stage.SESSION,
+                error,
+                DriverHistoryFailureClass.UNKNOWN
+            )
+        }
+    }
+
+    /** Keeps the bounded diagnostic of the latest attempt; replaces any previous one. */
+    private fun recordFailure(
+        stage: DriverHistoryExportDiagnostic.Stage,
+        error: Throwable?,
+        fallbackClass: DriverHistoryFailureClass
+    ): DriverHistoryExportDiagnostic {
+        val diagnostic = DriverHistoryExportDiagnostic.fromFailure(stage, error, fallbackClass)
+        latestDiagnosticRef.set(diagnostic)
+        return diagnostic
     }
 
     companion object {

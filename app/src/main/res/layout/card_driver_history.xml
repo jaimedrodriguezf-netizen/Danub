@@ -127,4 +127,28 @@
         android:textColor="@color/text_secondary"
         android:textSize="12sp"
         android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/tvDriverHistoryDiagnostic"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_input_rounded"
+        android:fontFamily="monospace"
+        android:padding="8dp"
+        android:textColor="@color/text_secondary"
+        android:textIsSelectable="true"
+        android:textSize="10sp"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/btnDriverHistoryCopyDiagnostic"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:backgroundTint="#334155"
+        android:text="@string/driver_history_diagnostic_copy"
+        android:textColor="@color/white"
+        android:textSize="12sp"
+        android:visibility="gone" />
 </LinearLayout>

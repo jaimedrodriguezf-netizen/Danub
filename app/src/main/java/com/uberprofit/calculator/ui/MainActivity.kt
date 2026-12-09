@@ -213,9 +213,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnDriverHistorySignOut: Button
     private lateinit var btnDriverHistoryDownload: Button
     private lateinit var tvDriverHistoryNotice: TextView
+    private lateinit var tvDriverHistoryDiagnostic: TextView
+    private lateinit var btnDriverHistoryCopyDiagnostic: Button
     private lateinit var createExcelDocumentLauncher: ActivityResultLauncher<String>
     private var driverHistorySettings: DriverHistorySettings? = null
     private var driverHistoryDownload: DriverHistoryDownload? = null
+
+    /** Bounded, scrubbed text of the latest failed attempt, ready for "Copiar diagnóstico". */
+    private var driverHistoryDiagnosticText: String? = null
 
     /** Workbook already generated and waiting for the driver to pick a destination. */
     private var preparedDriverHistoryDownload: PreparedDriverHistoryDownload? = null
@@ -766,6 +771,8 @@ class MainActivity : AppCompatActivity() {
         btnDriverHistorySignOut = findViewById(R.id.btnDriverHistorySignOut)
         btnDriverHistoryDownload = findViewById(R.id.btnDriverHistoryDownload)
         tvDriverHistoryNotice = findViewById(R.id.tvDriverHistoryNotice)
+        tvDriverHistoryDiagnostic = findViewById(R.id.tvDriverHistoryDiagnostic)
+        btnDriverHistoryCopyDiagnostic = findViewById(R.id.btnDriverHistoryCopyDiagnostic)
 
         // The workbook is generated before the picker, so cancelling the picker never leaves a
         // half-written document. The launcher only copies the finished private file.
@@ -791,6 +798,8 @@ class MainActivity : AppCompatActivity() {
         btnDriverHistoryRegister.setOnClickListener { registerDriverHistory() }
         btnDriverHistorySignOut.setOnClickListener { signOutDriverHistory() }
         btnDriverHistoryDownload.setOnClickListener { startDriverHistoryDownload() }
+        btnDriverHistoryCopyDiagnostic.setOnClickListener { copyDriverHistoryDiagnostic() }
+        renderDriverHistoryDiagnostic(null)
         renderDriverHistoryStatus()
         // Show the persisted account instead of a signed-out flash after a restart. This is the
         // same idempotent restore the application already runs once per process.
@@ -865,6 +874,9 @@ class MainActivity : AppCompatActivity() {
             val result = withContext(Dispatchers.IO) { settings.signOut() }
             setDriverHistoryBusy(false)
             result.onSuccess {
+                // Signing out ends the attempt: no diagnostic may outlive the account it described.
+                driverHistoryDownload?.clearDiagnostic()
+                renderDriverHistoryDiagnostic(null)
                 renderDriverHistoryNotice(getString(R.string.driver_history_signed_out_notice), COLOR_HEX_SECONDARY)
             }.onFailure { error ->
                 renderDriverHistoryNotice(driverHistoryAccountMessage(error), COLOR_HEX_INACTIVE)
@@ -890,6 +902,7 @@ class MainActivity : AppCompatActivity() {
             setDriverHistoryBusy(false)
             prepared.onSuccess { pending ->
                 preparedDriverHistoryDownload = pending
+                renderDriverHistoryDiagnostic(null)
                 when {
                     pending.pendingUploads == null -> renderDriverHistoryNotice(
                         getString(R.string.driver_history_pending_unconfirmed),
@@ -904,6 +917,7 @@ class MainActivity : AppCompatActivity() {
                 createExcelDocumentLauncher.launch(pending.suggestedFileName)
             }.onFailure { error ->
                 renderDriverHistoryNotice(driverHistoryDownloadMessage(error), COLOR_HEX_INACTIVE)
+                renderDriverHistoryDiagnostic(driverHistoryDiagnosticsText())
                 AppLogger.w(DRIVER_HISTORY_UI_TAG, "El Excel del conductor no se pudo preparar")
             }
             renderDriverHistoryStatus()
@@ -942,12 +956,14 @@ class MainActivity : AppCompatActivity() {
             }
             setDriverHistoryBusy(false)
             result.onSuccess { summary ->
+                renderDriverHistoryDiagnostic(null)
                 renderDriverHistoryNotice(
                     getString(R.string.driver_history_saved, summary.offerCount, summary.completedTripCount),
                     COLOR_HEX_ACTIVE
                 )
             }.onFailure { error ->
                 renderDriverHistoryNotice(driverHistoryDownloadMessage(error), COLOR_HEX_INACTIVE)
+                renderDriverHistoryDiagnostic(driverHistoryDiagnosticsText())
                 AppLogger.w(DRIVER_HISTORY_UI_TAG, "El Excel del conductor no se guardó en el destino elegido")
             }
             renderDriverHistoryStatus()
@@ -1013,6 +1029,37 @@ class MainActivity : AppCompatActivity() {
         tvDriverHistoryNotice.visibility = View.VISIBLE
         tvDriverHistoryNotice.text = message
         tvDriverHistoryNotice.setTextColor(color)
+    }
+
+    /**
+     * Renders the bounded diagnostic of the latest failed attempt next to "Copiar diagnóstico".
+     *
+     * Only the app-owned structured facts are shown: the text never contains a raw error message,
+     * a token, an e-mail, an id, a URL, a path or workbook content (spec S7).
+     */
+    private fun renderDriverHistoryDiagnostic(text: String?) {
+        driverHistoryDiagnosticText = text?.takeIf { it.isNotBlank() }
+        val visible = if (driverHistoryDiagnosticText == null) View.GONE else View.VISIBLE
+        tvDriverHistoryDiagnostic.visibility = visible
+        btnDriverHistoryCopyDiagnostic.visibility = visible
+        tvDriverHistoryDiagnostic.text = driverHistoryDiagnosticText.orEmpty()
+    }
+
+    /** The copyable text for the latest attempt, or `null` when there is nothing to copy. */
+    private fun driverHistoryDiagnosticsText(): String? =
+        driverHistoryDownload?.latestDiagnostic()?.render(
+            appVersion = BuildConfig.VERSION_NAME,
+            appBuild = BuildConfig.VERSION_CODE.toString()
+        )
+
+    /** Puts the latest diagnostic on the clipboard so it can be pasted through Tailscale. */
+    private fun copyDriverHistoryDiagnostic() {
+        val text = driverHistoryDiagnosticText ?: return
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        clipboard.setPrimaryClip(
+            ClipData.newPlainText(getString(R.string.driver_history_diagnostic_clip_label), text)
+        )
+        Toast.makeText(this, getString(R.string.driver_history_diagnostic_copied), Toast.LENGTH_SHORT).show()
     }
 
     /** Spanish copy for a refused/failed account action; technical detail stays in the log. */

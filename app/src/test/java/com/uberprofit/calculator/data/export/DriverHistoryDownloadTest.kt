@@ -2,6 +2,9 @@ package com.uberprofit.calculator.data.export
 
 import com.uberprofit.calculator.data.remote.DriverHistoryClient
 import com.uberprofit.calculator.data.remote.DriverHistoryDrainResult
+import com.uberprofit.calculator.data.remote.DriverHistoryFailureClass
+import com.uberprofit.calculator.data.remote.DriverHistoryOperation
+import com.uberprofit.calculator.data.remote.DriverHistoryPostgrestCode
 import com.uberprofit.calculator.data.remote.DriverHistorySession
 import com.uberprofit.calculator.data.remote.DriverHistorySessionController
 import com.uberprofit.calculator.data.remote.DriverHistorySessionStore
@@ -20,12 +23,14 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.io.IOException
+import java.net.UnknownHostException
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -320,6 +325,188 @@ class DriverHistoryDownloadTest {
     }
 
     // ------------------------------------------------------------------
+    // Export diagnostics (spec S7, task T5)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `a missing private table records the allowlisted schema cache diagnostic`() = runBlocking {
+        signIn()
+        server.offerRows += offerJson("o-01")
+        server.offersError = 404 to MISSING_TABLE_BODY
+        val download = download()
+
+        val result = download.prepare()
+
+        assertEquals(
+            DriverHistoryDownloadException.Reason.EXPORT_FAILED,
+            (result.exceptionOrNull() as DriverHistoryDownloadException).reason
+        )
+        val diagnostic = download.latestDiagnostic()!!
+        assertEquals(DriverHistoryExportDiagnostic.Stage.EXPORT, diagnostic.stage)
+        assertEquals(DriverHistoryOperation.OFFERS_HEAD, diagnostic.operation)
+        assertEquals(DriverHistoryFailureClass.SERVER, diagnostic.failureClass)
+        assertEquals(404, diagnostic.httpStatus)
+        assertEquals(
+            DriverHistoryPostgrestCode.MISSING_TABLE_OR_SCHEMA_CACHE,
+            diagnostic.postgrestCode
+        )
+
+        val text = diagnostic.render(appVersion = APP_VERSION, appBuild = APP_BUILD)
+        assertTrue(text, text.contains(APP_VERSION))
+        assertTrue(text, text.contains(APP_BUILD))
+        assertTrue(text, text.contains("PGRST205"))
+        assertTrue(text, text.contains("tabla o caché de esquema"))
+        assertFalse(text, text.contains("public.driver_offers"))
+        assertFalse(text, text.contains(PROJECT_URL))
+        assertFalse(text, text.contains("project.supabase.co"))
+        assertFalse(text, text.contains(EMAIL))
+        assertFalse(text, text.contains(ACCESS_TOKEN))
+        assertFalse(text, text.contains(PASSWORD))
+        assertTrue("a failed export must not leave a workbook", preparedFiles().isEmpty())
+    }
+
+    @Test
+    fun `a permission failure records the allowlisted forbidden code`() = runBlocking {
+        signIn()
+        server.offerRows += offerJson("o-01")
+        server.offersError = 403 to PERMISSION_BODY
+
+        val download = download()
+        download.prepare()
+
+        val diagnostic = download.latestDiagnostic()!!
+        assertEquals(403, diagnostic.httpStatus)
+        assertEquals(DriverHistoryPostgrestCode.PERMISSION_DENIED, diagnostic.postgrestCode)
+        val text = diagnostic.render(appVersion = APP_VERSION, appBuild = APP_BUILD)
+        assertTrue(text, text.contains("permiso denegado"))
+        assertFalse(text, text.contains("permission denied for table"))
+        assertFalse(text, text.contains(EMAIL))
+    }
+
+    @Test
+    fun `an offline export records an offline diagnostic and leaves no workbook`() = runBlocking {
+        signIn()
+        server.offerRows += offerJson("o-01")
+        server.transportFailure = UnknownHostException(PROJECT_URL)
+
+        val download = download()
+        val result = download.prepare()
+
+        assertEquals(
+            DriverHistoryDownloadException.Reason.EXPORT_FAILED,
+            (result.exceptionOrNull() as DriverHistoryDownloadException).reason
+        )
+        val diagnostic = download.latestDiagnostic()!!
+        assertEquals(DriverHistoryExportDiagnostic.Stage.EXPORT, diagnostic.stage)
+        assertEquals(DriverHistoryFailureClass.OFFLINE, diagnostic.failureClass)
+        assertNull(diagnostic.httpStatus)
+        assertNull(diagnostic.postgrestCode)
+        val text = diagnostic.render(appVersion = APP_VERSION, appBuild = APP_BUILD)
+        assertTrue(text, text.contains("sin conexión"))
+        assertFalse(text, text.contains("project.supabase.co"))
+        assertFalse(text, text.contains(ACCESS_TOKEN))
+        assertTrue("a failed export must not leave a workbook", preparedFiles().isEmpty())
+    }
+
+    @Test
+    fun `an unrecognised failure keeps a generic diagnostic without hostile details`() = runBlocking {
+        signIn()
+        // A live server answer that the export refuses: no transport failure to classify, so the
+        // diagnostic must stay generic instead of copying the offending row.
+        server.offerRows += offerJson("o-01", ownerId = "user-2", rawText = HOSTILE_ROW_TEXT)
+
+        val download = download()
+        val result = download.prepare()
+
+        assertEquals(
+            DriverHistoryDownloadException.Reason.EXPORT_FAILED,
+            (result.exceptionOrNull() as DriverHistoryDownloadException).reason
+        )
+        val diagnostic = download.latestDiagnostic()!!
+        assertEquals(DriverHistoryExportDiagnostic.Stage.EXPORT, diagnostic.stage)
+        assertEquals(DriverHistoryFailureClass.UNKNOWN, diagnostic.failureClass)
+        assertNull(diagnostic.operation)
+        val text = diagnostic.render(appVersion = APP_VERSION, appBuild = APP_BUILD)
+        assertTrue(text, text.contains("desconocida"))
+        assertFalse(text, text.contains("o-01"))
+        assertFalse(text, text.contains(EMAIL))
+        assertFalse(text, text.contains(ACCESS_TOKEN))
+        assertFalse(text, text.contains("/sdcard/Download"))
+        assertFalse(text, text.contains("not owned"))
+    }
+
+    @Test
+    fun `a destination failure records a local diagnostic without the chosen path`() = runBlocking {
+        signIn()
+        server.offerRows += offerJson("o-01")
+        val download = download()
+        val prepared = download.prepare().getOrThrow()
+
+        val result = download.deliver(prepared) {
+            Result.failure(IOException("open failed for content://downloads/document/42"))
+        }
+
+        assertEquals(
+            DriverHistoryDownloadException.Reason.DESTINATION_FAILED,
+            (result.exceptionOrNull() as DriverHistoryDownloadException).reason
+        )
+        val diagnostic = download.latestDiagnostic()!!
+        assertEquals(DriverHistoryExportDiagnostic.Stage.DESTINATION, diagnostic.stage)
+        assertEquals(DriverHistoryFailureClass.LOCAL, diagnostic.failureClass)
+        val text = diagnostic.render(appVersion = APP_VERSION, appBuild = APP_BUILD)
+        assertFalse(text, text.contains("content://"))
+        assertFalse(text, text.contains("document/42"))
+        assertFalse(text, text.contains("open failed"))
+    }
+
+    @Test
+    fun `the diagnostic is dropped when the next attempt starts`() = runBlocking {
+        signIn()
+        server.transportFailure = UnknownHostException(PROJECT_URL)
+        val download = download()
+
+        download.prepare()
+        assertNotNull(download.latestDiagnostic())
+        server.transportFailure = null
+        server.offerRows += offerJson("o-01")
+
+        val prepared = download.prepare().getOrThrow()
+
+        assertNull("a successful attempt must not keep the previous failure", download.latestDiagnostic())
+        assertEquals(1, prepared.summary.offerCount)
+        assertTrue("private file must be cleaned", prepared.file.delete())
+    }
+
+    @Test
+    fun `clearing the diagnostic after a sign out forgets the last attempt`() = runBlocking {
+        signIn()
+        server.transportFailure = UnknownHostException(PROJECT_URL)
+        val download = download()
+        download.prepare()
+        assertNotNull(download.latestDiagnostic())
+
+        sessions.signOut().getOrThrow()
+
+        assertTrue(download.clearDiagnostic())
+        assertNull(download.latestDiagnostic())
+        assertFalse("a second clear reports nothing to forget", download.clearDiagnostic())
+    }
+
+    @Test
+    fun `an empty history still exports a valid workbook and no diagnostic`() = runBlocking {
+        signIn()
+        val download = download()
+
+        val prepared = download.prepare().getOrThrow()
+
+        assertEquals(DriverHistoryExportSummary(offerCount = 0, completedTripCount = 0), prepared.summary)
+        assertTrue("private workbook is empty", prepared.file.length() > 0L)
+        assertTrue(workbookEntryNames(prepared.file.readBytes()).contains("xl/workbook.xml"))
+        assertNull(download.latestDiagnostic())
+        assertTrue("private file must be cleaned", prepared.file.delete())
+    }
+
+    // ------------------------------------------------------------------
     // helpers
     // ------------------------------------------------------------------
 
@@ -354,15 +541,19 @@ class DriverHistoryDownloadTest {
         return names
     }
 
-    private fun offerJson(id: String) = """
+    private fun offerJson(
+        id: String,
+        ownerId: String = server.userId,
+        rawText: String = "UberX 12.50"
+    ) = """
         {
           "id":"$id",
-          "owner_id":"${server.userId}",
+          "owner_id":"$ownerId",
           "client_event_id":"event-$id",
           "local_id":7,
           "timestamp":1700000000000,
           "created_at":"2026-12-04T09:30:00.000Z",
-          "raw_text":"UberX 12.50",
+          "raw_text":"$rawText",
           "fare":12.5,
           "total_distance_km":9.6,
           "total_duration_min":24,
@@ -417,15 +608,23 @@ class DriverHistoryDownloadTest {
         val requests = mutableListOf<HttpUrl>()
         var failOffersPage = false
 
+        /** When set, every `driver_offers` request answers with this status and body. */
+        var offersError: Pair<Int, String>? = null
+
+        /** When set, the transport breaks before producing any response. */
+        var transportFailure: IOException? = null
+
         val interceptor = Interceptor { chain ->
             val request = chain.request()
             val url = request.url
             requests += url
+            transportFailure?.let { throw it }
             when {
                 url.encodedPath.endsWith("/auth/v1/token") || url.encodedPath.endsWith("/auth/v1/signup") ->
                     respond(request, sessionJson())
                 url.encodedPath.endsWith("/rest/v1/driver_offers") ->
                     when {
+                        offersError != null -> respond(request, offersError!!.second, offersError!!.first)
                         url.queryParameter("select") == "id" -> respond(request, headJson(offerRows))
                         failOffersPage -> respond(request, "{\"message\":\"boom\"}", code = 500)
                         else -> respond(request, pageJson(url, offerRows))
@@ -485,5 +684,18 @@ class DriverHistoryDownloadTest {
         const val EMAIL = "driver@example.com"
         const val PASSWORD = "super-secret-pw"
         const val ACCESS_TOKEN = "secret-access-token"
+        const val APP_VERSION = "1.0.199"
+        const val APP_BUILD = "199"
+        const val HOSTILE_ROW_TEXT = "driver@example.com token=secret-access-token /sdcard/Download/Danub-Historial.xlsx"
+
+        /** PostgREST answer for a table that does not exist yet (migration not applied). */
+        const val MISSING_TABLE_BODY = """
+            {"code":"PGRST205","message":"Could not find the table 'public.driver_offers' in the schema cache","details":"https://project.supabase.co/rest/v1/driver_offers","hint":"driver@example.com"}
+        """
+
+        /** PostgREST answer for a session without insert/select permission on the table. */
+        const val PERMISSION_BODY = """
+            {"code":"42501","message":"permission denied for table driver_offers"}
+        """
     }
 }
