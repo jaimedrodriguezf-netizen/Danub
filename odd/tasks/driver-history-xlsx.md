@@ -9,6 +9,7 @@ Resumed from `f9294a7`; the previous uncommitted checkout and task file are unav
 - S4: "me refiero a la aplicacion el excel debe descaragr desde la app"
 - S5: "ok dale" (authorization against the three pending items quoted at L1).
 - S6: "mejor construye todo y probamos depues todo una sola"
+- S7: "pero agrega cosola a la app para yo p9der copiar y pegat porwue nonpuedo conevtar un telefono por usb esroybusando tailscale"
 
 ## Tasks
 
@@ -16,6 +17,7 @@ Resumed from `f9294a7`; the previous uncommitted checkout and task file are unav
 - T2 — [S2,S5] Account session and owner-bound capture integration into Android; controller `3eee446`, private sync `2c6473e`, Android storage `51a66a9`; capture wiring `1eaad3d`; automated verification complete; device Keystore and reconnect in T4; in progress.
 - T3 — [S1–S6] Integrate account and XLSX download in-app and build one local test APK; `d56072a`, instrumentation packaging fix `475cbd6`; done.
 - T4 — [S1–S6] One consolidated Android acceptance run after T3; blocked on a test device and an isolated backend.
+- T5 — [S7] In-app copyable, scrubbed Excel download diagnostics; bounded worker; `1a0d221`; done.
 
 ## Log
 
@@ -46,3 +48,7 @@ L10 — Android capture runtime `1eaad3d`: one owner-bound destination for captu
 L11 — T3 in-app download `d56072a`: 438 JVM passed; independent 36 focused and 449 total (including 11 scratch probes) passed, Android tests compiled. DEX initially rejected spaces in instrumentation method names; `475cbd6` fixes naming only. Gradle packaged both APKs successfully after correction; `aapt badging` exited 1 on a framework icon, but direct binary manifest inspection, signatures and ZIP integrity succeeded. App APK 1.0.198 code 199: `/tmp/danub-xlsx-apk.8SGC5N/app/build/outputs/apk/debug/app-debug.apk`; source checksums match committed app tree. No release or install.
 
 L12 — T4 prerequisites: no ADB device, emulator executable unavailable at configured SDK, Docker daemon permission denied and no local `psql`/Supabase CLI. Do not install over an existing app without authorizing the specific target and checking signatures, deploy to production, or use real driver data for acceptance. Once a suitable Android target and isolated backend are available, run Keystore instrumentation, two-account sign-in/isolation, offline offer+trip capture and reconnect drain, and the actual Android picker/open-XLSX flow in one session.
+
+L13 — User observed working sign-in and a failed Excel export in the test APK. No USB access: "pero agrega cosola a la app para yo p9der copiar y pegat porwue nonpuedo conevtar un telefono por usb esroybusando tailscale". Diagnose the Excel failure without logging credentials, private account or trip data. No new publication or production mutation in this request.
+
+L14 — T5 diagnostic `1a0d221`: writer reported 58 focused and 457 full JVM green; independent verification 70 focused, 469 full (including 12 probes) green, Android tests compiled. Four deliberate mutations each produced RED on independent probes. Allowlisted codes distinguish missing table/schema cache from permission denied; unknown wire codes and all private data are excluded; text is bounded and cleared per attempt and on sign-out. Not recorded for pre-export states (signed out, busy, changed owner): UI stays without diagnostic there. Advisories only. A new test build is needed for the user to copy a real diagnostic.
