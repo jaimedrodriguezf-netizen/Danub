@@ -130,9 +130,12 @@ class OfferCardAnchorValidator {
             return true
         }
 
-        // 3. Resilient OCR/Accessibility fallback: Currency + full trip metrics + trip keywords or multiple legs
-        // (handles real-world cards where "Aceptar" or "UberX" badge wasn't captured due to OCR crop, dark theme or contrast)
-        if (hasCurrency && hasTripMetrics && (hasTripKeyword || hasMultipleLegs)) {
+        // 3. Resilient OCR/Accessibility fallback: currency plus full trip metrics (distance and duration).
+        // Handles real-world cards whose "Aceptar" button, vehicle badge or even the fare's currency
+        // glyph was lost to an OCR crop, a dark theme or low contrast. Trip keywords and multiple legs
+        // are no longer required, but a card with pay and no metrics - or with metrics and no
+        // pay/currency evidence at all - is still rejected by the checks above and the final return.
+        if (hasCurrency && hasTripMetrics) {
             return true
         }
 

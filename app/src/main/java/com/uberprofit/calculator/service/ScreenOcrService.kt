@@ -71,6 +71,7 @@ class ScreenOcrService : Service() {
     private var textRecognizer: TextRecognizer? = null
     private val calculator = TripProfitabilityCalculator()
     private val anchorValidator = OfferCardAnchorValidator()
+    private val screenTextClassifier = OcrScreenClassifier(anchorValidator)
     private val roiCalculator = ScreenRoiCalculator()
     @Volatile
     private var lastUsedCropRatio: Float = ScreenRoiCalculator.DEFAULT_TOP_CROP_RATIO
@@ -392,7 +393,7 @@ class ScreenOcrService : Service() {
                     val fullText = cleanLines.joinToString("\n") { it.text }.trim()
 
                     // Identify the true card lines (from fare/type to Aceptar)
-                    if (cleanLines.isNotEmpty() && anchorValidator.isOfferCardPresent(fullText)) {
+                    if (cleanLines.isNotEmpty() && screenTextClassifier.isOfferCardText(fullText)) {
                         val roiTopEff = (captureHeight * lastUsedCropRatio).toInt()
                         val scaleToScreen = screenWidth.toFloat() / captureWidth.toFloat()
 
@@ -576,8 +577,10 @@ class ScreenOcrService : Service() {
 
         serviceScope.launch(Dispatchers.Default) {
             try {
-                if (!anchorValidator.isOfferCardPresent(text)) {
-                    throw IllegalArgumentException("Pantalla sin ancla de tarjeta de oferta válida")
+                val classification = screenTextClassifier.classify(text)
+                if (!classification.isOffer) {
+                    handleNonOfferScreen(text, classification)
+                    return@launch
                 }
                 val costConfig = MainActivity.getCostConfig(this@ScreenOcrService)
                 val safetyGuard = MainActivity.getSafetyGuard(this@ScreenOcrService)
@@ -639,129 +642,89 @@ class ScreenOcrService : Service() {
                     }
                 }
             } catch (e: IllegalArgumentException) {
-                lastProcessedText = text
-                // No es una oferta completa: clasificar estado de la pantalla
-                val lower = text.lowercase()
-
-                val isConnecting = lower.contains("conectando") ||
-                                   lower.contains("iniciando sesión") ||
-                                   lower.contains("estableciendo conexión")
-
-                val isOffline = !isConnecting && (
-                                lower.contains("desconectado") ||
-                                lower.contains("desconectada") ||
-                                lower.contains("sin conexión") ||
-                                lower.contains("fuera de línea") ||
-                                lower.contains("offline") ||
-                                lower.contains("no es posible conectarse"))
-
-                val isOnline = !isConnecting && (
-                               lower.contains("estás conectado") ||
-                               lower.contains("estás conectada") ||
-                               lower.contains("en línea") ||
-                               lower.contains("buscando solicitud") ||
-                               lower.contains("buscando viajes"))
-
-                val hasTripMarker = lower.contains("aceptar") ||
-                                    lower.contains("accept") ||
-                                    lower.contains("toca para aceptar") ||
-                                    lower.contains("rechazar") ||
-                                    lower.contains("uberx") ||
-                                    lower.contains("flash") ||
-                                    lower.contains("comfort")
-
-                val isActiveTrip = lower.contains("llegando al destino") ||
-                                   lower.contains("en camino al") ||
-                                   lower.contains("último destino") ||
-                                   lower.contains("hacia el destino") ||
-                                   lower.contains("recogiendo a") ||
-                                   lower.contains("dejar a") ||
-                                   lower.contains("detener las solicitudes") ||
-                                   lower.contains("código pin") ||
-                                   lower.contains("codigo pin") ||
-                                   lower.contains("iniciar viaje") ||
-                                   lower.contains("iniciar uber") ||
-                                   lower.contains("desliza para") ||
-                                   (lower.contains("navegar") && (lower.contains("destino") || lower.contains("llegando") || lower.contains("viaje") || lower.contains("pasajero")))
-
-                val isCompletedScreen = lower.contains("calificar al usuario") ||
-                                        (lower.contains("calificar") && (lower.contains("viaje") || lower.contains("usuario"))) ||
-                                        lower.contains("recibiste") ||
-                                        lower.contains("cómo te fue con") ||
-                                        lower.contains("como te fue con") ||
-                                        lower.contains("cobro al usuario") ||
-                                        lower.contains("cobro en efectivo") ||
-                                        lower.contains("completar uberx") ||
-                                        lower.contains("completar viaje")
-
-                val statusDesc = when {
-                    isOnline -> "En línea (Buscando viajes)"
-                    isOffline -> "Desconectado"
-                    isActiveTrip -> "En viaje activo"
-                    isCompletedScreen -> "Viaje finalizado"
-                    else -> text.lines().firstOrNull { it.isNotBlank() } ?: "Sin texto"
-                }
-                AppLogger.i("DISPARO_OCR", "🔍 [OCR PANTALLA] Sin tarjeta de oferta. Estado: '$statusDesc'")
-
-                if (hasTripMarker) {
-                    val snippet = if (text.length > 100) text.take(100) + "..." else text
-                    AppLogger.w(TAG, "Posible oferta en pantalla leída por OCR sin números completos: '$snippet'")
-                } else if (isCompletedScreen) {
-                    stateMachine.onTripCompletedDetected()
-                } else {
-                    // Update stateMachine UNCONDITIONALLY regardless of whether Accessibility Service is running
-                    if (isActiveTrip) {
-                        stateMachine.onInTripDetected()
-                    } else if (isOffline) {
-                        stateMachine.onOfflineDetected()
-                    } else if (isOnline) {
-                        stateMachine.onSearchingDetected()
-                    }
-
-                    if (!UberAccessibilityService.isAccessibilityRunning) {
-                        if (isActiveTrip) {
-                            overlayManager.updateStatus(
-                                status = "🚗 EN VIAJE",
-                                pillColor = OverlayManager.COLOR_PRIMARY_BLUE,
-                                source = "OCR",
-                                message = "Viaje en curso con pasajero"
-                            )
-                        } else if (isConnecting) {
-                            overlayManager.updateStatus(
-                                status = "🟡 CONECTANDO",
-                                pillColor = OverlayManager.COLOR_AMBER,
-                                source = "OCR",
-                                message = "Conectando a Uber..."
-                            )
-                        } else if (isOffline) {
-                            overlayManager.updateStatus(
-                                status = "🔴 DESCONECTADO",
-                                pillColor = OverlayManager.COLOR_RED,
-                                source = "OCR",
-                                message = "Estás fuera de línea en Uber. Conéctate para recibir viajes."
-                            )
-                        } else if (isOnline) {
-                            overlayManager.updateStatus(
-                                status = "🟢 EN LÍNEA",
-                                pillColor = OverlayManager.COLOR_GREEN_LIGHT,
-                                source = "OCR",
-                                message = "Buscando viajes... Monitoreando ofertas."
-                            )
-                        }
-                    }
-                }
-
-                if (throttlePolicy.isOfferActive && clearOfferJob?.isActive != true) {
-                    clearOfferJob = serviceScope.launch {
-                        delay(DISMISS_GRACE_PERIOD_MS)
-                        overlayManager.clearOfferEvaluation()
-                        lastProcessedText = ""
-                        throttlePolicy.isOfferActive = false
-                        offerStabilizer.clear()
-                    }
-                }
+                // Anchored as a card but its numbers could not be parsed: classify the screen.
+                val snippet = if (text.length > 100) text.take(100) + "..." else text
+                AppLogger.w(TAG, "Tarjeta de oferta sin números interpretables: '$snippet'")
+                handleNonOfferScreen(text, screenTextClassifier.classify(text))
             } catch (e: Throwable) {
                 AppLogger.e(TAG, "Error seguro procesando texto OCR de pantalla: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * Non-offer screen path: records the frame and classifies the screen for the trip state machine
+     * and the HUD. A frame lands here either because it has no offer card anchor or because the
+     * anchored card numbers could not be parsed.
+     */
+    private fun handleNonOfferScreen(text: String, classification: OcrScreenClassification) {
+        lastProcessedText = text
+        AppLogger.i(
+            "DISPARO_OCR",
+            "🔍 [OCR PANTALLA] Sin tarjeta de oferta. Estado: '${classification.statusDescription}'"
+        )
+
+        if (classification.isCompletedScreen) {
+            // A summary/rating/cash-collection screen completes the trip even when it still shows
+            // "UberX", metrics and offer wording such as "aceptar" (D4).
+            stateMachine.onTripCompletedDetected()
+        } else if (classification.hasTripMarker) {
+            val snippet = if (text.length > 100) text.take(100) + "..." else text
+            AppLogger.w(TAG, "Posible oferta en pantalla leída por OCR sin números completos: '$snippet'")
+        } else {
+            // Update stateMachine UNCONDITIONALLY regardless of whether Accessibility Service is running
+            if (classification.isActiveTrip) {
+                stateMachine.onInTripDetected()
+            } else if (classification.isOffline) {
+                stateMachine.onOfflineDetected()
+            } else if (classification.isOnline) {
+                stateMachine.onSearchingDetected()
+            }
+
+            if (!UberAccessibilityService.isAccessibilityRunning) {
+                if (classification.isActiveTrip) {
+                    overlayManager.updateStatus(
+                        status = "🚗 EN VIAJE",
+                        pillColor = OverlayManager.COLOR_PRIMARY_BLUE,
+                        source = "OCR",
+                        message = "Viaje en curso con pasajero"
+                    )
+                } else if (classification.isConnecting) {
+                    overlayManager.updateStatus(
+                        status = "🟡 CONECTANDO",
+                        pillColor = OverlayManager.COLOR_AMBER,
+                        source = "OCR",
+                        message = "Conectando a Uber..."
+                    )
+                } else if (classification.isOffline) {
+                    overlayManager.updateStatus(
+                        status = "🔴 DESCONECTADO",
+                        pillColor = OverlayManager.COLOR_RED,
+                        source = "OCR",
+                        message = "Estás fuera de línea en Uber. Conéctate para recibir viajes."
+                    )
+                } else if (classification.isOnline) {
+                    overlayManager.updateStatus(
+                        status = "🟢 EN LÍNEA",
+                        pillColor = OverlayManager.COLOR_GREEN_LIGHT,
+                        source = "OCR",
+                        message = "Buscando viajes... Monitoreando ofertas."
+                    )
+                }
+            }
+        }
+
+        scheduleOfferClear()
+    }
+
+    private fun scheduleOfferClear() {
+        if (throttlePolicy.isOfferActive && clearOfferJob?.isActive != true) {
+            clearOfferJob = serviceScope.launch {
+                delay(DISMISS_GRACE_PERIOD_MS)
+                overlayManager.clearOfferEvaluation()
+                lastProcessedText = ""
+                throttlePolicy.isOfferActive = false
+                offerStabilizer.clear()
             }
         }
     }
@@ -1023,6 +986,19 @@ class ScreenOcrService : Service() {
             }
         }
 
+        /**
+         * Records an offer detected by the accessibility path in the same state machine instance
+         * the OCR path uses, so the accepted card is still available when that trip completes.
+         * The caller keeps owning the HUD/overlay and the private history publish.
+         */
+        fun notifyOfferDetected(evaluation: TripEvaluation) {
+            activeInstance?.let { service ->
+                service.serviceScope.launch(Dispatchers.Default) {
+                    service.stateMachine.onOfferDetected(evaluation)
+                }
+            }
+        }
+
         @Volatile
         var onScanResultCallback: ((String) -> Unit)? = null
 
@@ -1113,4 +1089,116 @@ class ScreenOcrService : Service() {
             activeInstance?.throttlePolicy?.isDriverOffline = offline
         }
     }
+}
+
+/**
+ * Classification of one raw OCR screen text, decided in a single place so that the offer vs.
+ * completed-trip precedence (odd/tasks/detection-misses.md D4) is explicit and unit testable with
+ * raw OCR text variants.
+ */
+data class OcrScreenClassification(
+    val isOffer: Boolean,
+    val isCompletedScreen: Boolean,
+    val hasTripMarker: Boolean,
+    val isActiveTrip: Boolean,
+    val isOffline: Boolean,
+    val isOnline: Boolean,
+    val isConnecting: Boolean,
+    val statusDescription: String
+)
+
+/**
+ * Pure, Android-free classifier for scanned screen text. It owns the trip-marker / completed-screen
+ * precedence: a summary or rating screen can still mention "UberX" and print fare, distance and
+ * duration metrics, so [isCompletedScreen] must be evaluated before offer-card anchoring.
+ */
+class OcrScreenClassifier(
+    private val anchorValidator: OfferCardAnchorValidator = OfferCardAnchorValidator()
+) {
+
+    fun classify(text: String): OcrScreenClassification {
+        val lower = text.lowercase()
+
+        val isConnecting = lower.contains("conectando") ||
+                           lower.contains("iniciando sesión") ||
+                           lower.contains("estableciendo conexión")
+
+        val isOffline = !isConnecting && (
+                        lower.contains("desconectado") ||
+                        lower.contains("desconectada") ||
+                        lower.contains("sin conexión") ||
+                        lower.contains("fuera de línea") ||
+                        lower.contains("offline") ||
+                        lower.contains("no es posible conectarse"))
+
+        val isOnline = !isConnecting && (
+                       lower.contains("estás conectado") ||
+                       lower.contains("estás conectada") ||
+                       lower.contains("en línea") ||
+                       lower.contains("buscando solicitud") ||
+                       lower.contains("buscando viajes"))
+
+        val hasTripMarker = lower.contains("aceptar") ||
+                            lower.contains("accept") ||
+                            lower.contains("toca para aceptar") ||
+                            lower.contains("rechazar") ||
+                            lower.contains("uberx") ||
+                            lower.contains("flash") ||
+                            lower.contains("comfort")
+
+        val isActiveTrip = lower.contains("llegando al destino") ||
+                           lower.contains("en camino al") ||
+                           lower.contains("último destino") ||
+                           lower.contains("hacia el destino") ||
+                           lower.contains("recogiendo a") ||
+                           lower.contains("dejar a") ||
+                           lower.contains("detener las solicitudes") ||
+                           lower.contains("código pin") ||
+                           lower.contains("codigo pin") ||
+                           lower.contains("iniciar viaje") ||
+                           lower.contains("iniciar uber") ||
+                           lower.contains("desliza para") ||
+                           (lower.contains("navegar") && (lower.contains("destino") || lower.contains("llegando") || lower.contains("viaje") || lower.contains("pasajero")))
+
+        val isCompletedScreen = hasCompletedScreenMarker(lower)
+
+        val statusDescription = when {
+            isOnline -> "En línea (Buscando viajes)"
+            isOffline -> "Desconectado"
+            isActiveTrip -> "En viaje activo"
+            isCompletedScreen -> "Viaje finalizado"
+            else -> text.lines().firstOrNull { it.isNotBlank() } ?: "Sin texto"
+        }
+
+        return OcrScreenClassification(
+            // Completed-screen detection takes precedence over offer classification (D4): a summary
+            // or rating screen still prints "UberX" plus fare/distance/duration metrics.
+            isOffer = !isCompletedScreen && text.isNotBlank() && anchorValidator.isOfferCardPresent(text),
+            isCompletedScreen = isCompletedScreen,
+            hasTripMarker = hasTripMarker,
+            isActiveTrip = isActiveTrip,
+            isOffline = isOffline,
+            isOnline = isOnline,
+            isConnecting = isConnecting,
+            statusDescription = statusDescription
+        )
+    }
+
+    /** True when the text may be anchored as an offer card. */
+    fun isOfferCardText(text: String): Boolean {
+        if (text.isBlank()) return false
+        if (hasCompletedScreenMarker(text.lowercase())) return false
+        return anchorValidator.isOfferCardPresent(text)
+    }
+
+    private fun hasCompletedScreenMarker(lower: String): Boolean =
+        lower.contains("calificar al usuario") ||
+        (lower.contains("calificar") && (lower.contains("viaje") || lower.contains("usuario"))) ||
+        lower.contains("recibiste") ||
+        lower.contains("cómo te fue con") ||
+        lower.contains("como te fue con") ||
+        lower.contains("cobro al usuario") ||
+        lower.contains("cobro en efectivo") ||
+        lower.contains("completar uberx") ||
+        lower.contains("completar viaje")
 }

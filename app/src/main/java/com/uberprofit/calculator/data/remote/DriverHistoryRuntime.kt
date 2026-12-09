@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -41,10 +42,11 @@ sealed interface DriverHistoryTripRoute {
  *  * [initialize] restores the persisted driver session exactly once per process,
  *    so captures remain attributable while offline or expired after a restart.
  *  * [onOfferPublished] / [onTripCompleted] are the two capture entry points used
- *    by the OCR service. The origin owner is snapshotted synchronously on the
- *    caller's thread and pinned through completion by
- *    [DriverHistoryCaptureBinding], so a late-running write or an account switch
- *    can never re-attribute a capture.
+ *    by the OCR service and by the accessibility service. The origin owner is
+ *    snapshotted synchronously on the caller's thread and pinned through completion
+ *    by [DriverHistoryCaptureBinding], so a late-running write or an account switch
+ *    can never re-attribute a capture. One visible card is only ever published once,
+ *    even when both services report it (see [onOfferPublished]).
  *  * [claimCompletedTrip] is the single cutover decision for a completed trip: a
  *    completion bound to a private origin goes *exclusively* to that owner's
  *    queue, and only a genuinely legacy/guest completion keeps the pre-existing
@@ -87,7 +89,7 @@ class DriverHistoryRuntime(
     deviceInfo: String? = null,
     private val drainRetryDelayMillis: Long = 250L,
     private val drainMaxAttempts: Int = 3,
-    nowEpochMillis: () -> Long = { System.currentTimeMillis() },
+    private val nowEpochMillis: () -> Long = { System.currentTimeMillis() },
     private val newClientEventId: () -> String = { UUID.randomUUID().toString() },
     private val reportFailure: (String) -> Unit = {}
 ) {
@@ -114,6 +116,25 @@ class DriverHistoryRuntime(
     private var claimedTrip: ClaimedTrip? = null
 
     /**
+     * Guards [publishedOfferKey] so the OCR path and the accessibility path cannot both open the
+     * flow for one visible card. Never held while [claimLock] is held by anyone else, because
+     * [claim] takes [publicationLock] only after it owns [claimLock].
+     */
+    private val publicationLock = Any()
+
+    /** Identity of the card that opened the flow, cleared when a completion consumes it. */
+    private var publishedOfferKey: String? = null
+
+    /**
+     * The card that currently holds the flow, compared with the stabilizer's OCR tolerance so the
+     * two extraction paths cannot turn one visible card into two publications.
+     */
+    private var publishedOffer: TripEvaluation? = null
+
+    /** When [publishedOffer] was first reported, used to bound the cross-path duplicate window. */
+    private var publishedOfferAtMillis = 0L
+
+    /**
      * Restores the persisted driver session once per process. A failed restore does
      * not seal the runtime: a later call retries, and until then captures simply
      * report "not signed in" instead of inventing an owner.
@@ -131,10 +152,21 @@ class DriverHistoryRuntime(
      * [isUpgrade] is the `StabilizationResult.Publish.isUpgrade` flag: an upgrade is
      * the same card gaining OCR detail, so it must not create a second capture or
      * replace the pinned origin. Returns `null` when nothing was captured (upgrade
-     * frame, guest or no runtime work needed), otherwise the background write job.
+     * frame, a card that already opened the flow, guest or no runtime work needed),
+     * otherwise the background write job.
      */
     fun onOfferPublished(evaluation: TripEvaluation, isUpgrade: Boolean): Job? {
         if (isUpgrade) return null
+        // Both the OCR path and the accessibility path publish every card they see, and both
+        // see the same screen. Only the first report of one card may open - and therefore pin -
+        // the flow: a second report would re-pin the owner after an account switch and write the
+        // same offer twice.
+        if (!beginPublication(evaluation)) {
+            // A deliberate sign-out still ends ownership for the card that is already in flight,
+            // so its trip is dropped instead of inheriting the previous owner's partition.
+            if (sessions.captureOwner() == null) capture.beginNewOfferFlow()
+            return null
+        }
         val origin = capture.beginNewOfferFlow() ?: return null
         return captureJob("offer") { capture.captureOffer(evaluation, origin) }
     }
@@ -232,6 +264,9 @@ class DriverHistoryRuntime(
      */
     private fun claim(record: CompletedTripRecord): ClaimedTrip? = synchronized(claimLock) {
         val key = tripKey(record)
+        // The flow this card opened is consumed, so a later card with the same numbers is a
+        // genuinely new offer and must be able to open (and pin) a new flow.
+        endPublication()
         val origin = capture.completeTripFlow()
         if (origin != null) {
             return ClaimedTrip(
@@ -245,6 +280,63 @@ class DriverHistoryRuntime(
         claimedTrip?.takeIf { it.tripKey == key }
     }
 
+    /**
+     * Records [evaluation] as the card holding the flow; returns `false` when that very card
+     * already holds one, so a duplicate report can neither re-pin the owner nor capture it twice.
+     *
+     * The identity is the card's own printed numbers, not its raw text: the OCR path and the
+     * accessibility path extract different text for the same screen, so only the fare and the
+     * metrics are comparable across both. A card whose flow bound no owner (a guest publication
+     * captured nothing) holds nothing, so a later signed-in report of it can still bind and capture.
+     */
+    private fun beginPublication(evaluation: TripEvaluation): Boolean = synchronized(publicationLock) {
+        val key = publicationKey(evaluation)
+        val sameCard = publishedOffer?.let { sameVisibleCard(it, evaluation) } ?: false
+        val justReported = nowEpochMillis() - publishedOfferAtMillis <= CROSS_PATH_DUPLICATE_WINDOW_MS
+        val alreadyHoldingFlow = capture.pinnedOrigin != null &&
+            justReported && (key == publishedOfferKey || sameCard)
+        if (!alreadyHoldingFlow) {
+            publishedOfferKey = key
+            publishedOffer = evaluation
+            publishedOfferAtMillis = nowEpochMillis()
+        }
+        !alreadyHoldingFlow
+    }
+
+    /**
+     * Whether two readings describe the same visible card, using the same OCR tolerances the
+     * stabilizer applies, so a one-cent or one-tenth-of-a-kilometre difference between the OCR and
+     * the accessibility path cannot turn one card into two captures.
+     */
+    private fun sameVisibleCard(a: TripEvaluation, b: TripEvaluation): Boolean {
+        val payDiff = kotlin.math.abs(a.offer.pay - b.offer.pay)
+        val distDiff = kotlin.math.abs(a.offer.totalDistanceKm - b.offer.totalDistanceKm)
+        val durDiff = kotlin.math.abs(a.offer.totalDurationMinutes - b.offer.totalDurationMinutes)
+        val payClose = payDiff < 0.25 || (a.offer.pay > 0.0 && payDiff / a.offer.pay < 0.15)
+        val distClose = distDiff < 0.8 || (a.offer.totalDistanceKm > 0.0 && distDiff / a.offer.totalDistanceKm < 0.20)
+        return payClose && (distClose || durDiff <= 3)
+    }
+
+    /** Ends the current publication segment once its flow is consumed by a completion. */
+    private fun endPublication() {
+        synchronized(publicationLock) {
+            publishedOfferKey = null
+            publishedOffer = null
+        }
+    }
+
+    /**
+     * Identity of one visible offer card, rounded to the precision the card prints: a fare read as
+     * 12.50 by one path and 12.5 by the other, or a distance read 9.6 / 9.61, is the same card.
+     */
+    private fun publicationKey(evaluation: TripEvaluation): String = String.format(
+        Locale.US,
+        "%.2f|%.1f|%d",
+        evaluation.offer.pay,
+        evaluation.offer.totalDistanceKm,
+        evaluation.offer.totalDurationMinutes
+    )
+
     /** Stable identity of one completed trip: its own start and completion instants. */
     private fun tripKey(record: CompletedTripRecord): String =
         "${record.startedAt}:${record.completedAt}"
@@ -255,6 +347,13 @@ class DriverHistoryRuntime(
         val clientEventId: String
     )
 }
+
+/**
+ * How long after the first report of a card a second report may still be the same card seen by
+ * the other extraction path. Bounded so a genuinely different offer with similar numbers later
+ * in the shift is still captured.
+ */
+private const val CROSS_PATH_DUPLICATE_WINDOW_MS = 10_000L
 
 /**
  * Process-wide access point for the one [DriverHistoryRuntime].

@@ -1,5 +1,7 @@
 package com.uberprofit.calculator.service
 
+import com.uberprofit.calculator.domain.OfferStabilizer
+
 /**
  * Pure domain policy governing OCR screen capture throttle timing.
  * Decoupled from Android Framework APIs to guarantee unit testability under TDD.
@@ -18,6 +20,14 @@ class OcrThrottlePolicy(
 
     @Volatile
     var isOfferActive: Boolean = false
+        set(value) {
+            field = value
+            if (value) activeOfferDismissalEpoch = OfferStabilizer.externalDismissalEpoch
+        }
+
+    /** Dismissal epoch in effect when [isOfferActive] was last turned on. */
+    @Volatile
+    private var activeOfferDismissalEpoch: Long = OfferStabilizer.externalDismissalEpoch
 
     @Volatile
     var isInTrip: Boolean = false
@@ -43,6 +53,7 @@ class OcrThrottlePolicy(
      * Consumes any pending immediate request upon authorization.
      */
     fun shouldProcess(currentTimeMs: Long, lastScanTimeMs: Long, isProcessing: Boolean): Boolean {
+        syncExternalDismissal()
         if (isProcessing) {
             return false
         }
@@ -77,5 +88,19 @@ class OcrThrottlePolicy(
 
     fun requestImmediate() {
         isImmediateRequested = true
+    }
+
+    /**
+     * An external overlay dismissal (accessibility click, card watchdog, status screen clear,
+     * scheduled clear, immediate dismiss request) removes the card from screen, so an
+     * [isOfferActive] set by that card is stale: without this release, the faster active-offer
+     * cadence survives the dismissal and the next card keeps being throttled as if the old one
+     * were still on screen. An active offer published *after* the dismissal is genuinely new
+     * and is preserved.
+     */
+    private fun syncExternalDismissal() {
+        if (isOfferActive && activeOfferDismissalEpoch < OfferStabilizer.externalDismissalEpoch) {
+            isOfferActive = false
+        }
     }
 }

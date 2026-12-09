@@ -1681,4 +1681,26 @@ uniñahi
         assertEquals(13.2, result.tripDistanceKm, 0.05)
         assertEquals(21, result.tripDurationMinutes)
     }
+
+    @Test
+    fun testParseCardWithLostFareGlyphRecoversFareFromCurrencyDistanceAndDuration() {
+        // Cause 4 (D4): OCR/crop lost the "$" on the fare, there is no "Aceptar" and no vehicle
+        // badge. The fare digits, the estimated-rate currency and both metrics must still parse
+        // into the real fare instead of being discarded.
+        val text = """
+            3.85
+            ${'$'}0.30/km (estimado)
+            A 4 min (1.2 km)
+            Viaje: 10 min (4.0 km)
+        """.trimIndent()
+
+        val result = parser.parse(text)
+        assertEquals("La tarifa sin glifo debe recuperarse del número huérfano", 3.85, result.pay, 0.01)
+        assertEquals(5.2, result.totalDistanceKm, 0.01)
+        assertEquals(14, result.totalDurationMinutes)
+        assertEquals(1.2, result.pickupDistanceKm, 0.01)
+        assertEquals(4, result.pickupDurationMinutes)
+        assertEquals(4.0, result.tripDistanceKm, 0.01)
+        assertEquals(10, result.tripDurationMinutes)
+    }
 }

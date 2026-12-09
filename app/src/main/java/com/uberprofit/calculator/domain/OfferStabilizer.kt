@@ -35,6 +35,9 @@ class OfferStabilizer(
 
     private var pendingCandidate: TripEvaluation? = null
 
+    /** Dismissal epoch observed when the segment currently held in memory started. */
+    private var segmentDismissalEpoch: Long = externalDismissalEpoch
+
     /**
      * Calculates the information completeness score of an offer reading.
      * Higher score indicates higher visual fidelity and completeness of the card.
@@ -77,6 +80,11 @@ class OfferStabilizer(
      */
     @Synchronized
     fun process(evaluation: TripEvaluation, nowMs: Long = System.currentTimeMillis()): StabilizationResult {
+        // An overlay dismissed outside the stabilizer means the card we hold is gone from screen:
+        // end that segment once so the reading that follows is published as a fresh offer instead
+        // of being retained (and hidden) for the rest of the offer window.
+        endSegmentIfExternallyDismissed()
+
         val current = currentBestEvaluation
 
         // If incoming evaluation has zero completeness (e.g. initial incomplete slide-in frame), reject it
@@ -136,10 +144,27 @@ class OfferStabilizer(
     }
 
     /**
+     * Ends the current segment exactly once per external dismissal signal.
+     * Repeated frames of a card that is still visible never reach this branch, so they keep
+     * being [StabilizationResult.Retain]ed and the HUD does not flicker.
+     */
+    private fun endSegmentIfExternallyDismissed() {
+        val epoch = externalDismissalEpoch
+        if (epoch == segmentDismissalEpoch) return
+        segmentDismissalEpoch = epoch
+        currentBestEvaluation = null
+        currentOfferFirstSeenMs = 0L
+        currentOfferLastSeenMs = 0L
+        consecutiveDiscrepancyCount = 0
+        pendingCandidate = null
+    }
+
+    /**
      * Clears the active offer state when the offer is accepted, declined, or dismissed.
      */
     @Synchronized
     fun clear() {
+        segmentDismissalEpoch = externalDismissalEpoch
         currentBestEvaluation = null
         currentOfferFirstSeenMs = 0L
         currentOfferLastSeenMs = 0L
@@ -148,6 +173,24 @@ class OfferStabilizer(
     }
 
     companion object {
+        private val dismissalEpochCounter = java.util.concurrent.atomic.AtomicLong(0L)
+
+        /**
+         * Process-wide epoch of offer overlays dismissed outside the stabilizer.
+         *
+         * An external dismissal (accessibility click, card watchdog, status screen clear,
+         * scheduled clear, immediate dismiss request) removes the card from screen without
+         * passing through [process], so the held reading would answer [StabilizationResult.Retain]
+         * for the rest of the window and hide the next card.
+         */
+        val externalDismissalEpoch: Long
+            get() = dismissalEpochCounter.get()
+
+        /** Signals that the offer overlay was dismissed outside the stabilizer. */
+        fun signalExternalDismissal() {
+            dismissalEpochCounter.incrementAndGet()
+        }
+
         const val DEFAULT_OFFER_WINDOW_MS = 14_000L
         const val MAX_INTER_FRAME_GAP_MS = 2500L
         const val MIN_COMPLETENESS_SCORE = 15
