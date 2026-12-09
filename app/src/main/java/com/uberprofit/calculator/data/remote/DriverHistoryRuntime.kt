@@ -350,10 +350,10 @@ class DriverHistoryRuntime(
 
 /**
  * How long after the first report of a card a second report may still be the same card seen by
- * the other extraction path. Bounded so a genuinely different offer with similar numbers later
- * in the shift is still captured.
+ * the other extraction path. Kept at the stabilizer's own "still the same card on screen" gap so
+ * two genuinely different offers a few seconds apart are never merged by the OCR tolerance.
  */
-private const val CROSS_PATH_DUPLICATE_WINDOW_MS = 10_000L
+private const val CROSS_PATH_DUPLICATE_WINDOW_MS = 2_500L
 
 /**
  * Process-wide access point for the one [DriverHistoryRuntime].

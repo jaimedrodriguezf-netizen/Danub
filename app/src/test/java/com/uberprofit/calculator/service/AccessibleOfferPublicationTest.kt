@@ -174,6 +174,23 @@ class AccessibleOfferPublicationTest {
     }
 
     @Test
+    fun testDifferentCardSecondsLaterIsStillCaptured() = runBlocking {
+        signIn("user-a")
+
+        val first = runtime.onOfferPublished(evaluation(fare = 12.50), isUpgrade = false)
+        assertNotNull(first)
+        withTimeout(10_000) { first!!.join() }
+
+        // A different, only slightly cheaper trip a few seconds later is a new card.
+        clockMillis += 3_000L
+        val second = runtime.onOfferPublished(evaluation(fare = 12.40), isUpgrade = false)
+
+        assertNotNull("a different trip seconds later must still be captured", second)
+        withTimeout(10_000) { second!!.join() }
+        assertEquals(2, pending("user-a", OFFER).size)
+    }
+
+    @Test
     fun testSimilarCardLaterInTheShiftIsStillCaptured() = runBlocking {
         signIn("user-a")
 
