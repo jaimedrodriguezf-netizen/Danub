@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import com.google.mlkit.common.sdkinternal.MlKitContext
+import com.uberprofit.calculator.data.export.DriverHistoryDownload
 import com.uberprofit.calculator.data.remote.AndroidDriverHistorySessionStore
 import com.uberprofit.calculator.data.remote.DriverHistoryCaptureQueue
 import com.uberprofit.calculator.data.remote.DriverHistoryClient
@@ -18,6 +19,8 @@ import com.uberprofit.calculator.data.remote.DriverHistoryRuntimeHolder
 import com.uberprofit.calculator.data.remote.DriverHistorySessionController
 import com.uberprofit.calculator.data.remote.DriverHistorySync
 import com.uberprofit.calculator.data.remote.SupabaseConfig
+import com.uberprofit.calculator.ui.DriverHistoryServices
+import com.uberprofit.calculator.ui.DriverHistorySettings
 import com.uberprofit.calculator.ui.MainActivity
 import com.uberprofit.calculator.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +38,17 @@ class UberProfitApplication : Application() {
      * runtime: captures and drains survive screen rotation and activity restarts.
      */
     private var driverHistoryScope: CoroutineScope? = null
+
+    /**
+     * In-app Ajustes seam (account actions plus the private XLSX download) built on the same
+     * runtime, session and private transport as the capture path. `null` when the private
+     * history could not be initialised, which only disables that card.
+     */
+    @Volatile
+    private var driverHistoryCardServices: DriverHistoryServices? = null
+
+    /** The Ajustes card seam, or `null` when private history is unavailable in this process. */
+    fun driverHistoryServices(): DriverHistoryServices? = driverHistoryCardServices
 
     override fun onCreate() {
         super.onCreate()
@@ -113,12 +127,28 @@ class UberProfitApplication : Application() {
             if (!DriverHistoryRuntimeHolder.install(runtime)) return
             driverHistoryScope = scope
 
+            val download = DriverHistoryDownload(
+                sessions = sessions,
+                client = client,
+                drain = runtime::drainNow,
+                cacheDir = File(cacheDir, EXPORT_DIRECTORY),
+                ioContext = Dispatchers.IO,
+                reportFailure = { reason -> AppLogger.w(TAG, reason) }
+            )
+            driverHistoryCardServices = DriverHistoryServices(
+                settings = DriverHistorySettings(sessions, onSignedIn = runtime::requestDrain),
+                download = download
+            )
+
             // Restore exactly once, off the main thread. The persisted session keeps
             // captures attributable while offline or with an expired token.
             scope.launch(Dispatchers.IO) {
                 runtime.initialize().onFailure {
                     AppLogger.w(TAG, "La sesión del conductor no se pudo restaurar todavía")
                 }
+                // A workbook left by a previous process is stale and may belong to an account
+                // that is no longer signed in, so the private cache starts empty.
+                download.cleanCache()
             }
 
             registerDrainOnResume(runtime)
@@ -178,5 +208,8 @@ class UberProfitApplication : Application() {
 
         /** App-private, auto-backup excluded root of the owner-partitioned queue. */
         const val CAPTURE_DIRECTORY = "driver_history_capture"
+
+        /** Cache root of the workbook that waits for the driver to pick a destination. */
+        const val EXPORT_DIRECTORY = "driver_history_export"
     }
 }
