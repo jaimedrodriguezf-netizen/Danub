@@ -45,7 +45,7 @@ class AndroidDriverHistorySessionStoreTest {
     }
 
     @Test
-    fun `saved credentials are encrypted at rest and reload after a restart`() = runBlocking {
+    fun savedCredentialsAreEncryptedAtRestAndReloadAfterRestart() = runBlocking {
         val session = session()
 
         assertTrue(store().save(session).isSuccess)
@@ -60,7 +60,7 @@ class AndroidDriverHistorySessionStoreTest {
     }
 
     @Test
-    fun `invalidation survives a restart and a later save replaces the tombstone`() = runBlocking {
+    fun invalidationSurvivesRestartAndLaterSaveReplacesTombstone() = runBlocking {
         store().save(session()).getOrThrow()
 
         assertTrue(store().invalidate().isSuccess)
@@ -72,7 +72,7 @@ class AndroidDriverHistorySessionStoreTest {
     }
 
     @Test
-    fun `clear removes the stored session across a reopen`() = runBlocking {
+    fun clearRemovesStoredSessionAcrossReopen() = runBlocking {
         store().save(session()).getOrThrow()
 
         assertTrue(store().clear().isSuccess)
@@ -82,7 +82,7 @@ class AndroidDriverHistorySessionStoreTest {
     }
 
     @Test
-    fun `a session for another project endpoint is never restored`() = runBlocking {
+    fun sessionForAnotherProjectEndpointIsNeverRestored() = runBlocking {
         store(endpoint = ENDPOINT).save(session()).getOrThrow()
 
         val foreign = store(endpoint = OTHER_ENDPOINT).load()
@@ -93,7 +93,7 @@ class AndroidDriverHistorySessionStoreTest {
     }
 
     @Test
-    fun `credentials that cannot be decrypted are reported as a failure`() = runBlocking {
+    fun credentialsThatCannotBeDecryptedAreReportedAsFailure() = runBlocking {
         store().save(session()).getOrThrow()
         // Simulates a keep-nothing restore: the file survived, its keystore key did not.
         deleteKey()
