@@ -6,7 +6,7 @@
     android:gravity="center_horizontal"
     android:orientation="vertical">
 
-    <!-- Pequeño icono redondo emergente que indica si el bot está activo (y botón 👎 en oferta) -->
+    <!-- Burbuja flotante verde: indica que la app está activa y contiene el reporte (tocar abre el panel de categorías) -->
     <TextView
         android:id="@+id/btnVoteNegative"
         android:layout_width="38dp"

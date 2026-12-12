@@ -62,11 +62,12 @@ Evaluates real take-home earnings:
 ---
 
 ## 3. Quick Feedback Button (Reportar Error 👎)
-- Stays permanently accessible below the 3 pills.
-- Tapping 👎 while an offer is active opens the error-category panel (💵 Tarifa, 📍 Km, ❄️ Pegado, plus Cancelar).
-- A report is sent **only** when the driver taps a category. Tapping 👎 again keeps the panel open, and the panel closes itself after 5 seconds without sending anything, so a stray tap never creates a synthetic report.
-- Tapping 👎 when no offer is active opens the manual feedback form in Ajustes.
-- Long-pressing 👎 also opens the manual feedback form.
+- Lives **inside the green floating bubble** that shows Danub is active: the bubble stays 🟢 whether an offer is on screen or not.
+- Tapping the bubble while an offer is active opens the error-category panel (💵 Tarifa, 📍 Km, ❄️ Pegado, plus Cancelar).
+- Tapping the bubble when no offer is active shows the monitoring status toast and triggers an immediate scan.
+- A report is sent **only** when the driver taps a category. Tapping the bubble again keeps the panel open, and the panel closes itself after 5 seconds without sending anything, so a stray tap never creates a synthetic report.
+- Right after sending, the bubble briefly shows ✓ and returns to 🟢.
+- Long-pressing the bubble opens the manual feedback form in Ajustes.
 - Each sent report carries the stabilized OCR evaluation, the raw OCR text and a screenshot to Supabase for analysis.
 
 > Conflicting double readings inside the OCR service are stabilized locally and are **not** filed to Supabase: `feedback_reports` contains human reports only.

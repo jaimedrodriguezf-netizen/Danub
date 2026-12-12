@@ -209,7 +209,7 @@ class OverlayManager(context: Context) {
             hudView?.alpha = 1.0f
             isHudAttached = true
             if (isBotActive && !isOfferActive) {
-                btnVoteNegative?.text = "🟢"
+                btnVoteNegative?.text = HudStatusBubbleIcon.ACTIVE
                 btnVoteNegative?.visibility = View.VISIBLE
             }
             updateModeBorder()
@@ -543,7 +543,8 @@ class OverlayManager(context: Context) {
                 try { windowManager.updateViewLayout(hudView, params) } catch (_: Exception) {}
             }
 
-            btnVoteNegative?.text = "👎"
+            // La burbuja sigue verde: el reporte vive adentro del indicador de estado activo.
+            btnVoteNegative?.text = HudStatusBubbleIcon.iconWhileOfferActive()
             btnVoteNegative?.visibility = View.VISIBLE
             layoutErrorCategories?.visibility = View.GONE
             hudView?.visibility = View.VISIBLE
@@ -621,7 +622,7 @@ class OverlayManager(context: Context) {
                 } catch (_: Exception) {}
             }
 
-            btnVoteNegative?.text = "🟢"
+            btnVoteNegative?.text = HudStatusBubbleIcon.ACTIVE
             btnVoteNegative?.visibility = View.VISIBLE
             layoutErrorCategories?.visibility = View.GONE
             hudView?.visibility = View.VISIBLE
@@ -686,13 +687,13 @@ class OverlayManager(context: Context) {
 
         // Immediate visual response directly inside the HUD
         btnVoteNegative?.isEnabled = false
-        btnVoteNegative?.text = if (isPositive) "✓" else "✓"
+        btnVoteNegative?.text = HudStatusBubbleIcon.iconAfterReportAck()
 
         Toast.makeText(appContext, if (isPositive) "👍 Calificación registrada" else "🚨 Reporte registrado al instante", Toast.LENGTH_SHORT).show()
 
         mainHandler.postDelayed({
             btnVoteNegative?.isEnabled = true
-            btnVoteNegative?.text = "👎"
+            btnVoteNegative?.text = HudStatusBubbleIcon.ACTIVE
         }, 2000L)
 
         overlayScope.launch {
