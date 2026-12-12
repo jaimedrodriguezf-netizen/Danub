@@ -534,12 +534,22 @@ class OverlayManager(context: Context) {
                 requestStackRefresh = decision.refreshStacking
             )
 
-            // 2. Posiciona el botón de reporte transparente al lado de la tarjeta de oferta
+            // 2. La burbuja se queda en su posición flotante fija: nunca entra al recuadro
+            //    de la tarjeta, porque el OCR excluye su rectángulo y dejaría de leer la tarjeta.
             hudLayoutParams?.let { params ->
-                params.width = (38 * density).toInt()
-                params.height = (32 * density).toInt()
-                params.x = (resolvedBounds.left + 4 * density).toInt().coerceAtLeast(8)
-                params.y = (resolvedBounds.top - 36 * density).toInt().coerceAtLeast((24 * density).toInt())
+                val prefs = appContext.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+                val savedX = prefs.getInt(KEY_HUD_POS_X, -1)
+                val savedY = prefs.getInt(KEY_HUD_POS_Y, -1)
+                val docked = OverlayCoordinateCalculator.resolvePosition(savedX, savedY, density)
+                val pos = HudBubblePlacement.offerPosition(
+                    dockedX = docked.x,
+                    dockedY = docked.y,
+                    cardBounds = resolvedBounds
+                )
+                params.width = (48 * density).toInt()
+                params.height = WindowManager.LayoutParams.WRAP_CONTENT
+                params.x = pos.x
+                params.y = pos.y
                 try { windowManager.updateViewLayout(hudView, params) } catch (_: Exception) {}
             }
 

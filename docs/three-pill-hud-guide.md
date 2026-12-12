@@ -62,7 +62,7 @@ Evaluates real take-home earnings:
 ---
 
 ## 3. Quick Feedback Button (Reportar Error 👎)
-- Lives **inside the green floating bubble** that shows Danub is active: the bubble stays 🟢 whether an offer is on screen or not.
+- Lives **inside the green floating bubble** that shows Danub is active: the bubble stays 🟢 whether an offer is on screen or not, and it **keeps its docked floating position during offers** — it never moves into the offer card, because the OCR pipeline excludes the bubble's rectangle from recognition and a bubble on the card would swallow the card's own text.
 - Tapping the bubble while an offer is active opens the error-category panel (💵 Tarifa, 📍 Km, ❄️ Pegado, plus Cancelar).
 - Tapping the bubble when no offer is active shows the monitoring status toast and triggers an immediate scan.
 - A report is sent **only** when the driver taps a category. Tapping the bubble again keeps the panel open, and the panel closes itself after 5 seconds without sending anything, so a stray tap never creates a synthetic report.
