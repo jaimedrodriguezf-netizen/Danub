@@ -36,7 +36,6 @@ import com.uberprofit.calculator.data.remote.DriverHistoryRuntimeHolder
 import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseCompletedTripPayload
-import com.uberprofit.calculator.data.remote.SupabaseFeedbackPayload
 import com.uberprofit.calculator.domain.CompletedTripRecord
 import com.uberprofit.calculator.domain.OfferCardAnchorValidator
 import com.uberprofit.calculator.domain.OfferStabilizer
@@ -638,7 +637,8 @@ class ScreenOcrService : Service() {
                             TAG,
                             "⚠️ Discrepancia OCR en misma tarjeta: actual=$${stabilization.current.offer.pay}, candidata=$${stabilization.candidate.offer.pay}. Esperando confirmación..."
                         )
-                        reportOcrDiscrepancyTelemetry(stabilization.current, stabilization.candidate)
+                        // No more automatic telemetry: a conflicting double reading is not a driver
+                        // report. The stabilizer keeps protecting the HUD; nothing is filed to Supabase.
                     }
                 }
             } catch (e: IllegalArgumentException) {
@@ -771,74 +771,6 @@ class ScreenOcrService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
-
-    private var lastDiscrepancyReportTimestamp = 0L
-
-    private fun reportOcrDiscrepancyTelemetry(current: TripEvaluation, candidate: TripEvaluation) {
-        val now = SystemClock.uptimeMillis()
-        if (now - lastDiscrepancyReportTimestamp < 15_000L) {
-            return
-        }
-        lastDiscrepancyReportTimestamp = now
-
-        serviceScope.launch(Dispatchers.IO) {
-            try {
-                val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-                val supabaseUrl = prefs.getString(MainActivity.KEY_SUPABASE_URL, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_URL
-                val supabaseKey = prefs.getString(MainActivity.KEY_SUPABASE_KEY, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_KEY
-                val client = SupabaseClient(SupabaseConfig(supabaseUrl, supabaseKey))
-
-                val payDiff = Math.abs(current.offer.pay - candidate.offer.pay)
-                val distDiff = Math.abs(current.offer.totalDistanceKm - candidate.offer.totalDistanceKm)
-                val category = if (payDiff > 0.50) "FARE_MISREAD" else if (distDiff > 1.0) "ROUTE_MISREAD" else "GENERAL_BUG"
-
-                val notes = "AUTO_OCR_DISCREPANCY (Doble lectura conflictiva: Actual=$${current.offer.pay} vs Candidata=$${candidate.offer.pay})"
-                val detailedOcrText = buildString {
-                    append("=== LECTURA ACTUAL ESTABILIZADA ===\n")
-                    append("Tarifa: $${current.offer.pay} · Dist: ${current.offer.totalDistanceKm} km · Dur: ${current.offer.totalDurationMinutes} min\n")
-                    append("Veredicto: ${current.category}\n\n")
-                    append("=== LECTURA CANDIDATA DISCREPANTE ===\n")
-                    append("Tarifa: $${candidate.offer.pay} · Dist: ${candidate.offer.totalDistanceKm} km · Dur: ${candidate.offer.totalDurationMinutes} min\n")
-                    append("Veredicto: ${candidate.category}\n\n")
-                    append("=== OCR RAW CANDIDATA ===\n")
-                    append(candidate.offer.rawText)
-                }
-
-                var screenshotUrl: String? = null
-                val jpeg = latestScreenshotJpeg
-                if (jpeg != null && jpeg.isNotEmpty()) {
-                    val fileName = "discrepancy_${System.currentTimeMillis()}.jpg"
-                    val uploadResult = client.uploadScreenshot(fileName, jpeg)
-                    if (uploadResult.isSuccess) {
-                        screenshotUrl = uploadResult.getOrNull()
-                    }
-                }
-
-                val payload = SupabaseFeedbackPayload(
-                    appVersion = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                    driverNotes = notes,
-                    ocrRawText = detailedOcrText,
-                    calculatedPay = candidate.offer.pay,
-                    calculatedDistanceKm = candidate.offer.totalDistanceKm,
-                    calculatedDurationMin = candidate.offer.totalDurationMinutes,
-                    verdict = candidate.category.name,
-                    screenshotUrl = screenshotUrl,
-                    deviceInfo = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})",
-                    screenState = "OFFER_ACTIVE",
-                    errorCategory = category
-                )
-
-                val sendRes = client.sendFeedback(payload)
-                if (sendRes.isSuccess) {
-                    AppLogger.i(TAG, "📡 Telemetría de discrepancia OCR subida a Supabase con éxito")
-                } else {
-                    AppLogger.w(TAG, "⚠️ No se pudo subir telemetría de discrepancia: ${sendRes.exceptionOrNull()?.message}")
-                }
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Excepción en telemetría de discrepancia OCR: ${e.message}")
-            }
-        }
-    }
 
     private fun syncCompletedTripToSupabase(record: CompletedTripRecord) {
         serviceScope.launch(Dispatchers.IO) {

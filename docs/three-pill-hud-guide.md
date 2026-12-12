@@ -63,4 +63,10 @@ Evaluates real take-home earnings:
 
 ## 3. Quick Feedback Button (Reportar Error 👎)
 - Stays permanently accessible below the 3 pills.
-- Drivers can tap 👎 with 1 touch to send ML Kit OCR discrepancies and screenshots directly to Supabase for analysis.
+- Tapping 👎 while an offer is active opens the error-category panel (💵 Tarifa, 📍 Km, ❄️ Pegado, plus Cancelar).
+- A report is sent **only** when the driver taps a category. Tapping 👎 again keeps the panel open, and the panel closes itself after 5 seconds without sending anything, so a stray tap never creates a synthetic report.
+- Tapping 👎 when no offer is active opens the manual feedback form in Ajustes.
+- Long-pressing 👎 also opens the manual feedback form.
+- Each sent report carries the stabilized OCR evaluation, the raw OCR text and a screenshot to Supabase for analysis.
+
+> Conflicting double readings inside the OCR service are stabilized locally and are **not** filed to Supabase: `feedback_reports` contains human reports only.

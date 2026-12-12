@@ -630,32 +630,23 @@ class OverlayManager(context: Context) {
 
     private fun promptErrorCategory() {
         if (layoutErrorCategories?.visibility == View.VISIBLE) {
-            cancelErrorCountdown()
-            sendQuickFeedback(
-                isPositive = false,
-                errorCategory = "GENERAL_BUG",
-                driverNotes = "VOTE_NEGATIVE (Sin especificar motivo)"
-            )
+            // Un toque repetido no debe enviar el reporte: se mantiene la elección explícita.
             return
         }
 
         layoutErrorCategories?.visibility = View.VISIBLE
-        countdownSeconds = 5
-        tvErrorPrompt?.text = "🚨 ¿Qué falló? (Auto en 5s)"
+        countdownSeconds = ErrorPanelAutoClose.CLOSE_AFTER_SECONDS
+        tvErrorPrompt?.text = ErrorPanelAutoClose.promptText(countdownSeconds)
 
         val runnable = object : Runnable {
             override fun run() {
                 countdownSeconds--
                 if (countdownSeconds > 0) {
-                    tvErrorPrompt?.text = "🚨 ¿Qué falló? (Auto en ${countdownSeconds}s)"
+                    tvErrorPrompt?.text = ErrorPanelAutoClose.promptText(countdownSeconds)
                     mainHandler.postDelayed(this, 1000L)
                 } else {
+                    // Sin categoría elegida no hay reporte: el panel solo se cierra.
                     cancelErrorCountdown()
-                    sendQuickFeedback(
-                        isPositive = false,
-                        errorCategory = "GENERAL_BUG",
-                        driverNotes = "VOTE_NEGATIVE (Auto-enviado sin especificar motivo)"
-                    )
                 }
             }
         }
