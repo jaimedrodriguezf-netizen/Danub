@@ -25,7 +25,6 @@ import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseFeedbackPayload
 import com.uberprofit.calculator.domain.Category
-import com.uberprofit.calculator.domain.OperationMode
 import com.uberprofit.calculator.domain.SafetyFlag
 import com.uberprofit.calculator.domain.TripEvaluation
 import com.uberprofit.calculator.domain.ZoneTier
@@ -60,8 +59,10 @@ class OverlayManager(context: Context) {
         private set
     private var hudLayoutParams: WindowManager.LayoutParams? = null
 
-    // Views inside HUD (Retained solely for the transparent floating report button & error categories)
+    // Views inside HUD: one floating bubble with a drag handle and an always-visible report control
     private var hudRootContainer: LinearLayout? = null
+    private var hudBubble: LinearLayout? = null
+    private var btnHudDrag: TextView? = null
     private var btnVoteNegative: TextView? = null
 
     // Error Category Chips & Auto-submit
@@ -73,6 +74,8 @@ class OverlayManager(context: Context) {
     private var btnCategoryCancel: TextView? = null
     private var errorCountdownRunnable: Runnable? = null
     private var countdownSeconds = 5
+    // Offer sequence for which the category panel was opened: never report against another offer.
+    private var errorPanelOfferSequence: Long = -1L
 
     @Volatile
     private var lastEvaluation: TripEvaluation? = null
@@ -123,6 +126,8 @@ class OverlayManager(context: Context) {
         hudView = inflater.inflate(R.layout.overlay_unified_hud, null)
 
         hudRootContainer = hudView?.findViewById(R.id.hudRootContainer)
+        hudBubble = hudView?.findViewById(R.id.hudBubble)
+        btnHudDrag = hudView?.findViewById(R.id.btnHudDrag)
         btnVoteNegative = hudView?.findViewById(R.id.btnVoteNegative)
         layoutErrorCategories = hudView?.findViewById(R.id.layoutErrorCategories)
         tvErrorPrompt = hudView?.findViewById(R.id.tvErrorPrompt)
@@ -131,58 +136,32 @@ class OverlayManager(context: Context) {
         btnCategoryFrozen = hudView?.findViewById(R.id.btnCategoryFrozen)
         btnCategoryCancel = hudView?.findViewById(R.id.btnCategoryCancel)
 
-        attachDragAndClick(hudView)
-        attachDragAndClick(btnVoteNegative) {
-            if (isOfferActive) {
-                promptErrorCategory()
-            } else {
-                Toast.makeText(appContext, "🟢 Danub activo · Monitoreando viajes", Toast.LENGTH_SHORT).show()
-                com.uberprofit.calculator.service.ScreenOcrService.requestImmediateScan()
-            }
+        // Only the small drag handle moves the HUD; a tap there re-scans the screen.
+        attachDragAndClick(btnHudDrag) {
+            Toast.makeText(appContext, STATUS_ACTIVE_TOAST, Toast.LENGTH_SHORT).show()
+            ScreenOcrService.requestImmediateScan()
         }
 
-        val openFeedbackDialog = View.OnLongClickListener {
-            try {
-                val intent = Intent(appContext, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    putExtra("OPEN_FEEDBACK_DIALOG", true)
-                }
-                appContext.startActivity(intent)
-            } catch (e: Exception) {
-                // Ignore
-            }
+        // Report control is always visible and uses a native click so a single tap always responds.
+        btnVoteNegative?.setOnClickListener { onReportControlTap() }
+        btnVoteNegative?.setOnLongClickListener {
+            openManualFeedbackDialog()
             true
         }
-        btnVoteNegative?.setOnLongClickListener(openFeedbackDialog)
 
-        attachDragAndClick(btnCategoryFare) {
-            cancelErrorCountdown()
-            sendQuickFeedback(
-                isPositive = false,
-                errorCategory = "FARE_MISREAD",
-                driverNotes = "VOTE_NEGATIVE (Tarifa errónea o cálculo distorsionado)"
-            )
+        btnCategoryFare?.setOnClickListener {
+            reportCategory("FARE_MISREAD", "VOTE_NEGATIVE (Tarifa errónea o cálculo distorsionado)")
         }
 
-        attachDragAndClick(btnCategoryRoute) {
-            cancelErrorCountdown()
-            sendQuickFeedback(
-                isPositive = false,
-                errorCategory = "ROUTE_MISREAD",
-                driverNotes = "VOTE_NEGATIVE (Distancia o tiempo erróneo)"
-            )
+        btnCategoryRoute?.setOnClickListener {
+            reportCategory("ROUTE_MISREAD", "VOTE_NEGATIVE (Distancia o tiempo erróneo)")
         }
 
-        attachDragAndClick(btnCategoryFrozen) {
-            cancelErrorCountdown()
-            sendQuickFeedback(
-                isPositive = false,
-                errorCategory = "FROZEN_HUD",
-                driverNotes = "VOTE_NEGATIVE (HUD congelado o pantalla vieja)"
-            )
+        btnCategoryFrozen?.setOnClickListener {
+            reportCategory("FROZEN_HUD", "VOTE_NEGATIVE (HUD congelado o pantalla vieja)")
         }
 
-        attachDragAndClick(btnCategoryCancel) {
+        btnCategoryCancel?.setOnClickListener {
             cancelErrorCountdown()
             Toast.makeText(appContext, "Reporte cancelado", Toast.LENGTH_SHORT).show()
         }
@@ -192,9 +171,9 @@ class OverlayManager(context: Context) {
         val savedX = prefs.getInt(KEY_HUD_POS_X, -1)
         val savedY = prefs.getInt(KEY_HUD_POS_Y, -1)
         val initialPos = OverlayCoordinateCalculator.resolvePosition(savedX, savedY, density)
-        val dockWidthPx = (52 * density).toInt()
+        val hudWidthPx = (HudBubbleLayout.WINDOW_WIDTH_DP * density).toInt()
         val params = WindowManager.LayoutParams(
-            dockWidthPx,
+            hudWidthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
@@ -212,7 +191,8 @@ class OverlayManager(context: Context) {
             hudView?.alpha = 1.0f
             isHudAttached = true
             if (isBotActive && !isOfferActive) {
-                btnVoteNegative?.text = HudStatusBubbleIcon.ACTIVE
+                btnHudDrag?.text = HudStatusBubbleIcon.dragHandleIcon()
+                btnVoteNegative?.text = HudStatusBubbleIcon.reportIcon()
                 btnVoteNegative?.visibility = View.VISIBLE
             }
             updateModeBorder()
@@ -224,15 +204,15 @@ class OverlayManager(context: Context) {
     }
 
     fun updateModeBorder() {
-        val prefs = appContext.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        val modeId = prefs.getString(MainActivity.KEY_OPERATION_MODE, OperationMode.DEFAULT.id)
-        val mode = OperationMode.fromId(modeId)
-        val strokeColor = Color.parseColor(mode.borderStrokeColorHex)
+        // The green outline means Danub is active and reading data: it is fixed and does not
+        // change with the operation mode.
+        val strokeColor = Color.parseColor(HudBubbleLayout.ACTIVE_OUTLINE_COLOR)
 
         mainHandler.post {
-            val bg = hudRootContainer?.background?.mutate() as? GradientDrawable
+            val bg = hudBubble?.background?.mutate() as? GradientDrawable
             if (bg != null) {
-                val strokeWidthPx = (2 * appContext.resources.displayMetrics.density).toInt().coerceAtLeast(2)
+                val strokeWidthPx = (HudBubbleLayout.OUTLINE_WIDTH_DP * appContext.resources.displayMetrics.density)
+                    .toInt().coerceAtLeast(2)
                 bg.setStroke(strokeWidthPx, strokeColor)
             }
         }
@@ -295,8 +275,10 @@ class OverlayManager(context: Context) {
                     if (isDragging || Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop) {
                         isDragging = true
                         val metrics = appContext.resources.displayMetrics
-                        val viewW = (52 * metrics.density).toInt()
-                        val viewH = hudView?.height?.takeIf { it > 0 } ?: (140 * metrics.density).toInt()
+                        val viewW = hudView?.width?.takeIf { it > 0 }
+                            ?: (HudBubbleLayout.WINDOW_WIDTH_DP * metrics.density).toInt()
+                        val viewH = hudView?.height?.takeIf { it > 0 }
+                            ?: (HudBubbleLayout.HEIGHT_DP * metrics.density).toInt()
                         val minTop = (28 * metrics.density).toInt()
                         val minBottom = (48 * metrics.density).toInt()
 
@@ -345,8 +327,9 @@ class OverlayManager(context: Context) {
         view.getLocationOnScreen(location)
         val left = location[0]
         val top = location[1]
-        val width = (52 * appContext.resources.displayMetrics.density).toInt()
-        val height = view.height.takeIf { it > 0 } ?: (140 * appContext.resources.displayMetrics.density).toInt()
+        val density = appContext.resources.displayMetrics.density
+        val width = view.width.takeIf { it > 0 } ?: (HudBubbleLayout.WINDOW_WIDTH_DP * density).toInt()
+        val height = view.height.takeIf { it > 0 } ?: (HudBubbleLayout.HEIGHT_DP * density).toInt()
         return Rect(left, top, left + width, top + height)
     }
 
@@ -552,7 +535,7 @@ class OverlayManager(context: Context) {
                     dockedY = docked.y,
                     cardBounds = resolvedBounds
                 )
-                params.width = (48 * density).toInt()
+                params.width = (HudBubbleLayout.WINDOW_WIDTH_DP * density).toInt()
                 params.height = WindowManager.LayoutParams.WRAP_CONTENT
                 params.x = pos.x
                 params.y = pos.y
@@ -563,10 +546,10 @@ class OverlayManager(context: Context) {
                 }
             }
 
-            // La burbuja sigue verde: el reporte vive adentro del indicador de estado activo.
+            // El contorno verde sigue indicando lectura activa; el reporte permanece visible.
+            cancelErrorCountdown()
             btnVoteNegative?.text = HudStatusBubbleIcon.iconWhileOfferActive()
             btnVoteNegative?.visibility = View.VISIBLE
-            layoutErrorCategories?.visibility = View.GONE
             hudView?.visibility = View.VISIBLE
         }
     }
@@ -614,6 +597,7 @@ class OverlayManager(context: Context) {
                 isOfferActive = false
                 activeCardBounds = null
                 cardBorderOverlay.hideCardBorder()
+                cancelErrorCountdown()
                 hudView?.visibility = View.GONE
                 btnVoteNegative?.visibility = View.GONE
             }
@@ -631,7 +615,7 @@ class OverlayManager(context: Context) {
             val pos = OverlayCoordinateCalculator.resolvePosition(savedX, savedY, density)
 
             hudLayoutParams?.let { params ->
-                params.width = (48 * density).toInt()
+                params.width = (HudBubbleLayout.WINDOW_WIDTH_DP * density).toInt()
                 params.height = WindowManager.LayoutParams.WRAP_CONTENT
                 params.x = pos.x
                 params.y = pos.y
@@ -644,11 +628,44 @@ class OverlayManager(context: Context) {
                 }
             }
 
-            btnVoteNegative?.text = HudStatusBubbleIcon.ACTIVE
+            btnHudDrag?.text = HudStatusBubbleIcon.dragHandleIcon()
+            btnVoteNegative?.text = HudStatusBubbleIcon.reportIcon()
             btnVoteNegative?.visibility = View.VISIBLE
-            layoutErrorCategories?.visibility = View.GONE
+            cancelErrorCountdown()
             hudView?.visibility = View.VISIBLE
         }
+    }
+
+    private fun onReportControlTap() {
+        if (isOfferActive) {
+            promptErrorCategory()
+        } else {
+            // Sin oferta activa no hay evaluación que disputar: se abre el reporte manual.
+            openManualFeedbackDialog()
+        }
+    }
+
+    private fun openManualFeedbackDialog() {
+        try {
+            val intent = Intent(appContext, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra("OPEN_FEEDBACK_DIALOG", true)
+            }
+            appContext.startActivity(intent)
+        } catch (_: Exception) {
+            // Ignore
+        }
+    }
+
+    private fun reportCategory(errorCategory: String, driverNotes: String) {
+        if (!isOfferActive || offerSequence != errorPanelOfferSequence) {
+            // The offer the panel was opened for is gone: never report against a different offer.
+            cancelErrorCountdown()
+            Toast.makeText(appContext, "⚠️ La oferta cambió · reporte cancelado", Toast.LENGTH_SHORT).show()
+            return
+        }
+        cancelErrorCountdown()
+        sendQuickFeedback(isPositive = false, errorCategory = errorCategory, driverNotes = driverNotes)
     }
 
     private fun promptErrorCategory() {
@@ -657,6 +674,7 @@ class OverlayManager(context: Context) {
             return
         }
 
+        errorPanelOfferSequence = offerSequence
         layoutErrorCategories?.visibility = View.VISIBLE
         countdownSeconds = ErrorPanelAutoClose.CLOSE_AFTER_SECONDS
         tvErrorPrompt?.text = ErrorPanelAutoClose.promptText(countdownSeconds)
@@ -680,6 +698,7 @@ class OverlayManager(context: Context) {
     private fun cancelErrorCountdown() {
         errorCountdownRunnable?.let { mainHandler.removeCallbacks(it) }
         errorCountdownRunnable = null
+        errorPanelOfferSequence = -1L
         layoutErrorCategories?.visibility = View.GONE
     }
 
@@ -715,7 +734,7 @@ class OverlayManager(context: Context) {
 
         mainHandler.postDelayed({
             btnVoteNegative?.isEnabled = true
-            btnVoteNegative?.text = HudStatusBubbleIcon.ACTIVE
+            btnVoteNegative?.text = HudStatusBubbleIcon.reportIcon()
         }, 2000L)
 
         overlayScope.launch {
@@ -918,6 +937,7 @@ class OverlayManager(context: Context) {
 
         const val KEY_HUD_POS_X = "hud_pos_x"
         const val KEY_HUD_POS_Y = "hud_pos_y"
+        private const val STATUS_ACTIVE_TOAST = "🟢 Danub activo · Monitoreando viajes"
         private const val OFFER_AUTO_DISMISS_DELAY_MS = 10_000L
 
         @Volatile

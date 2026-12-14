@@ -124,5 +124,6 @@
 
     <!-- HUD flotante -->
     <string name="hud_status_button_description">Estado de Danub. Toca para volver a escanear la pantalla.</string>
+    <string name="hud_drag_button_description">Arrastrar el botón flotante de Danub. Toca para volver a escanear la pantalla.</string>
     <string name="hud_report_button_description">Reportar un error en la oferta o en el cálculo.</string>
 </resources>

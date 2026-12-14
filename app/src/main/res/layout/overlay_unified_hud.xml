@@ -6,22 +6,50 @@
     android:gravity="center_horizontal"
     android:orientation="vertical">
 
-    <!-- Burbuja flotante verde: indica que la app está activa y contiene el reporte (tocar abre el panel de categorías) -->
-    <TextView
-        android:id="@+id/btnVoteNegative"
-        android:layout_width="38dp"
-        android:layout_height="38dp"
+    <!-- Botón flotante único con contorno verde (app activa leyendo datos):
+         una parte pequeña a la izquierda para deslizar y el reporte siempre visible a la derecha. -->
+    <LinearLayout
+        android:id="@+id/hudBubble"
+        android:layout_width="68dp"
+        android:layout_height="48dp"
         android:background="@drawable/bg_floating_status_bubble"
-        android:clickable="true"
-        android:focusable="true"
-        android:gravity="center"
-        android:includeFontPadding="false"
-        android:text="🟢"
-        android:textColor="@color/white"
-        android:textSize="16sp"
-        android:textStyle="bold" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-    <!-- Selector de categorías de error al tocar 👎 -->
+        <!-- Parte chica para deslizar el HUD: toca para re-escanear, arrastra para moverlo -->
+        <TextView
+            android:id="@+id/btnHudDrag"
+            android:layout_width="20dp"
+            android:layout_height="match_parent"
+            android:clickable="true"
+            android:contentDescription="@string/hud_drag_button_description"
+            android:focusable="true"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:text="≡"
+            android:textColor="@color/text_secondary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <!-- Reporte siempre visible: toca para reportar la oferta activa -->
+        <TextView
+            android:id="@+id/btnVoteNegative"
+            android:layout_width="48dp"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:clickable="true"
+            android:contentDescription="@string/hud_report_button_description"
+            android:focusable="true"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:text="👎"
+            android:textColor="@color/white"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+    </LinearLayout>
+
+    <!-- Selector de categorías de error al tocar el reporte -->
     <LinearLayout
         android:id="@+id/layoutErrorCategories"
         android:layout_width="48dp"

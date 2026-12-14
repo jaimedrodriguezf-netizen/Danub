@@ -1,20 +1,22 @@
 package com.uberprofit.calculator.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The floating bubble is the app-active status indicator and hosts the report entry:
- * it stays green while an offer is active instead of turning into a separate report
- * button. Only the brief post-send acknowledgement may replace the status icon.
+ * Icons for the unified floating HUD control: a drag handle and an always-visible report
+ * button live inside one green-outlined bubble. The green outline signals that Danub is
+ * active and reading data, so the report icon never turns into a status emoji.
  */
 class HudStatusBubbleIconTest {
 
     @Test
-    fun testBubbleKeepsActiveIconWhileOfferIsActive() {
+    fun testReportIconStaysVisibleWhileOfferIsActive() {
         assertEquals(
-            "The green active-status bubble must stay green during an offer",
-            HudStatusBubbleIcon.ACTIVE,
+            "The report control must keep its report icon during an offer",
+            HudStatusBubbleIcon.REPORT,
             HudStatusBubbleIcon.iconWhileOfferActive()
         )
     }
@@ -25,7 +27,15 @@ class HudStatusBubbleIconTest {
     }
 
     @Test
-    fun testActiveIconIsTheGreenStatusEmoji() {
-        assertEquals("🟢", HudStatusBubbleIcon.ACTIVE)
+    fun testReportIconIsTheAlwaysVisibleReportGlyph() {
+        assertEquals("👎", HudStatusBubbleIcon.REPORT)
+        assertEquals(HudStatusBubbleIcon.REPORT, HudStatusBubbleIcon.reportIcon())
+    }
+
+    @Test
+    fun testDragHandleHasItsOwnGlyphAndIsNotTheReportButton() {
+        val handle = HudStatusBubbleIcon.dragHandleIcon()
+        assertTrue("Drag handle glyph must not be empty", handle.isNotBlank())
+        assertNotEquals("Drag handle must differ from the report glyph", HudStatusBubbleIcon.REPORT, handle)
     }
 }

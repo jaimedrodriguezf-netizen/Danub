@@ -62,12 +62,15 @@ Evaluates real take-home earnings:
 ---
 
 ## 3. Quick Feedback Button (Reportar Error 👎)
-- Lives **inside the green floating bubble** that shows Danub is active: the bubble stays 🟢 whether an offer is on screen or not, and it **keeps its docked floating position during offers** — it never moves into the offer card, because the OCR pipeline excludes the bubble's rectangle from recognition and a bubble on the card would swallow the card's own text.
-- Tapping the bubble while an offer is active opens the error-category panel (💵 Tarifa, 📍 Km, ❄️ Pegado, plus Cancelar).
-- Tapping the bubble when no offer is active shows the monitoring status toast and triggers an immediate scan.
-- A report is sent **only** when the driver taps a category. Tapping the bubble again keeps the panel open, and the panel closes itself after 5 seconds without sending anything, so a stray tap never creates a synthetic report.
-- Right after sending, the bubble briefly shows ✓ and returns to 🟢.
-- Long-pressing the bubble opens the manual feedback form in Ajustes.
+- Lives **inside the single floating bubble** that shows Danub is active and reading data: the **green outline** around the bubble is the active-mode/reading indicator, and the bubble **keeps its docked floating position during offers** — it never moves into the offer card, because the OCR pipeline excludes the bubble's rectangle from recognition and a bubble on the card would swallow the card's own text.
+- The bubble is split into two touch zones inside the same green-outlined capsule:
+  - **Left drag handle (≡):** drag it to move the HUD; a tap shows the monitoring status toast and triggers an immediate scan.
+  - **Right report control (👎):** always visible, whether an offer is on screen or not.
+- Tapping the report control while an offer is active opens the error-category panel (💵 Tarifa, 📍 Km, ❄️ Pegado, plus Cancelar).
+- Tapping the report control when no offer is active opens the manual feedback form in Ajustes.
+- A report is sent **only** when the driver taps a category. Tapping the report control again keeps the panel open, and the panel closes itself after 5 seconds without sending anything, so a stray tap never creates a synthetic report.
+- Right after sending, the report control briefly shows ✓ and returns to 👎.
+- Long-pressing the report control opens the manual feedback form in Ajustes.
 - Each sent report carries the stabilized OCR evaluation, the raw OCR text and a screenshot to Supabase for analysis.
 
 > Conflicting double readings inside the OCR service are stabilized locally and are **not** filed to Supabase: `feedback_reports` contains human reports only.
