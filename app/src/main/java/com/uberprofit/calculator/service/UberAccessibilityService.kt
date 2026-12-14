@@ -146,7 +146,9 @@ class UberAccessibilityService : AccessibilityService() {
             }
             ScreenOcrService.setUberAppActive(true)
             overlayManager.setUberForeground(true)
-            ScreenOcrService.triggerBurstMode(durationMs = 3000L)
+            if (!overlayManager.isOfferActive) {
+                ScreenOcrService.triggerBurstMode(durationMs = 2500L)
+            }
             startCardWatchdog()
         } else if (overlayManager.isOfferActive && event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             // Fast check on user clicks (tapping 'X', 'Rechazar', or outside): check if card was dismissed
@@ -344,7 +346,6 @@ class UberAccessibilityService : AccessibilityService() {
             UberAppState.FOREGROUND_OFFER -> {
                 ScreenOcrService.setUberAppActive(true)
                 overlayManager.setUberForeground(true)
-                ScreenOcrService.requestImmediateScan()
             }
         }
 
@@ -447,7 +448,9 @@ class UberAccessibilityService : AccessibilityService() {
                     val hasTripIndicators = hasActionButton || (hasVehicleCategory && hasDistanceAndTime)
 
                     if (hasTripIndicators) {
-                        ScreenOcrService.triggerBurstMode(durationMs = 3500L)
+                        if (!overlayManager.isOfferActive) {
+                            ScreenOcrService.triggerBurstMode(durationMs = 2500L)
+                        }
                         val snippet = if (extractedText.length > 90) extractedText.take(90) + "..." else extractedText
                         com.uberprofit.calculator.util.AppLogger.w(
                             "ACCESSIBILITY",
@@ -793,8 +796,9 @@ class UberAccessibilityService : AccessibilityService() {
 
         val hasOffer = classification.isOffer || hasOfferKeyword(combined)
         if (hasOffer) {
-            ScreenOcrService.triggerBurstMode(durationMs = 2500L)
-            ScreenOcrService.requestImmediateScan()
+            if (!overlayManager.isOfferActive) {
+                ScreenOcrService.triggerBurstMode(durationMs = 2000L)
+            }
             return true
         }
 

@@ -7,11 +7,14 @@ import com.uberprofit.calculator.domain.OfferStabilizer
  * Decoupled from Android Framework APIs to guarantee unit testability under TDD.
  */
 class OcrThrottlePolicy(
-    var scanIntervalMs: Long = 650L,
-    var activeOfferScanIntervalMs: Long = 1000L,
-    var inTripScanIntervalMs: Long = 2000L,
-    var burstScanIntervalMs: Long = 100L,
-    var backgroundScanIntervalMs: Long = 2000L,
+    var scanIntervalMs: Long = 1200L,
+    var activeOfferScanIntervalMs: Long = 1500L,
+    var inTripScanIntervalMs: Long = 2500L,
+    var burstScanIntervalMs: Long = 300L,
+    var backgroundScanIntervalMs: Long = 3000L,
+    var minImmediateIntervalMs: Long = 800L,
+    var burstCooldownMs: Long = 5000L,
+    var maxBurstDurationMs: Long = 3000L,
     var isDriverOffline: Boolean = false
 ) {
     @Volatile
@@ -41,9 +44,25 @@ class OcrThrottlePolicy(
     @Volatile
     var burstUntilMs: Long = 0L
 
-    fun triggerBurst(currentTimeMs: Long, durationMs: Long = 3500L) {
-        burstUntilMs = currentTimeMs + durationMs
+    @Volatile
+    private var lastBurstStartMs: Long = -10_000_000L
+
+    @Volatile
+    private var lastImmediateProcessedAtMs: Long = -10_000_000L
+
+    /**
+     * Starts a short burst of faster scans. Repeated triggers never extend an active burst and
+     * bursts are rate-limited by [burstCooldownMs], so a storm of accessibility events cannot
+     * keep OCR running continuously and heat the device.
+     */
+    fun triggerBurst(currentTimeMs: Long, durationMs: Long = 3500L): Boolean {
+        if (currentTimeMs < burstUntilMs) return false
+        if (currentTimeMs - lastBurstStartMs < burstCooldownMs) return false
+        lastBurstStartMs = currentTimeMs
+        val cappedDuration = durationMs.coerceIn(0L, maxBurstDurationMs)
+        burstUntilMs = currentTimeMs + cappedDuration
         isImmediateRequested = true
+        return true
     }
 
     fun isBurstActive(currentTimeMs: Long): Boolean = currentTimeMs < burstUntilMs
@@ -59,7 +78,10 @@ class OcrThrottlePolicy(
         }
         if (isImmediateRequested) {
             isImmediateRequested = false
-            return true
+            if (currentTimeMs - lastImmediateProcessedAtMs >= minImmediateIntervalMs) {
+                lastImmediateProcessedAtMs = currentTimeMs
+                return true
+            }
         }
         if (isBurstActive(currentTimeMs)) {
             return (currentTimeMs - lastScanTimeMs) >= burstScanIntervalMs

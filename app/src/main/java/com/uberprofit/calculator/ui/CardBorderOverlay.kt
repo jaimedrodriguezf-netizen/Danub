@@ -232,6 +232,11 @@ class CardBorderOverlay(private val context: Context) {
             gravity = Gravity.TOP or Gravity.START
             x = 0
             y = 0
+            // Android 12+ blocks touches passing through a full-screen untrusted overlay to other
+            // apps when window alpha exceeds 0.8 ("untrusted touch due to occlusion"). Keeping
+            // this full-screen pass-through window at <= 0.79 lets Uber's own buttons respond
+            // while the border stays visible.
+            alpha = MAX_PASS_THROUGH_ALPHA
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
@@ -244,6 +249,11 @@ class CardBorderOverlay(private val context: Context) {
         } catch (_: Exception) {
             isAttached = false
         }
+    }
+
+    companion object {
+        /** Must stay at or below Android 12's maximum obscuring opacity (0.8). */
+        const val MAX_PASS_THROUGH_ALPHA = 0.79f
     }
 
     @Suppress("DEPRECATION")

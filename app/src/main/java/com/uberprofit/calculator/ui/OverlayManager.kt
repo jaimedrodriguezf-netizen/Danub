@@ -37,6 +37,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import com.google.gson.Gson
 import org.json.JSONObject
 import java.io.File
@@ -159,7 +160,9 @@ class OverlayManager(context: Context) {
             isHudAttached = true
             if (isBotActive && !isOfferActive) {
                 btnHudDrag?.text = HudStatusBubbleIcon.dragHandleIcon()
-                btnVoteNegative?.text = HudStatusBubbleIcon.reportIcon()
+                if (btnVoteNegative?.isEnabled != false) {
+                    btnVoteNegative?.text = HudStatusBubbleIcon.reportIcon()
+                }
                 btnVoteNegative?.visibility = View.VISIBLE
             }
             updateModeBorder()
@@ -352,7 +355,6 @@ class OverlayManager(context: Context) {
         source: String = "DANUB",
         message: String = "Buscando viajes..."
     ) {
-        com.uberprofit.calculator.util.AppLogger.d("HUD", "[$source] updateStatus: $status ($message)")
         if (!status.contains("AVISO", ignoreCase = true) && !status.contains("DETECTADO", ignoreCase = true)) {
             lastKnownDriverStatus = status
             lastKnownDriverColor = pillColor
@@ -390,6 +392,7 @@ class OverlayManager(context: Context) {
             lastMessageText = message
             return
         }
+        com.uberprofit.calculator.util.AppLogger.d("HUD", "[$source] updateStatus: $status ($message)")
         lastStatusText = status
         lastMessageText = message
         lastPillColor = pillColor
@@ -514,7 +517,9 @@ class OverlayManager(context: Context) {
             }
 
             // El contorno verde sigue indicando lectura activa; el reporte permanece visible.
-            btnVoteNegative?.text = HudStatusBubbleIcon.iconWhileOfferActive()
+            if (btnVoteNegative?.isEnabled != false) {
+                btnVoteNegative?.text = HudStatusBubbleIcon.iconWhileOfferActive()
+            }
             btnVoteNegative?.visibility = View.VISIBLE
             hudView?.visibility = View.VISIBLE
         }
@@ -593,7 +598,9 @@ class OverlayManager(context: Context) {
             }
 
             btnHudDrag?.text = HudStatusBubbleIcon.dragHandleIcon()
-            btnVoteNegative?.text = HudStatusBubbleIcon.reportIcon()
+            if (btnVoteNegative?.isEnabled != false) {
+                btnVoteNegative?.text = HudStatusBubbleIcon.reportIcon()
+            }
             btnVoteNegative?.visibility = View.VISIBLE
             hudView?.visibility = View.VISIBLE
         }
@@ -662,7 +669,7 @@ class OverlayManager(context: Context) {
                 val supabaseKey = prefs.getString(MainActivity.KEY_SUPABASE_KEY, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_KEY
                 val client = SupabaseClient(SupabaseConfig(supabaseUrl, supabaseKey))
 
-                jpegBytes = captureReportScreenshot() ?: jpegBytes
+                jpegBytes = withTimeoutOrNull(1500L) { captureReportScreenshot() } ?: jpegBytes
                 var screenshotUrl: String? = null
                 if (jpegBytes != null && jpegBytes.isNotEmpty()) {
                     val fileName = "report_${if (isPositive) "pos" else "neg"}_${UUID.randomUUID()}.jpg"

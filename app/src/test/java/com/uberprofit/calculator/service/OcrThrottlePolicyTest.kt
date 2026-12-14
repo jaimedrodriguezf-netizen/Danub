@@ -233,6 +233,38 @@ class OcrThrottlePolicyTest {
     }
 
     @Test
+    fun triggerBurstDoesNotExtendAnAlreadyActiveBurst() {
+        policy.triggerBurst(currentTimeMs = 1000L, durationMs = 2000L)
+        val retriggered = policy.triggerBurst(currentTimeMs = 2000L, durationMs = 4000L)
+
+        assertFalse("A repeated trigger during an active burst must be ignored", retriggered)
+        assertTrue("The original burst should still cover its window", policy.isBurstActive(2900L))
+        assertFalse("A repeated trigger must not extend the burst past its original expiry", policy.isBurstActive(3100L))
+    }
+
+    @Test
+    fun triggerBurstRespectsCooldownBetweenBursts() {
+        assertTrue(policy.triggerBurst(currentTimeMs = 1000L, durationMs = 1000L))
+
+        assertFalse("A new burst right after expiry must respect the cooldown", policy.triggerBurst(currentTimeMs = 2500L, durationMs = 1000L))
+        assertFalse("The refused burst must not become active", policy.isBurstActive(2600L))
+        assertTrue("Once cooldown elapsed a new burst is allowed", policy.triggerBurst(currentTimeMs = 6500L, durationMs = 1000L))
+    }
+
+    @Test
+    fun immediateScanRequestsAreRateLimitedToAvoidContinuousOcr() {
+        policy.scanIntervalMs = 1400L
+        policy.minImmediateIntervalMs = 1000L
+        policy.requestImmediate()
+
+        assertTrue("First immediate request processes immediately", policy.shouldProcess(1000L, lastScanTimeMs = 0L, isProcessing = false))
+
+        policy.requestImmediate()
+        val tooSoon = policy.shouldProcess(1200L, lastScanTimeMs = 1000L, isProcessing = false)
+        assertFalse("A second immediate request within the minimum interval must not run OCR again", tooSoon)
+    }
+
+    @Test
     fun shouldProcessAtRelaxedCadenceWhenWaitingInForeground() {
         policy.scanIntervalMs = 650L
         policy.isAccessibilityActive = true

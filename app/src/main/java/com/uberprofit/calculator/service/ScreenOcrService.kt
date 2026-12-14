@@ -94,8 +94,8 @@ class ScreenOcrService : Service() {
         backgroundScanIntervalMs = SCAN_INTERVAL_BACKGROUND_MS
     )
     private var lastProcessedText = ""
+    private var lastNonOfferLogSignature = ""
     private var clearOfferJob: Job? = null
-    private var lastJpegCacheTimestamp = 0L
     private val offerStabilizer = OfferStabilizer(offerWindowMs = 12_000L)
 
     private val stateMachine = UberTripStateMachine(
@@ -481,20 +481,6 @@ class ScreenOcrService : Service() {
                             AppLogger.i(TAG, "📸 OCR Frame #$totalFramesScanned: ${fullText.length} caracteres leídos: '$preview'")
                         }
 
-                        // Always keep a fresh JPEG snapshot for feedback bug reports (cached every 2.5s)
-                        if (now - lastJpegCacheTimestamp > 2500L) {
-                            lastJpegCacheTimestamp = now
-                            try {
-                                val out = java.io.ByteArrayOutputStream()
-                                val preview = Bitmap.createScaledBitmap(bitmap, captureWidth / 2, captureHeight / 2, true)
-                                preview.compress(Bitmap.CompressFormat.JPEG, 60, out)
-                                preview.recycle()
-                                latestScreenshotJpeg = out.toByteArray()
-                            } catch (_: Throwable) {
-                                // Ignore background capture failures
-                            }
-                        }
-
                         analyzeScreenText(fullText)
                     } else if (totalFramesScanned == 1L || isImmediate) {
                         AppLogger.i(TAG, "📸 OCR Frame #$totalFramesScanned: Pantalla limpia (sin texto detectable)")
@@ -534,7 +520,7 @@ class ScreenOcrService : Service() {
         }
     }
 
-    /** Captures the latest screen frame on demand as a JPEG for feedback reports. */
+    /** Captures the latest full screen frame on demand as a JPEG for feedback reports. */
     private fun captureCurrentFrameJpeg(): ByteArray? {
         val reader = imageReader ?: return null
         val image = try {
@@ -543,10 +529,10 @@ class ScreenOcrService : Service() {
             null
         } ?: return null
         return try {
-            val bitmap = imageToBitmap(image) ?: return null
+            val bitmap = imageToBitmap(image, cropToOfferRoi = false) ?: return null
             try {
                 val out = java.io.ByteArrayOutputStream()
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 65, out)
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 70, out)
                 out.toByteArray()
             } finally {
                 bitmap.recycle()
@@ -558,7 +544,7 @@ class ScreenOcrService : Service() {
         }
     }
 
-    private fun imageToBitmap(image: Image): Bitmap? {
+    private fun imageToBitmap(image: Image, cropToOfferRoi: Boolean = true): Bitmap? {
         return try {
             val planes = image.planes
             if (planes.isEmpty()) return null
@@ -579,6 +565,10 @@ class ScreenOcrService : Service() {
 
             buffer.rewind()
             cached.copyPixelsFromBuffer(buffer)
+
+            if (!cropToOfferRoi) {
+                return Bitmap.createBitmap(cached, 0, 0, captureWidth, captureHeight)
+            }
 
             val isInsideUber = throttlePolicy.isUberForeground
             val effectiveCropRatio = if (isInsideUber) ScreenRoiCalculator.DEFAULT_TOP_CROP_RATIO else 0.04f
@@ -653,7 +643,6 @@ class ScreenOcrService : Service() {
                         // Keep HUD stable with current best reading, do not flicker!
                         clearOfferJob?.cancel()
                         throttlePolicy.isOfferActive = true
-                        AppLogger.d(TAG, "🔒 Oferta estable en pantalla: reteniendo lectura actual para evitar parpadeo")
                     }
                     is StabilizationResult.Discrepancy -> {
                         // Reset lastProcessedText so confirming frame with identical text is not dropped!
@@ -684,10 +673,14 @@ class ScreenOcrService : Service() {
      */
     private fun handleNonOfferScreen(text: String, classification: OcrScreenClassification) {
         lastProcessedText = text
-        AppLogger.i(
-            "DISPARO_OCR",
-            "🔍 [OCR PANTALLA] Sin tarjeta de oferta. Estado: '${classification.statusDescription}'"
-        )
+        val logSignature = classification.statusDescription
+        if (logSignature != lastNonOfferLogSignature) {
+            lastNonOfferLogSignature = logSignature
+            AppLogger.i(
+                "DISPARO_OCR",
+                "🔍 [OCR PANTALLA] Sin tarjeta de oferta. Estado: '${classification.statusDescription}'"
+            )
+        }
 
         if (classification.isCompletedScreen) {
             // A summary/rating/cash-collection screen completes the trip even when it still shows
@@ -891,11 +884,11 @@ class ScreenOcrService : Service() {
         @Volatile
         var pendingResultData: Intent? = null
 
-        private const val SCAN_INTERVAL_IDLE_MS = 650L
-        private const val SCAN_INTERVAL_ACTIVE_OFFER_MS = 1000L
-        private const val SCAN_INTERVAL_IN_TRIP_MS = 2000L
-        private const val SCAN_INTERVAL_BURST_MS = 100L
-        private const val SCAN_INTERVAL_BACKGROUND_MS = 2200L
+        private const val SCAN_INTERVAL_IDLE_MS = 1200L
+        private const val SCAN_INTERVAL_ACTIVE_OFFER_MS = 1500L
+        private const val SCAN_INTERVAL_IN_TRIP_MS = 2500L
+        private const val SCAN_INTERVAL_BURST_MS = 300L
+        private const val SCAN_INTERVAL_BACKGROUND_MS = 3000L
         private const val DISMISS_GRACE_PERIOD_MS = 1500L
 
         @Volatile
@@ -982,11 +975,24 @@ class ScreenOcrService : Service() {
                 callback(latestScreenshotJpeg)
                 return
             }
-            handler.post {
-                val fresh = service.captureCurrentFrameJpeg()
-                if (fresh != null) latestScreenshotJpeg = fresh
-                callback(fresh ?: latestScreenshotJpeg)
+            val delivered = java.util.concurrent.atomic.AtomicBoolean(false)
+            val deliver = { bytes: ByteArray? ->
+                if (delivered.compareAndSet(false, true)) callback(bytes)
             }
+            val posted = try {
+                handler.post {
+                    try {
+                        val fresh = service.captureCurrentFrameJpeg()
+                        if (fresh != null) latestScreenshotJpeg = fresh
+                        deliver(fresh ?: latestScreenshotJpeg)
+                    } catch (_: Throwable) {
+                        deliver(latestScreenshotJpeg)
+                    }
+                }
+            } catch (_: Throwable) {
+                false
+            }
+            if (!posted) deliver(latestScreenshotJpeg)
         }
 
         fun triggerBurstMode(durationMs: Long = 3500L) {
