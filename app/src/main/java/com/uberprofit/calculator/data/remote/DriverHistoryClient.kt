@@ -1,0 +1,589 @@
+package com.uberprofit.calculator.data.remote
+
+import com.google.gson.Gson
+import com.google.gson.JsonObject
+import com.google.gson.annotations.SerializedName
+import com.google.gson.reflect.TypeToken
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * Driver-owned Supabase Auth + private history transport (spec S3-S5).
+ *
+ * This client is the only path that may touch the private `driver_offers` and
+ * `driver_completed_trips` tables. It is deliberately separate from the legacy
+ * [SupabaseClient] so that the old APK cutover stays a separate change.
+ *
+ * Safety properties:
+ *  * Credentials and bearer tokens are only ever sent over HTTPS to the exact
+ *    project endpoint that issued the session; redirects are never followed and
+ *    the base URL is never rewritten implicitly.
+ *  * A [DriverHistorySession] is bound to the endpoint that issued it, so a
+ *    session can never be replayed against a different (or reconfigured) host.
+ *  * Every private call requires a session; unauthenticated access is a local
+ *    error and produces no request at all.
+ *  * Reads are keyset paginated by `id` (optionally bounded by a snapshot max id)
+ *    and report `nextCursor`, so history is never silently truncated.
+ *  * Writes are idempotent per `(owner_id, client_event_id)` and never send
+ *    `owner_id`; the server assigns the owner from the authenticated session.
+ *  * No tokens, passwords or response payloads are logged or echoed in errors.
+ */
+class DriverHistoryClient(
+    private val config: SupabaseConfig,
+    httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build(),
+    private val gson: Gson = Gson()
+) {
+
+    /**
+     * Derived call factory: redirects stay disabled even if the injected client
+     * would follow them, because a redirect on an authenticated call would leak
+     * the bearer token to another host.
+     */
+    private val callFactory: Call.Factory = httpClient.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    // ------------------------------------------------------------------
+    // Authentication
+    // ------------------------------------------------------------------
+
+    suspend fun signInWithPassword(
+        email: String,
+        password: String,
+        nowEpochSeconds: Long = currentEpochSeconds()
+    ): Result<DriverHistorySession> = withContext(Dispatchers.IO) {
+        resultOf {
+            val baseUrl = requireBaseUrl()
+            requireCredentials(email, password)
+            val request = jsonPost(
+                url = "$baseUrl/auth/v1/token?grant_type=password",
+                body = mapOf("email" to email.trim(), "password" to password)
+            )
+            val body = execute(request, "Supabase sign-in")
+            parseSession(body, baseUrl, nowEpochSeconds)
+                ?: throw IllegalStateException("Supabase sign-in response did not contain a session")
+        }
+    }
+
+    /**
+     * Registers a driver account. Projects with e-mail confirmation enabled do
+     * not return a session, which is reported as
+     * [DriverHistoryRegistration.ConfirmationPending] instead of a success.
+     */
+    suspend fun registerAccount(
+        email: String,
+        password: String,
+        nowEpochSeconds: Long = currentEpochSeconds()
+    ): Result<DriverHistoryRegistration> = withContext(Dispatchers.IO) {
+        resultOf {
+            val baseUrl = requireBaseUrl()
+            requireCredentials(email, password)
+            val request = jsonPost(
+                url = "$baseUrl/auth/v1/signup",
+                body = mapOf("email" to email.trim(), "password" to password)
+            )
+            val body = execute(request, "Supabase sign-up")
+            registrationFrom(body, baseUrl, nowEpochSeconds, fallbackEmail = email.trim())
+        }
+    }
+
+    /** Explicit refresh: the caller decides when to rotate an expiring session. */
+    suspend fun refreshSession(
+        session: DriverHistorySession,
+        nowEpochSeconds: Long = currentEpochSeconds()
+    ): Result<DriverHistorySession> = withContext(Dispatchers.IO) {
+        resultOf {
+            val baseUrl = requireBoundEndpoint(session)
+            require(session.refreshToken.isNotBlank()) { "Supabase session has no refresh token" }
+            val request = jsonPost(
+                url = "$baseUrl/auth/v1/token?grant_type=refresh_token",
+                body = mapOf("refresh_token" to session.refreshToken)
+            )
+            val body = execute(request, "Supabase token refresh")
+            parseSession(
+                body = body,
+                endpoint = baseUrl,
+                nowEpochSeconds = nowEpochSeconds,
+                fallbackUserId = session.userId,
+                fallbackEmail = session.email
+            ) ?: throw IllegalStateException("Supabase token refresh response did not contain a session")
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Private, owner-scoped reads
+    // ------------------------------------------------------------------
+
+    suspend fun fetchOffers(
+        session: DriverHistorySession,
+        pageSize: Int = DEFAULT_PAGE_SIZE,
+        afterId: String? = null,
+        snapshotMaxId: String? = null
+    ): Result<DriverHistoryPage<DriverOfferRow>> = withContext(Dispatchers.IO) {
+        resultOf {
+            fetchPage(
+                session = session,
+                table = DriverHistoryTable.OFFERS,
+                pageSize = pageSize,
+                afterId = afterId,
+                snapshotMaxId = snapshotMaxId,
+                parse = { body -> parseRows<DriverOfferRow>(body) },
+                idOf = { row -> row.id }
+            )
+        }
+    }
+
+    suspend fun fetchCompletedTrips(
+        session: DriverHistorySession,
+        pageSize: Int = DEFAULT_PAGE_SIZE,
+        afterId: String? = null,
+        snapshotMaxId: String? = null
+    ): Result<DriverHistoryPage<DriverCompletedTripRow>> = withContext(Dispatchers.IO) {
+        resultOf {
+            fetchPage(
+                session = session,
+                table = DriverHistoryTable.COMPLETED_TRIPS,
+                pageSize = pageSize,
+                afterId = afterId,
+                snapshotMaxId = snapshotMaxId,
+                parse = { body -> parseRows<DriverCompletedTripRow>(body) },
+                idOf = { row -> row.id }
+            )
+        }
+    }
+
+    /**
+     * Newest row id in [table], used to pin a bounded snapshot before paging an
+     * export so rows written during the export cannot shift the pages.
+     */
+    suspend fun fetchSnapshotHead(
+        session: DriverHistorySession,
+        table: DriverHistoryTable
+    ): Result<String?> = withContext(Dispatchers.IO) {
+        resultOf {
+            val baseUrl = requireAuthenticatedEndpoint(session)
+            val url = restUrl(baseUrl, table).newBuilder()
+                .addQueryParameter("select", "id")
+                .addQueryParameter("order", "id.desc")
+                .addQueryParameter("limit", "1")
+                .build()
+            val body = execute(authenticatedGet(url, session.accessToken), "Supabase ${table.restPath} head")
+            val rows: List<SnapshotHeadRow> = runCatching { parseRows<SnapshotHeadRow>(body) }
+                .getOrElse { throw IOException("Supabase ${table.restPath} head failed: malformed response") }
+            rows.firstOrNull()?.id?.takeIf { it.isNotBlank() }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Idempotent private writes
+    // ------------------------------------------------------------------
+
+    suspend fun recordOffer(
+        session: DriverHistorySession,
+        write: DriverOfferWrite
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        resultOf {
+            require(write.clientEventId.isNotBlank()) {
+                "clientEventId must not be blank for idempotent driver history writes"
+            }
+            insertRow(session, DriverHistoryTable.OFFERS, write)
+        }
+    }
+
+    suspend fun recordCompletedTrip(
+        session: DriverHistorySession,
+        write: DriverCompletedTripWrite
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        resultOf {
+            require(write.clientEventId.isNotBlank()) {
+                "clientEventId must not be blank for idempotent driver history writes"
+            }
+            insertRow(session, DriverHistoryTable.COMPLETED_TRIPS, write)
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Request plumbing
+    // ------------------------------------------------------------------
+
+    /**
+     * Normalised, validated project endpoint. Rejects anything that could send
+     * credentials somewhere unexpected: non-HTTPS, embedded user info, or a
+     * query/fragment that could silently rewrite the target.
+     */
+    private fun requireBaseUrl(): String {
+        if (!config.isConfigured) throw IllegalStateException("Supabase URL or Anon Key is missing")
+        val parsed = config.supabaseUrl.trim().toHttpUrlOrNull()
+            ?: throw IllegalStateException("Supabase project URL is not a valid http(s) URL")
+        if (!parsed.isHttps) throw IllegalStateException("Supabase project URL must use https")
+        if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) {
+            throw IllegalStateException("Supabase project URL must not embed credentials")
+        }
+        if (parsed.encodedQuery != null || parsed.encodedFragment != null) {
+            throw IllegalStateException("Supabase project URL must not contain a query or fragment")
+        }
+        return parsed.toString().trimEnd('/')
+    }
+
+    private fun requireBoundEndpoint(session: DriverHistorySession): String {
+        val configured = requireBaseUrl()
+        if (session.endpoint.isBlank()) throw IllegalStateException("Supabase session has no bound endpoint")
+        if (session.endpoint != configured) {
+            throw IllegalStateException(
+                "Supabase session belongs to ${session.endpoint} but the configured project is $configured"
+            )
+        }
+        return session.endpoint
+    }
+
+    private fun requireAuthenticatedEndpoint(session: DriverHistorySession): String {
+        val endpoint = requireBoundEndpoint(session)
+        if (session.accessToken.isBlank()) {
+            throw IllegalStateException("Supabase session is not authenticated")
+        }
+        return endpoint
+    }
+
+    private fun requireCredentials(email: String, password: String) {
+        require(email.isNotBlank()) { "email must not be blank" }
+        require(password.isNotBlank()) { "password must not be blank" }
+    }
+
+    private fun jsonPost(url: String, body: Any): Request {
+        val target = url.toHttpUrlOrNull()
+            ?: throw IllegalStateException("Supabase auth endpoint is not a valid URL")
+        return Request.Builder()
+            .url(target)
+            .addHeader("apikey", config.supabaseAnonKey)
+            .addHeader("Content-Type", "application/json")
+            .post(gson.toJson(body).toRequestBody(jsonMediaType))
+            .build()
+    }
+
+    private fun authenticatedGet(url: HttpUrl, accessToken: String): Request =
+        Request.Builder()
+            .url(url)
+            .addHeader("apikey", config.supabaseAnonKey)
+            .addHeader("Authorization", "Bearer $accessToken")
+            .get()
+            .build()
+
+    private fun restUrl(baseUrl: String, table: DriverHistoryTable): HttpUrl =
+        "$baseUrl/rest/v1/${table.restPath}".toHttpUrlOrNull()
+            ?: throw IllegalStateException("Supabase project URL cannot be combined with the REST path")
+
+    private fun <T> fetchPage(
+        session: DriverHistorySession,
+        table: DriverHistoryTable,
+        pageSize: Int,
+        afterId: String?,
+        snapshotMaxId: String?,
+        parse: (String) -> List<T>,
+        idOf: (T) -> String
+    ): DriverHistoryPage<T> {
+        require(pageSize in 1..MAX_PAGE_SIZE) { "pageSize must be between 1 and $MAX_PAGE_SIZE" }
+        require(afterId == null || afterId.isNotBlank()) { "afterId must not be blank" }
+        require(snapshotMaxId == null || snapshotMaxId.isNotBlank()) { "snapshotMaxId must not be blank" }
+
+        val baseUrl = requireAuthenticatedEndpoint(session)
+        val url = restUrl(baseUrl, table).newBuilder()
+            .addQueryParameter("select", table.selectColumns)
+            .addQueryParameter("order", "id.asc")
+            .addQueryParameter("limit", (pageSize + 1).toString())
+            .apply {
+                afterId?.let { addQueryParameter("id", "gt.$it") }
+                snapshotMaxId?.let { addQueryParameter("id", "lte.$it") }
+            }
+            .build()
+
+        val rows = parse(execute(authenticatedGet(url, session.accessToken), "Supabase ${table.restPath} fetch"))
+        val hasMore = rows.size > pageSize
+        val pageRows = if (hasMore) rows.subList(0, pageSize) else rows
+        pageRows.forEach { row ->
+            if (idOf(row).isBlank()) {
+                throw IllegalStateException("Supabase ${table.restPath} row is missing its id")
+            }
+        }
+        val nextCursor = if (hasMore) idOf(pageRows.last()) else null
+        return DriverHistoryPage(rows = pageRows.toList(), nextCursor = nextCursor)
+    }
+
+    private fun insertRow(session: DriverHistorySession, table: DriverHistoryTable, write: Any) {
+        val baseUrl = requireAuthenticatedEndpoint(session)
+        val url = restUrl(baseUrl, table).newBuilder()
+            .addQueryParameter("on_conflict", "owner_id,client_event_id")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("apikey", config.supabaseAnonKey)
+            .addHeader("Authorization", "Bearer ${session.accessToken}")
+            .addHeader("Content-Type", "application/json")
+            // The migration grants INSERT only (no UPDATE), so idempotency must
+            // be a duplicate-ignoring insert rather than an upsert.
+            .addHeader("Prefer", "resolution=ignore-duplicates,return=minimal")
+            .post(gson.toJson(write).toRequestBody(jsonMediaType))
+            .build()
+        executeWithoutBody(request, "Supabase ${table.restPath} write")
+    }
+
+    private fun execute(request: Request, label: String): String {
+        callFactory.newCall(request).execute().use { response ->
+            requireHealthy(response, label)
+            val body = response.body?.string().orEmpty()
+            if (body.isBlank()) throw IOException("$label failed: empty response body")
+            return body
+        }
+    }
+
+    private fun executeWithoutBody(request: Request, label: String) {
+        callFactory.newCall(request).execute().use { response -> requireHealthy(response, label) }
+    }
+
+    private fun requireHealthy(response: okhttp3.Response, label: String) {
+        if (response.isRedirect || response.code in 300..399) {
+            throw IOException("$label failed: redirects are not allowed (HTTP ${response.code})")
+        }
+        if (!response.isSuccessful) throw IOException("$label failed: HTTP ${response.code}")
+    }
+
+    // ------------------------------------------------------------------
+    // Response parsing (never echoes payload contents in errors)
+    // ------------------------------------------------------------------
+
+    private inline fun <reified T> parseRows(body: String): List<T> =
+        gson.fromJson<List<T>>(body, object : TypeToken<List<T>>() {}.type).orEmpty()
+
+    private fun parseSession(
+        body: String,
+        endpoint: String,
+        nowEpochSeconds: Long,
+        fallbackUserId: String? = null,
+        fallbackEmail: String? = null
+    ): DriverHistorySession? {
+        val payload = runCatching { gson.fromJson(body, JsonObject::class.java) }.getOrNull() ?: return null
+        val accessToken = payload.stringOrNull("access_token") ?: return null
+        val refreshToken = payload.stringOrNull("refresh_token") ?: return null
+        val user = payload.objectOrNull("user")
+        val userId = payload.stringOrNull("id") ?: user?.stringOrNull("id") ?: fallbackUserId ?: return null
+        val email = user?.stringOrNull("email") ?: payload.stringOrNull("email") ?: fallbackEmail
+        val expiresIn = payload.longOrNull("expires_in")?.takeIf { it > 0 } ?: DEFAULT_EXPIRES_IN_SECONDS
+        return DriverHistorySession(
+            endpoint = endpoint,
+            userId = userId,
+            email = email,
+            accessToken = accessToken,
+            refreshToken = refreshToken,
+            expiresAtEpochSeconds = nowEpochSeconds + expiresIn
+        )
+    }
+
+    private fun registrationFrom(
+        body: String,
+        endpoint: String,
+        nowEpochSeconds: Long,
+        fallbackEmail: String
+    ): DriverHistoryRegistration {
+        val payload = runCatching { gson.fromJson(body, JsonObject::class.java) }.getOrNull()
+            ?: throw IllegalStateException("Supabase sign-up response was not a JSON object")
+        parseSession(
+            body = body,
+            endpoint = endpoint,
+            nowEpochSeconds = nowEpochSeconds,
+            fallbackEmail = fallbackEmail
+        )?.let { return DriverHistoryRegistration.SignedIn(it) }
+
+        val user = payload.objectOrNull("user")
+        val email = user?.stringOrNull("email") ?: payload.stringOrNull("email") ?: fallbackEmail
+        val confirmationPending = payload.stringOrNull("id") != null ||
+            user?.stringOrNull("id") != null ||
+            payload.has("confirmation_sent_at") ||
+            user?.has("confirmation_sent_at") == true
+        if (!confirmationPending) {
+            throw IllegalStateException("Supabase sign-up response did not confirm or sign in the account")
+        }
+        return DriverHistoryRegistration.ConfirmationPending(email)
+    }
+
+    private inline fun <T> resultOf(block: () -> T): Result<T> =
+        try {
+            Result.success(block())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+
+    private data class SnapshotHeadRow(val id: String = "")
+
+    companion object {
+        const val DEFAULT_PAGE_SIZE = 200
+        const val MAX_PAGE_SIZE = 1_000
+    }
+}
+
+/** Snapshot of a signed-in Supabase driver account, bound to the project that issued it. */
+data class DriverHistorySession(
+    val endpoint: String,
+    val userId: String,
+    val email: String?,
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresAtEpochSeconds: Long
+) {
+    fun isExpired(nowEpochSeconds: Long = currentEpochSeconds()): Boolean =
+        nowEpochSeconds >= expiresAtEpochSeconds
+
+    /** Redacted on purpose: sessions must never leak tokens through logs or crashes. */
+    override fun toString(): String =
+        "DriverHistorySession(endpoint=$endpoint, userId=$userId, email=$email, " +
+            "accessToken=***, refreshToken=***, expiresAtEpochSeconds=$expiresAtEpochSeconds)"
+}
+
+/** Result of registering an account: either a live session or a pending e-mail confirmation. */
+sealed interface DriverHistoryRegistration {
+    data class SignedIn(val session: DriverHistorySession) : DriverHistoryRegistration
+    data class ConfirmationPending(val email: String) : DriverHistoryRegistration
+}
+
+/** One page of private driver history. `nextCursor` is null only when the history is complete. */
+data class DriverHistoryPage<T>(
+    val rows: List<T>,
+    val nextCursor: String?
+)
+
+/** Private, owner-scoped tables that replace legacy public history for signed-in drivers. */
+enum class DriverHistoryTable(val restPath: String, internal val selectColumns: String) {
+    OFFERS(
+        restPath = "driver_offers",
+        selectColumns = "id,owner_id,client_event_id,local_id,timestamp,created_at,raw_text,fare," +
+            "pickup_distance_km,pickup_duration_min,trip_distance_km,trip_duration_min," +
+            "total_distance_km,total_duration_min,operating_cost,net_profit,margin_percentage," +
+            "net_rate_per_km,hourly_rate,category,is_profitable"
+    ),
+    COMPLETED_TRIPS(
+        restPath = "driver_completed_trips",
+        selectColumns = "id,owner_id,client_event_id,created_at,started_at,completed_at," +
+            "estimated_pay,actual_pay,estimated_distance_km,estimated_duration_min," +
+            "actual_duration_min,profit_category,driver_verdict,driver_notes," +
+            "offer_raw_text,app_version,device_info"
+    )
+}
+
+data class DriverOfferRow(
+    val id: String = "",
+    @SerializedName("owner_id") val ownerId: String? = null,
+    @SerializedName("client_event_id") val clientEventId: String? = null,
+    @SerializedName("local_id") val localId: Long = 0L,
+    @SerializedName("timestamp") val timestamp: Long = 0L,
+    @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("raw_text") val rawText: String? = null,
+    val fare: Double = 0.0,
+    @SerializedName("pickup_distance_km") val pickupDistanceKm: Double = 0.0,
+    @SerializedName("pickup_duration_min") val pickupDurationMin: Int = 0,
+    @SerializedName("trip_distance_km") val tripDistanceKm: Double = 0.0,
+    @SerializedName("trip_duration_min") val tripDurationMin: Int = 0,
+    @SerializedName("total_distance_km") val totalDistanceKm: Double = 0.0,
+    @SerializedName("total_duration_min") val totalDurationMin: Int = 0,
+    @SerializedName("operating_cost") val operatingCost: Double = 0.0,
+    @SerializedName("net_profit") val netProfit: Double = 0.0,
+    @SerializedName("margin_percentage") val marginPercentage: Double = 0.0,
+    @SerializedName("net_rate_per_km") val netRatePerKm: Double = 0.0,
+    @SerializedName("hourly_rate") val hourlyRate: Double = 0.0,
+    val category: String = "",
+    @SerializedName("is_profitable") val isProfitable: Boolean = false
+)
+
+data class DriverCompletedTripRow(
+    val id: String = "",
+    @SerializedName("owner_id") val ownerId: String? = null,
+    @SerializedName("client_event_id") val clientEventId: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("started_at") val startedAt: String? = null,
+    @SerializedName("completed_at") val completedAt: String? = null,
+    @SerializedName("estimated_pay") val estimatedPay: Double = 0.0,
+    @SerializedName("actual_pay") val actualPay: Double = 0.0,
+    @SerializedName("estimated_distance_km") val estimatedDistanceKm: Double = 0.0,
+    @SerializedName("estimated_duration_min") val estimatedDurationMin: Int = 0,
+    @SerializedName("actual_duration_min") val actualDurationMin: Int = 0,
+    @SerializedName("profit_category") val profitCategory: String = "",
+    @SerializedName("driver_verdict") val driverVerdict: String? = null,
+    @SerializedName("driver_notes") val driverNotes: String? = null,
+    @SerializedName("offer_raw_text") val offerRawText: String? = null,
+    @SerializedName("app_version") val appVersion: String? = null,
+    @SerializedName("device_info") val deviceInfo: String? = null
+)
+
+/** Offer row to insert. `owner_id` is deliberately absent: the server assigns it from the session. */
+data class DriverOfferWrite(
+    @SerializedName("client_event_id") val clientEventId: String,
+    @SerializedName("timestamp") val timestamp: Long,
+    @SerializedName("fare") val fare: Double,
+    @SerializedName("total_distance_km") val totalDistanceKm: Double,
+    @SerializedName("total_duration_min") val totalDurationMin: Int,
+    @SerializedName("operating_cost") val operatingCost: Double,
+    @SerializedName("net_profit") val netProfit: Double,
+    @SerializedName("margin_percentage") val marginPercentage: Double,
+    @SerializedName("net_rate_per_km") val netRatePerKm: Double,
+    @SerializedName("hourly_rate") val hourlyRate: Double,
+    @SerializedName("category") val category: String,
+    @SerializedName("is_profitable") val isProfitable: Boolean,
+    @SerializedName("pickup_distance_km") val pickupDistanceKm: Double? = null,
+    @SerializedName("pickup_duration_min") val pickupDurationMin: Int? = null,
+    @SerializedName("trip_distance_km") val tripDistanceKm: Double? = null,
+    @SerializedName("trip_duration_min") val tripDurationMin: Int? = null,
+    @SerializedName("raw_text") val rawText: String? = null,
+    @SerializedName("local_id") val localId: Long? = null,
+    @SerializedName("created_at") val createdAt: String? = null
+)
+
+/** Completed-trip row to insert. `owner_id` is deliberately absent: the server assigns it. */
+data class DriverCompletedTripWrite(
+    @SerializedName("client_event_id") val clientEventId: String,
+    @SerializedName("estimated_pay") val estimatedPay: Double,
+    @SerializedName("actual_pay") val actualPay: Double,
+    @SerializedName("estimated_distance_km") val estimatedDistanceKm: Double,
+    @SerializedName("estimated_duration_min") val estimatedDurationMin: Int,
+    @SerializedName("actual_duration_min") val actualDurationMin: Int,
+    @SerializedName("profit_category") val profitCategory: String,
+    @SerializedName("started_at") val startedAt: String? = null,
+    @SerializedName("completed_at") val completedAt: String? = null,
+    @SerializedName("driver_verdict") val driverVerdict: String? = null,
+    @SerializedName("driver_notes") val driverNotes: String? = null,
+    @SerializedName("offer_raw_text") val offerRawText: String? = null,
+    @SerializedName("app_version") val appVersion: String? = null,
+    @SerializedName("device_info") val deviceInfo: String? = null
+)
+
+private const val DEFAULT_EXPIRES_IN_SECONDS = 3_600L
+
+private fun currentEpochSeconds(): Long = System.currentTimeMillis() / 1_000L
+
+private fun JsonObject.stringOrNull(name: String): String? =
+    get(name)
+        ?.takeIf { it.isJsonPrimitive }
+        ?.let { primitive -> runCatching { primitive.asString }.getOrNull() }
+        ?.takeIf { it.isNotBlank() }
+
+private fun JsonObject.longOrNull(name: String): Long? =
+    get(name)
+        ?.takeIf { it.isJsonPrimitive }
+        ?.let { primitive -> runCatching { primitive.asLong }.getOrNull() }
+
+private fun JsonObject.objectOrNull(name: String): JsonObject? =
+    get(name)?.takeIf { it.isJsonObject }?.asJsonObject
