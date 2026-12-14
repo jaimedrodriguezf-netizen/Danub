@@ -1,71 +1,95 @@
 -- ============================================================
--- Endurecimiento de RLS para Uber Profit Analyzer (Danub)
--- Ejecutar en el SQL Editor de Supabase DESPUES de supabase_schema.sql
+-- Endurecimiento RLS para el proyecto Supabase lcvohyzphbatzzcokcsc
 --
--- Contexto: la app usa SOLO la anon key embebida en el APK, sin login.
--- Una anon key es publica por definicion: cualquiera la extrae del APK.
--- Por lo tanto, ninguna tabla puede permitir SELECT ni UPDATE/DELETE a anon:
--- el cliente unicamente INSERTA telemetria. La lectura queda para el
--- service_role (dashboard / MCP de triage).
+-- IMPORTANTE: este proyecto lo comparten la app Danub y una app de
+-- inDrive. El cliente de Danub usa SOLO la anon key embebida en el APK
+-- y NO tiene autenticacion de usuario. Por eso:
+--
+--   * NO se pueden cerrar los SELECT: la app lee con la anon key
+--     (fetchTrips, fetchCompletedTrips) y dejaria de funcionar.
+--   * NO se puede cerrar el UPDATE de driver_shifts: recordDriverShift
+--     hace un UPSERT (on_conflict=date,device_info).
+--   * NO conviene poner los buckets en privado: el flujo de triage
+--     descarga las capturas con la URL publica almacenada.
+--
+-- Lo que SI se puede hacer sin romper nada es validar lo que se
+-- INSERTA, para que la anon key no sirva como escritura arbitraria
+-- en las tablas de telemetria.
+--
+-- Aislamiento real por conductor requiere autenticacion (sign-in
+-- anonimo de Supabase o device identity) + politicas por auth.uid().
+-- Eso es una decision de producto, no una migracion de SQL.
+--
+-- Ejecutar en el SQL Editor. Idempotente.
 -- ============================================================
 
 -- ------------------------------------------------------------
--- 1. public.trips: quitar lectura publica y validar lo insertado
+-- 1. trips: el INSERT existente acepta cualquier fila
 -- ------------------------------------------------------------
-ALTER TABLE public.trips ENABLE ROW LEVEL SECURITY;
-
--- Lectura abierta: eliminada. Sin esta policy, anon no puede leer nada.
-DROP POLICY IF EXISTS "Allow anon read trips" ON public.trips;
-
--- Insercion: se mantiene el permiso de escritura (el cliente lo necesita)
--- pero se valida la forma de la fila en lugar de aceptar cualquier cosa.
-DROP POLICY IF EXISTS "Allow anon insert trips" ON public.trips;
-CREATE POLICY "anon insert trips validated" ON public.trips
+DROP POLICY IF EXISTS "Allow anon insert" ON public.trips;
+CREATE POLICY "Allow anon insert" ON public.trips
     FOR INSERT
     WITH CHECK (
-        fare >= 0
-        AND total_distance_km >= 0
-        AND total_duration_min >= 0
-        AND "timestamp" > 0
+        coalesce(fare, 0) >= 0
+        AND coalesce(total_distance_km, 0) >= 0
+        AND coalesce(total_duration_min, 0) >= 0
+        AND coalesce("timestamp", 0) > 0
     );
 
 -- ------------------------------------------------------------
--- 2. Resto de tablas usadas por el cliente (si existen)
---    Se aplican solo si la tabla esta presente, para no romper la migracion.
+-- 2. completed_trips
 -- ------------------------------------------------------------
-DO $$
-BEGIN
-    -- completed_trips: el cliente solo inserta sincronizaciones de viajes.
-    IF to_regclass('public.completed_trips') IS NOT NULL THEN
-        EXECUTE 'ALTER TABLE public.completed_trips ENABLE ROW LEVEL SECURITY';
-        EXECUTE 'DROP POLICY IF EXISTS "Allow anon read completed trips" ON public.completed_trips';
-        EXECUTE 'DROP POLICY IF EXISTS "Allow anon insert completed trips" ON public.completed_trips';
-        EXECUTE 'CREATE POLICY "anon insert completed trips validated" ON public.completed_trips
-                 FOR INSERT WITH CHECK (actual_pay >= 0 AND estimated_pay >= 0)';
-    END IF;
-
-    -- feedback_reports: el cliente solo inserta reportes del conductor.
-    IF to_regclass('public.feedback_reports') IS NOT NULL THEN
-        EXECUTE 'ALTER TABLE public.feedback_reports ENABLE ROW LEVEL SECURITY';
-        EXECUTE 'DROP POLICY IF EXISTS "Allow anon read feedback" ON public.feedback_reports';
-        EXECUTE 'DROP POLICY IF EXISTS "Allow anon insert feedback" ON public.feedback_reports';
-        EXECUTE 'CREATE POLICY "anon insert feedback validated" ON public.feedback_reports
-                 FOR INSERT WITH CHECK (length(coalesce(driver_notes, '''')) <= 2000)';
-    END IF;
-END
-$$;
+DROP POLICY IF EXISTS "Allow anon insert on completed_trips" ON public.completed_trips;
+CREATE POLICY "Allow anon insert on completed_trips" ON public.completed_trips
+    FOR INSERT
+    WITH CHECK (
+        coalesce(estimated_pay, 0) >= 0
+        AND coalesce(actual_pay, 0) >= 0
+        AND coalesce(estimated_distance_km, 0) >= 0
+        AND coalesce(estimated_duration_min, 0) >= 0
+        AND coalesce(actual_duration_min, 0) >= 0
+    );
 
 -- ------------------------------------------------------------
--- 3. Bucket de screenshots: dejar de ser publico
---    El cliente pedia URLs /object/public/..., esas URLs dejan de servir.
---    Si necesitas mostrarlas, usa signed URLs desde el service_role.
---    Requiere que exista el bucket; si no, el WHERE no afecta nada.
+-- 3. driver_shifts (upsert: necesita INSERT y UPDATE)
 -- ------------------------------------------------------------
-UPDATE storage.buckets
-   SET public = false
- WHERE id = 'feedback_screenshots';
+DROP POLICY IF EXISTS "Allow anon insert on driver_shifts" ON public.driver_shifts;
+CREATE POLICY "Allow anon insert on driver_shifts" ON public.driver_shifts
+    FOR INSERT
+    WITH CHECK (
+        coalesce(initial_odometer_km, 0) >= 0
+        AND coalesce(fuel_expense_cash, 0) >= 0
+    );
+
+DROP POLICY IF EXISTS "Allow anon update on driver_shifts" ON public.driver_shifts;
+CREATE POLICY "Allow anon update on driver_shifts" ON public.driver_shifts
+    FOR UPDATE
+    USING (true)
+    WITH CHECK (
+        coalesce(initial_odometer_km, 0) >= 0
+        AND coalesce(fuel_expense_cash, 0) >= 0
+    );
 
 -- ------------------------------------------------------------
--- 4. Verificacion posterior (debe devolver 0 filas para anon):
---    SELECT * FROM public.trips LIMIT 1;
+-- 4. feedback_reports: solo INSERT (ya correcto), se acota el tamano
 -- ------------------------------------------------------------
+DROP POLICY IF EXISTS "Allow public insert to feedback_reports" ON public.feedback_reports;
+CREATE POLICY "Allow public insert to feedback_reports" ON public.feedback_reports
+    FOR INSERT
+    WITH CHECK (length(coalesce(driver_notes, '')) <= 2000);
+
+-- ------------------------------------------------------------
+-- 5. NO TOCAR (compartido con la app de inDrive):
+--    indrive_feedback_reports, indrive_settings, indrive_trips,
+--    indrive_screenshots, safety_zones
+-- ------------------------------------------------------------
+
+-- ------------------------------------------------------------
+-- Verificacion: las 4 policies de INSERT deben mostrar un WITH CHECK
+-- distinto de "true".
+-- ------------------------------------------------------------
+SELECT tablename, policyname, cmd, coalesce(with_check, '-') AS with_check
+  FROM pg_policies
+ WHERE schemaname = 'public'
+   AND cmd IN ('INSERT', 'UPDATE')
+ ORDER BY tablename;
