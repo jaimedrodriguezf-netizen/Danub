@@ -15,7 +15,92 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+
+/**
+ * Nearest-to-the-failure classification of a private transport problem (spec S7, task T5).
+ *
+ * The copyable in-app diagnostic only ever shows one of these allowlisted values, never the text
+ * of the underlying throwable, so a hostile or verbose server answer cannot leak into the driver's
+ * clipboard.
+ */
+enum class DriverHistoryFailureClass {
+    /** The device could not reach the project host at all. */
+    OFFLINE,
+
+    /** The connection broke, stalled or timed out. */
+    NETWORK,
+
+    /** The request reached the server but the session was rejected (HTTP 401). */
+    AUTH,
+
+    /** The server answered with an error status or an unusable body. */
+    SERVER,
+
+    /** Nothing left the device: local configuration, workbook file or destination problem. */
+    LOCAL,
+
+    /** Anything the app cannot classify without guessing. */
+    UNKNOWN
+}
+
+/**
+ * Allowlisted PostgREST/Postgres failures the app can tell apart without echoing server text.
+ *
+ * Only the wire codes listed here are ever retained, so an arbitrary code (and the message that
+ * usually travels with it) can never reach the diagnostic.
+ */
+enum class DriverHistoryPostgrestCode(val label: String, val wireCodes: List<String>) {
+    MISSING_TABLE_OR_SCHEMA_CACHE(
+        "tabla o caché de esquema",
+        listOf("PGRST205", "PGRST204", "PGRST202", "42P01")
+    ),
+    PERMISSION_DENIED("permiso denegado", listOf("42501"));
+
+    /** The allowlisted wire code that matched [raw], or `null` when it is not recognised. */
+    fun wireCodeOf(raw: String?): String? = raw?.takeIf { candidate -> wireCodes.contains(candidate) }
+
+    companion object {
+        /** Semantic classification of an allowlisted wire code; `null` for anything else. */
+        fun fromWireCode(raw: String?): DriverHistoryPostgrestCode? =
+            values().firstOrNull { code -> code.wireCodeOf(raw) != null }
+    }
+}
+
+/** One private transport call, so a failure can name the stage it broke at. */
+enum class DriverHistoryOperation(val wireLabel: String, val label: String) {
+    SIGN_IN("auth sign-in", "ingreso de sesión"),
+    SIGN_UP("auth sign-up", "registro de cuenta"),
+    TOKEN_REFRESH("auth refresh", "renovación de sesión"),
+    OFFERS_HEAD("driver_offers head", "cabecera de driver_offers"),
+    TRIPS_HEAD("driver_completed_trips head", "cabecera de driver_completed_trips"),
+    OFFERS_READ("driver_offers read", "lectura de driver_offers"),
+    TRIPS_READ("driver_completed_trips read", "lectura de driver_completed_trips"),
+    OFFERS_WRITE("driver_offers write", "subida a driver_offers"),
+    TRIPS_WRITE("driver_completed_trips write", "subida a driver_completed_trips")
+}
+
+/**
+ * Structured, allowlisted transport failure.
+ *
+ * It is thrown as close as possible to the real failure (connect, status, body parse) and carried
+ * unchanged through the export wrappers, so the diagnostics can name the failing operation, the
+ * failure class, the HTTP status and an allowlisted PostgREST code without copying any server
+ * text: the [message] is built only from app-owned constants plus the status and allowlisted code.
+ */
+class DriverHistoryTransportException(
+    val operation: DriverHistoryOperation,
+    val failureClass: DriverHistoryFailureClass,
+    val httpStatus: Int? = null,
+    val postgrestCode: DriverHistoryPostgrestCode? = null,
+    val postgrestWireCode: String? = null,
+    message: String
+) : IOException(message)
 
 /**
  * Driver-owned Supabase Auth + private history transport (spec S3-S5).
@@ -75,7 +160,7 @@ class DriverHistoryClient(
                 url = "$baseUrl/auth/v1/token?grant_type=password",
                 body = mapOf("email" to email.trim(), "password" to password)
             )
-            val body = execute(request, "Supabase sign-in")
+            val body = execute(request, DriverHistoryOperation.SIGN_IN)
             parseSession(body, baseUrl, nowEpochSeconds)
                 ?: throw IllegalStateException("Supabase sign-in response did not contain a session")
         }
@@ -98,7 +183,7 @@ class DriverHistoryClient(
                 url = "$baseUrl/auth/v1/signup",
                 body = mapOf("email" to email.trim(), "password" to password)
             )
-            val body = execute(request, "Supabase sign-up")
+            val body = execute(request, DriverHistoryOperation.SIGN_UP)
             registrationFrom(body, baseUrl, nowEpochSeconds, fallbackEmail = email.trim())
         }
     }
@@ -115,7 +200,7 @@ class DriverHistoryClient(
                 url = "$baseUrl/auth/v1/token?grant_type=refresh_token",
                 body = mapOf("refresh_token" to session.refreshToken)
             )
-            val body = execute(request, "Supabase token refresh")
+            val body = execute(request, DriverHistoryOperation.TOKEN_REFRESH)
             parseSession(
                 body = body,
                 endpoint = baseUrl,
@@ -183,9 +268,15 @@ class DriverHistoryClient(
                 .addQueryParameter("order", "id.desc")
                 .addQueryParameter("limit", "1")
                 .build()
-            val body = execute(authenticatedGet(url, session.accessToken), "Supabase ${table.restPath} head")
-            val rows: List<SnapshotHeadRow> = runCatching { parseRows<SnapshotHeadRow>(body) }
-                .getOrElse { throw IOException("Supabase ${table.restPath} head failed: malformed response") }
+            val operation = headOperation(table)
+            val body = execute(authenticatedGet(url, session.accessToken), operation)
+            val rows: List<SnapshotHeadRow> = try {
+                parseRows<SnapshotHeadRow>(body)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (malformed: Exception) {
+                throw malformedFailure(operation)
+            }
             rows.firstOrNull()?.id?.takeIf { it.isNotBlank() }
         }
     }
@@ -312,7 +403,15 @@ class DriverHistoryClient(
             }
             .build()
 
-        val rows = parse(execute(authenticatedGet(url, session.accessToken), "Supabase ${table.restPath} fetch"))
+        val operation = readOperation(table)
+        val body = execute(authenticatedGet(url, session.accessToken), operation)
+        val rows = try {
+            parse(body)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (malformed: Exception) {
+            throw malformedFailure(operation)
+        }
         val hasMore = rows.size > pageSize
         val pageRows = if (hasMore) rows.subList(0, pageSize) else rows
         pageRows.forEach { row ->
@@ -339,28 +438,128 @@ class DriverHistoryClient(
             .addHeader("Prefer", "resolution=ignore-duplicates,return=minimal")
             .post(gson.toJson(write).toRequestBody(jsonMediaType))
             .build()
-        executeWithoutBody(request, "Supabase ${table.restPath} write")
+        executeWithoutBody(request, writeOperation(table))
     }
 
-    private fun execute(request: Request, label: String): String {
-        callFactory.newCall(request).execute().use { response ->
-            requireHealthy(response, label)
-            val body = response.body?.string().orEmpty()
-            if (body.isBlank()) throw IOException("$label failed: empty response body")
+    private fun readOperation(table: DriverHistoryTable): DriverHistoryOperation = when (table) {
+        DriverHistoryTable.OFFERS -> DriverHistoryOperation.OFFERS_READ
+        DriverHistoryTable.COMPLETED_TRIPS -> DriverHistoryOperation.TRIPS_READ
+    }
+
+    private fun headOperation(table: DriverHistoryTable): DriverHistoryOperation = when (table) {
+        DriverHistoryTable.OFFERS -> DriverHistoryOperation.OFFERS_HEAD
+        DriverHistoryTable.COMPLETED_TRIPS -> DriverHistoryOperation.TRIPS_HEAD
+    }
+
+    private fun writeOperation(table: DriverHistoryTable): DriverHistoryOperation = when (table) {
+        DriverHistoryTable.OFFERS -> DriverHistoryOperation.OFFERS_WRITE
+        DriverHistoryTable.COMPLETED_TRIPS -> DriverHistoryOperation.TRIPS_WRITE
+    }
+
+    private fun execute(request: Request, operation: DriverHistoryOperation): String {
+        val response = try {
+            callFactory.newCall(request).execute()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (broken: IOException) {
+            throw networkFailure(operation, broken)
+        }
+        response.use { answered ->
+            requireHealthy(answered, operation)
+            val body = answered.body?.string().orEmpty()
+            if (body.isBlank()) throw serializationFailure(operation, "empty response body")
             return body
         }
     }
 
-    private fun executeWithoutBody(request: Request, label: String) {
-        callFactory.newCall(request).execute().use { response -> requireHealthy(response, label) }
+    private fun executeWithoutBody(request: Request, operation: DriverHistoryOperation) {
+        val response = try {
+            callFactory.newCall(request).execute()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (broken: IOException) {
+            throw networkFailure(operation, broken)
+        }
+        response.use { answered -> requireHealthy(answered, operation) }
     }
 
-    private fun requireHealthy(response: okhttp3.Response, label: String) {
+    private fun requireHealthy(response: okhttp3.Response, operation: DriverHistoryOperation) {
         if (response.isRedirect || response.code in 300..399) {
-            throw IOException("$label failed: redirects are not allowed (HTTP ${response.code})")
+            throw DriverHistoryTransportException(
+                operation = operation,
+                failureClass = DriverHistoryFailureClass.SERVER,
+                httpStatus = response.code,
+                message = "${operation.wireLabel} failed: redirects are not allowed (HTTP ${response.code})"
+            )
         }
-        if (!response.isSuccessful) throw IOException("$label failed: HTTP ${response.code}")
+        if (response.isSuccessful) return
+        val rawCode = errorCode(response)
+        val postgrestCode = DriverHistoryPostgrestCode.fromWireCode(rawCode)
+        val wireCode = postgrestCode?.wireCodeOf(rawCode)
+        val failureClass = if (response.code == 401) {
+            DriverHistoryFailureClass.AUTH
+        } else {
+            DriverHistoryFailureClass.SERVER
+        }
+        throw DriverHistoryTransportException(
+            operation = operation,
+            failureClass = failureClass,
+            httpStatus = response.code,
+            postgrestCode = postgrestCode,
+            postgrestWireCode = wireCode,
+            message = "${operation.wireLabel} failed: HTTP ${response.code}" +
+                (wireCode?.let { " ($it)" }.orEmpty())
+        )
     }
+
+    /**
+     * Allowlist candidate error code from a bounded peek at the error body. The body is never
+     * retained, logged or copied: only a code that matches [DriverHistoryPostgrestCode] survives.
+     */
+    private fun errorCode(response: okhttp3.Response): String? {
+        val body = runCatching { response.peekBody(MAX_ERROR_BODY_BYTES).string() }.getOrNull()
+            ?: return null
+        if (body.isBlank()) return null
+        val payload = runCatching { gson.fromJson(body, JsonObject::class.java) }.getOrNull()
+            ?: return null
+        return runCatching {
+            payload.get("code")?.takeIf { it.isJsonPrimitive }?.asString
+        }.getOrNull()
+    }
+
+    private fun networkFailure(
+        operation: DriverHistoryOperation,
+        cause: IOException
+    ): DriverHistoryTransportException {
+        val failureClass = when (cause) {
+            is UnknownHostException, is ConnectException, is NoRouteToHostException ->
+                DriverHistoryFailureClass.OFFLINE
+            is SocketTimeoutException, is InterruptedIOException ->
+                DriverHistoryFailureClass.NETWORK
+            else -> DriverHistoryFailureClass.NETWORK
+        }
+        val detail = when (failureClass) {
+            DriverHistoryFailureClass.OFFLINE -> "host unreachable"
+            else -> "network error"
+        }
+        return DriverHistoryTransportException(
+            operation = operation,
+            failureClass = failureClass,
+            message = "${operation.wireLabel} failed: $detail"
+        )
+    }
+
+    private fun serializationFailure(
+        operation: DriverHistoryOperation,
+        detail: String
+    ): DriverHistoryTransportException = DriverHistoryTransportException(
+        operation = operation,
+        failureClass = DriverHistoryFailureClass.SERVER,
+        message = "${operation.wireLabel} failed: $detail"
+    )
+
+    private fun malformedFailure(operation: DriverHistoryOperation) =
+        serializationFailure(operation, "malformed response")
 
     // ------------------------------------------------------------------
     // Response parsing (never echoes payload contents in errors)
@@ -434,6 +633,9 @@ class DriverHistoryClient(
     companion object {
         const val DEFAULT_PAGE_SIZE = 200
         const val MAX_PAGE_SIZE = 1_000
+
+        /** Hard bound for the error-body peek that looks for an allowlisted PostgREST code. */
+        private const val MAX_ERROR_BODY_BYTES = 4_096L
     }
 }
 
@@ -489,24 +691,24 @@ data class DriverOfferRow(
     val id: String = "",
     @SerializedName("owner_id") val ownerId: String? = null,
     @SerializedName("client_event_id") val clientEventId: String? = null,
-    @SerializedName("local_id") val localId: Long = 0L,
-    @SerializedName("timestamp") val timestamp: Long = 0L,
+    @SerializedName("local_id") val localId: Long? = null,
+    @SerializedName("timestamp") val timestamp: Long? = null,
     @SerializedName("created_at") val createdAt: String? = null,
     @SerializedName("raw_text") val rawText: String? = null,
-    val fare: Double = 0.0,
-    @SerializedName("pickup_distance_km") val pickupDistanceKm: Double = 0.0,
-    @SerializedName("pickup_duration_min") val pickupDurationMin: Int = 0,
-    @SerializedName("trip_distance_km") val tripDistanceKm: Double = 0.0,
-    @SerializedName("trip_duration_min") val tripDurationMin: Int = 0,
-    @SerializedName("total_distance_km") val totalDistanceKm: Double = 0.0,
-    @SerializedName("total_duration_min") val totalDurationMin: Int = 0,
-    @SerializedName("operating_cost") val operatingCost: Double = 0.0,
-    @SerializedName("net_profit") val netProfit: Double = 0.0,
-    @SerializedName("margin_percentage") val marginPercentage: Double = 0.0,
-    @SerializedName("net_rate_per_km") val netRatePerKm: Double = 0.0,
-    @SerializedName("hourly_rate") val hourlyRate: Double = 0.0,
+    val fare: Double? = null,
+    @SerializedName("pickup_distance_km") val pickupDistanceKm: Double? = null,
+    @SerializedName("pickup_duration_min") val pickupDurationMin: Int? = null,
+    @SerializedName("trip_distance_km") val tripDistanceKm: Double? = null,
+    @SerializedName("trip_duration_min") val tripDurationMin: Int? = null,
+    @SerializedName("total_distance_km") val totalDistanceKm: Double? = null,
+    @SerializedName("total_duration_min") val totalDurationMin: Int? = null,
+    @SerializedName("operating_cost") val operatingCost: Double? = null,
+    @SerializedName("net_profit") val netProfit: Double? = null,
+    @SerializedName("margin_percentage") val marginPercentage: Double? = null,
+    @SerializedName("net_rate_per_km") val netRatePerKm: Double? = null,
+    @SerializedName("hourly_rate") val hourlyRate: Double? = null,
     val category: String = "",
-    @SerializedName("is_profitable") val isProfitable: Boolean = false
+    @SerializedName("is_profitable") val isProfitable: Boolean? = null
 )
 
 data class DriverCompletedTripRow(
@@ -516,11 +718,11 @@ data class DriverCompletedTripRow(
     @SerializedName("created_at") val createdAt: String? = null,
     @SerializedName("started_at") val startedAt: String? = null,
     @SerializedName("completed_at") val completedAt: String? = null,
-    @SerializedName("estimated_pay") val estimatedPay: Double = 0.0,
-    @SerializedName("actual_pay") val actualPay: Double = 0.0,
-    @SerializedName("estimated_distance_km") val estimatedDistanceKm: Double = 0.0,
-    @SerializedName("estimated_duration_min") val estimatedDurationMin: Int = 0,
-    @SerializedName("actual_duration_min") val actualDurationMin: Int = 0,
+    @SerializedName("estimated_pay") val estimatedPay: Double? = null,
+    @SerializedName("actual_pay") val actualPay: Double? = null,
+    @SerializedName("estimated_distance_km") val estimatedDistanceKm: Double? = null,
+    @SerializedName("estimated_duration_min") val estimatedDurationMin: Int? = null,
+    @SerializedName("actual_duration_min") val actualDurationMin: Int? = null,
     @SerializedName("profit_category") val profitCategory: String = "",
     @SerializedName("driver_verdict") val driverVerdict: String? = null,
     @SerializedName("driver_notes") val driverNotes: String? = null,

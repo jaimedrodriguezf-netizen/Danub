@@ -43,6 +43,10 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.slider.RangeSlider
 import com.uberprofit.calculator.BuildConfig
 import com.uberprofit.calculator.R
+import com.uberprofit.calculator.UberProfitApplication
+import com.uberprofit.calculator.data.export.DriverHistoryDownload
+import com.uberprofit.calculator.data.export.DriverHistoryDownloadException
+import com.uberprofit.calculator.data.export.PreparedDriverHistoryDownload
 import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseFeedbackPayload
@@ -67,6 +71,8 @@ import com.uberprofit.calculator.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -211,6 +217,28 @@ class MainActivity : AppCompatActivity() {
     private var updateDialog: AlertDialog? = null
     private var downloadProgressBar: ProgressBar? = null
     private var downloadProgressText: TextView? = null
+
+    // Driver History (Ajustes card): private account plus the XLSX download
+    private lateinit var tvDriverHistoryStatus: TextView
+    private lateinit var etDriverHistoryEmail: EditText
+    private lateinit var etDriverHistoryPassword: EditText
+    private lateinit var btnDriverHistorySignIn: Button
+    private lateinit var btnDriverHistoryRegister: Button
+    private lateinit var btnDriverHistorySignOut: Button
+    private lateinit var btnDriverHistoryDownload: Button
+    private lateinit var tvDriverHistoryNotice: TextView
+    private lateinit var tvDriverHistoryDiagnostic: TextView
+    private lateinit var btnDriverHistoryCopyDiagnostic: Button
+    private lateinit var createExcelDocumentLauncher: ActivityResultLauncher<String>
+    private var driverHistorySettings: DriverHistorySettings? = null
+    private var driverHistoryDownload: DriverHistoryDownload? = null
+
+    /** Bounded, scrubbed text of the latest failed attempt, ready for "Copiar diagnóstico". */
+    private var driverHistoryDiagnosticText: String? = null
+
+    /** Workbook already generated and waiting for the driver to pick a destination. */
+    private var preparedDriverHistoryDownload: PreparedDriverHistoryDownload? = null
+    private var isDriverHistoryBusy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -732,6 +760,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        setupDriverHistoryCard()
+
         if (intent.getBooleanExtra("OPEN_FEEDBACK_DIALOG", false)) {
             bottomNavigation.selectedItemId = R.id.nav_ajustes
             scrollTabAjustes.post {
@@ -752,6 +782,348 @@ class MainActivity : AppCompatActivity() {
         if (granted) return
         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
+
+    /**
+     * Wires the private history card (spec S1-S4, task T3): e-mail/password sign-in, registration,
+     * sign-out, status and "Descargar Excel".
+     *
+     * It uses the process runtime seam installed by [UberProfitApplication], so the account, the
+     * private transport and the queue are exactly the ones the capture path already uses. The
+     * legacy analytics client is never involved.
+     */
+    private fun setupDriverHistoryCard() {
+        tvDriverHistoryStatus = findViewById(R.id.tvDriverHistoryStatus)
+        etDriverHistoryEmail = findViewById(R.id.etDriverHistoryEmail)
+        etDriverHistoryPassword = findViewById(R.id.etDriverHistoryPassword)
+        btnDriverHistorySignIn = findViewById(R.id.btnDriverHistorySignIn)
+        btnDriverHistoryRegister = findViewById(R.id.btnDriverHistoryRegister)
+        btnDriverHistorySignOut = findViewById(R.id.btnDriverHistorySignOut)
+        btnDriverHistoryDownload = findViewById(R.id.btnDriverHistoryDownload)
+        tvDriverHistoryNotice = findViewById(R.id.tvDriverHistoryNotice)
+        tvDriverHistoryDiagnostic = findViewById(R.id.tvDriverHistoryDiagnostic)
+        btnDriverHistoryCopyDiagnostic = findViewById(R.id.btnDriverHistoryCopyDiagnostic)
+
+        // The workbook is generated before the picker, so cancelling the picker never leaves a
+        // half-written document. The launcher only copies the finished private file.
+        createExcelDocumentLauncher = registerForActivityResult(
+            ActivityResultContracts.CreateDocument(DriverHistoryDownload.XLSX_MIME_TYPE)
+        ) { uri: Uri? ->
+            deliverPreparedDriverHistory(uri)
+        }
+
+        val services = (application as? UberProfitApplication)?.driverHistoryServices()
+        driverHistorySettings = services?.settings
+        driverHistoryDownload = services?.download
+        if (services == null) {
+            AppLogger.w(DRIVER_HISTORY_UI_TAG, "Historial privado no disponible: tarjeta deshabilitada")
+            btnDriverHistorySignIn.isEnabled = false
+            btnDriverHistoryRegister.isEnabled = false
+            btnDriverHistoryDownload.isEnabled = false
+            renderDriverHistoryNotice(getString(R.string.driver_history_unavailable), COLOR_HEX_WARNING)
+            return
+        }
+
+        btnDriverHistorySignIn.setOnClickListener { signInDriverHistory() }
+        btnDriverHistoryRegister.setOnClickListener { registerDriverHistory() }
+        btnDriverHistorySignOut.setOnClickListener { signOutDriverHistory() }
+        btnDriverHistoryDownload.setOnClickListener { startDriverHistoryDownload() }
+        btnDriverHistoryCopyDiagnostic.setOnClickListener { copyDriverHistoryDiagnostic() }
+        renderDriverHistoryDiagnostic(null)
+        renderDriverHistoryStatus()
+        // Show the persisted account instead of a signed-out flash after a restart. This is the
+        // same idempotent restore the application already runs once per process.
+        refreshDriverHistorySession()
+    }
+
+    /** Loads the persisted session for the card; runs off the main thread. */
+    private fun refreshDriverHistorySession() {
+        val settings = driverHistorySettings ?: return
+        lifecycleScope.launch {
+            val restored = withContext(Dispatchers.IO) { settings.restore() }
+            renderDriverHistoryStatus()
+            restored.onFailure {
+                renderDriverHistoryNotice(getString(R.string.driver_history_restore_failed), COLOR_HEX_WARNING)
+                AppLogger.w(DRIVER_HISTORY_UI_TAG, "La sesión guardada del conductor no se pudo cargar")
+            }
+        }
+    }
+
+    private fun signInDriverHistory() {
+        val settings = driverHistorySettings ?: return
+        val email = etDriverHistoryEmail.text.toString()
+        val password = etDriverHistoryPassword.text.toString()
+        setDriverHistoryBusy(true)
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { settings.signIn(email, password) }
+            etDriverHistoryPassword.setText("")
+            setDriverHistoryBusy(false)
+            result.onSuccess {
+                renderDriverHistoryNotice(getString(R.string.driver_history_signed_in_notice), COLOR_HEX_ACTIVE)
+            }.onFailure { error ->
+                renderDriverHistoryNotice(driverHistoryAccountMessage(error), COLOR_HEX_INACTIVE)
+                AppLogger.w(DRIVER_HISTORY_UI_TAG, "Inicio de sesión del conductor rechazado")
+            }
+            renderDriverHistoryStatus()
+        }
+    }
+
+    private fun registerDriverHistory() {
+        val settings = driverHistorySettings ?: return
+        val email = etDriverHistoryEmail.text.toString()
+        val password = etDriverHistoryPassword.text.toString()
+        setDriverHistoryBusy(true)
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { settings.register(email, password) }
+            etDriverHistoryPassword.setText("")
+            setDriverHistoryBusy(false)
+            result.onSuccess { outcome ->
+                val message = when (outcome) {
+                    DriverHistorySignUp.SignedIn ->
+                        getString(R.string.driver_history_signed_in_notice)
+                    DriverHistorySignUp.ConfirmationPending ->
+                        getString(R.string.driver_history_confirmation_pending)
+                }
+                val color = when (outcome) {
+                    DriverHistorySignUp.SignedIn -> COLOR_HEX_ACTIVE
+                    DriverHistorySignUp.ConfirmationPending -> COLOR_HEX_WARNING
+                }
+                renderDriverHistoryNotice(message, color)
+            }.onFailure { error ->
+                renderDriverHistoryNotice(driverHistoryAccountMessage(error), COLOR_HEX_INACTIVE)
+                AppLogger.w(DRIVER_HISTORY_UI_TAG, "Registro del conductor rechazado")
+            }
+            renderDriverHistoryStatus()
+        }
+    }
+
+    private fun signOutDriverHistory() {
+        val settings = driverHistorySettings ?: return
+        setDriverHistoryBusy(true)
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { settings.signOut() }
+            setDriverHistoryBusy(false)
+            result.onSuccess {
+                // Signing out ends the attempt: no diagnostic may outlive the account it described.
+                driverHistoryDownload?.clearDiagnostic()
+                renderDriverHistoryDiagnostic(null)
+                renderDriverHistoryNotice(getString(R.string.driver_history_signed_out_notice), COLOR_HEX_SECONDARY)
+            }.onFailure { error ->
+                renderDriverHistoryNotice(driverHistoryAccountMessage(error), COLOR_HEX_INACTIVE)
+                AppLogger.w(DRIVER_HISTORY_UI_TAG, "El cierre de sesión del conductor no se completó")
+            }
+            renderDriverHistoryStatus()
+        }
+    }
+
+    /**
+     * Generates the workbook off the main thread and only then opens the destination picker.
+     *
+     * Pending private captures are flushed first; if that cannot be confirmed the driver is told
+     * explicitly that the file may not contain every queued trip.
+     */
+    private fun startDriverHistoryDownload() {
+        val download = driverHistoryDownload ?: return
+        if (isDriverHistoryBusy || preparedDriverHistoryDownload != null) return
+        setDriverHistoryBusy(true)
+        renderDriverHistoryNotice(getString(R.string.driver_history_preparing), COLOR_HEX_SECONDARY)
+        lifecycleScope.launch {
+            val prepared = download.prepare()
+            setDriverHistoryBusy(false)
+            prepared.onSuccess { pending ->
+                preparedDriverHistoryDownload = pending
+                renderDriverHistoryDiagnostic(null)
+                when {
+                    pending.pendingUploads == null -> renderDriverHistoryNotice(
+                        getString(R.string.driver_history_pending_unconfirmed),
+                        COLOR_HEX_WARNING
+                    )
+                    pending.pendingUploads > 0 -> renderDriverHistoryNotice(
+                        getString(R.string.driver_history_pending_some, pending.pendingUploads),
+                        COLOR_HEX_WARNING
+                    )
+                }
+                renderDriverHistoryStatus()
+                createExcelDocumentLauncher.launch(pending.suggestedFileName)
+            }.onFailure { error ->
+                renderDriverHistoryNotice(driverHistoryDownloadMessage(error), COLOR_HEX_INACTIVE)
+                renderDriverHistoryDiagnostic(driverHistoryDiagnosticsText())
+                AppLogger.w(DRIVER_HISTORY_UI_TAG, "El Excel del conductor no se pudo preparar")
+            }
+            renderDriverHistoryStatus()
+        }
+    }
+
+    /**
+     * Copies the finished private workbook into the document the driver picked.
+     *
+     * The download seam re-checks the account first, so a sign-out or an account switch while the
+     * picker was open discards the file instead of handing it to another driver.
+     */
+    private fun deliverPreparedDriverHistory(uri: Uri?) {
+        val prepared = preparedDriverHistoryDownload
+        preparedDriverHistoryDownload = null
+        val download = driverHistoryDownload
+        if (prepared == null || download == null) {
+            if (uri != null) {
+                renderDriverHistoryNotice(getString(R.string.driver_history_cancelled), COLOR_HEX_SECONDARY)
+            }
+            renderDriverHistoryStatus()
+            return
+        }
+        renderDriverHistoryStatus()
+        if (uri == null) {
+            download.discard(prepared)
+            renderDriverHistoryNotice(getString(R.string.driver_history_cancelled), COLOR_HEX_SECONDARY)
+            return
+        }
+
+        setDriverHistoryBusy(true)
+        renderDriverHistoryNotice(getString(R.string.driver_history_preparing), COLOR_HEX_SECONDARY)
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                download.deliver(prepared) { file -> copyDriverHistoryWorkbook(uri, file) }
+            }
+            setDriverHistoryBusy(false)
+            result.onSuccess { summary ->
+                renderDriverHistoryDiagnostic(null)
+                renderDriverHistoryNotice(
+                    getString(R.string.driver_history_saved, summary.offerCount, summary.completedTripCount),
+                    COLOR_HEX_ACTIVE
+                )
+            }.onFailure { error ->
+                renderDriverHistoryNotice(driverHistoryDownloadMessage(error), COLOR_HEX_INACTIVE)
+                renderDriverHistoryDiagnostic(driverHistoryDiagnosticsText())
+                AppLogger.w(DRIVER_HISTORY_UI_TAG, "El Excel del conductor no se guardó en el destino elegido")
+            }
+            renderDriverHistoryStatus()
+        }
+    }
+
+    /** Copies the private workbook into the picked `content://` document. */
+    private fun copyDriverHistoryWorkbook(uri: Uri, file: File): Result<Unit> = try {
+        // "wt" truncates a destination the driver chose to overwrite; some providers only accept
+        // the plain write mode, which is still a full replacement for a new document.
+        val destination = contentResolver.openOutputStream(uri, "wt")
+            ?: contentResolver.openOutputStream(uri)
+            ?: throw IOException("The picked destination could not be opened")
+        destination.use { output ->
+            file.inputStream().use { input -> input.copyTo(output) }
+        }
+        Result.success(Unit)
+    } catch (error: Exception) {
+        Result.failure(error)
+    }
+
+    private fun renderDriverHistoryStatus() {
+        val status = driverHistorySettings?.status() ?: return
+        when {
+            !status.signedIn -> {
+                tvDriverHistoryStatus.text = getString(R.string.driver_history_status_signed_out)
+                tvDriverHistoryStatus.setTextColor(COLOR_HEX_MUTED)
+            }
+            status.accessExpired -> {
+                tvDriverHistoryStatus.text = status.email?.let {
+                    getString(R.string.driver_history_status_expired, it)
+                } ?: getString(R.string.driver_history_status_signed_in_unknown)
+                tvDriverHistoryStatus.setTextColor(COLOR_HEX_WARNING)
+            }
+            else -> {
+                tvDriverHistoryStatus.text = status.email?.let {
+                    getString(R.string.driver_history_status_signed_in, it)
+                } ?: getString(R.string.driver_history_status_signed_in_unknown)
+                tvDriverHistoryStatus.setTextColor(COLOR_HEX_ACTIVE)
+            }
+        }
+        btnDriverHistorySignOut.visibility = if (status.signedIn) View.VISIBLE else View.GONE
+        applyDriverHistoryControls(status)
+    }
+
+    private fun applyDriverHistoryControls(status: DriverHistoryAccountStatus? = driverHistorySettings?.status()) {
+        val enabled = !isDriverHistoryBusy
+        btnDriverHistorySignIn.isEnabled = enabled
+        btnDriverHistoryRegister.isEnabled = enabled
+        btnDriverHistorySignOut.isEnabled = enabled
+        etDriverHistoryEmail.isEnabled = enabled
+        etDriverHistoryPassword.isEnabled = enabled
+        btnDriverHistoryDownload.isEnabled =
+            enabled && status?.signedIn == true && preparedDriverHistoryDownload == null
+    }
+
+    private fun setDriverHistoryBusy(busy: Boolean) {
+        isDriverHistoryBusy = busy
+        applyDriverHistoryControls()
+    }
+
+    private fun renderDriverHistoryNotice(message: String, color: Int) {
+        tvDriverHistoryNotice.visibility = View.VISIBLE
+        tvDriverHistoryNotice.text = message
+        tvDriverHistoryNotice.setTextColor(color)
+    }
+
+    /**
+     * Renders the bounded diagnostic of the latest failed attempt next to "Copiar diagnóstico".
+     *
+     * Only the app-owned structured facts are shown: the text never contains a raw error message,
+     * a token, an e-mail, an id, a URL, a path or workbook content (spec S7).
+     */
+    private fun renderDriverHistoryDiagnostic(text: String?) {
+        driverHistoryDiagnosticText = text?.takeIf { it.isNotBlank() }
+        val visible = if (driverHistoryDiagnosticText == null) View.GONE else View.VISIBLE
+        tvDriverHistoryDiagnostic.visibility = visible
+        btnDriverHistoryCopyDiagnostic.visibility = visible
+        tvDriverHistoryDiagnostic.text = driverHistoryDiagnosticText.orEmpty()
+    }
+
+    /** The copyable text for the latest attempt, or `null` when there is nothing to copy. */
+    private fun driverHistoryDiagnosticsText(): String? =
+        driverHistoryDownload?.latestDiagnostic()?.render(
+            appVersion = BuildConfig.VERSION_NAME,
+            appBuild = BuildConfig.VERSION_CODE.toString()
+        )
+
+    /** Puts the latest diagnostic on the clipboard so it can be pasted through Tailscale. */
+    private fun copyDriverHistoryDiagnostic() {
+        val text = driverHistoryDiagnosticText ?: return
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        clipboard.setPrimaryClip(
+            ClipData.newPlainText(getString(R.string.driver_history_diagnostic_clip_label), text)
+        )
+        Toast.makeText(this, getString(R.string.driver_history_diagnostic_copied), Toast.LENGTH_SHORT).show()
+    }
+
+    /** Spanish copy for a refused/failed account action; technical detail stays in the log. */
+    private fun driverHistoryAccountMessage(error: Throwable): String =
+        when ((error as? DriverHistoryAccountException)?.reason) {
+            DriverHistoryAccountException.Reason.MISSING_CREDENTIALS ->
+                getString(R.string.driver_history_missing_credentials)
+            DriverHistoryAccountException.Reason.BUSY -> getString(R.string.driver_history_busy)
+            DriverHistoryAccountException.Reason.SIGN_IN_FAILED ->
+                getString(R.string.driver_history_sign_in_failed)
+            DriverHistoryAccountException.Reason.SIGN_UP_FAILED ->
+                getString(R.string.driver_history_sign_up_failed)
+            DriverHistoryAccountException.Reason.SIGN_OUT_FAILED ->
+                getString(R.string.driver_history_sign_out_failed)
+            DriverHistoryAccountException.Reason.RESTORE_FAILED ->
+                getString(R.string.driver_history_restore_failed)
+            null -> getString(R.string.driver_history_operation_failed)
+        }
+
+    /** Spanish copy for a refused/failed download; the exception itself never reaches the UI. */
+    private fun driverHistoryDownloadMessage(error: Throwable): String =
+        when ((error as? DriverHistoryDownloadException)?.reason) {
+            DriverHistoryDownloadException.Reason.NOT_SIGNED_IN ->
+                getString(R.string.driver_history_not_signed_in)
+            DriverHistoryDownloadException.Reason.BUSY -> getString(R.string.driver_history_busy)
+            DriverHistoryDownloadException.Reason.OWNER_CHANGED ->
+                getString(R.string.driver_history_owner_changed)
+            DriverHistoryDownloadException.Reason.SESSION_UNAVAILABLE ->
+                getString(R.string.driver_history_session_unavailable)
+            DriverHistoryDownloadException.Reason.EXPORT_FAILED ->
+                getString(R.string.driver_history_export_failed)
+            DriverHistoryDownloadException.Reason.DESTINATION_FAILED ->
+                getString(R.string.driver_history_destination_failed)
+            null -> getString(R.string.driver_history_operation_failed)
+        }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -777,6 +1149,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        // Un libro que nunca llego a destino no debe sobrevivir a la pantalla.
+        preparedDriverHistoryDownload?.let { prepared -> driverHistoryDownload?.discard(prepared) }
+        preparedDriverHistoryDownload = null
         dismissUpdateDialog()
         if (::updateController.isInitialized) updateController.onHostDestroyed()
         super.onDestroy()
@@ -1810,6 +2185,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        /** Log tag of the Ajustes history card; never includes credentials. */
+        const val DRIVER_HISTORY_UI_TAG = "DRIVER_HISTORY_UI"
+
         const val COLOR_HEX_ACTIVE: Int = 0xFF10B981.toInt()
         const val COLOR_HEX_INACTIVE: Int = 0xFFF87171.toInt()
         const val COLOR_HEX_WARNING: Int = 0xFFF59E0B.toInt()

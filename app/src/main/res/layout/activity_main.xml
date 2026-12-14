@@ -1485,6 +1485,13 @@
                         android:textSize="12sp" />
                 </LinearLayout>
 
+                <!-- Card: Historial del conductor (cuenta + descarga Excel) -->
+                <include
+                    android:id="@+id/cardDriverHistory"
+                    layout="@layout/card_driver_history"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
                 <!-- Card: Reportar Problema o Feedback -->
                 <LinearLayout
                     android:id="@+id/cardFeedback"

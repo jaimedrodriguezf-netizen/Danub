@@ -42,6 +42,45 @@
     <string name="badge_recommended">(recomendado)</string>
     <string name="val_unlimited_recommended">Sin límite (recomendado)</string>
 
+    <!-- Driver History (Ajustes tab) -->
+    <string name="driver_history_card_title">🧾 Historial del Conductor</string>
+    <string name="driver_history_card_description">Ingresá con tu cuenta para guardar tus ofertas y viajes completados de forma privada y descargarlos en Excel.</string>
+    <string name="driver_history_status_signed_out">Sin sesión iniciada</string>
+    <string name="driver_history_status_signed_in">Sesión: %1$s ✅</string>
+    <string name="driver_history_status_signed_in_unknown">Sesión iniciada ✅</string>
+    <string name="driver_history_status_expired">Sesión vencida: %1$s (se renueva al descargar)</string>
+    <string name="driver_history_email_hint">Correo electrónico</string>
+    <string name="driver_history_password_hint">Contraseña</string>
+    <string name="driver_history_sign_in">Ingresar</string>
+    <string name="driver_history_register">Crear cuenta</string>
+    <string name="driver_history_sign_out">Cerrar sesión</string>
+    <string name="driver_history_download_excel">Descargar Excel</string>
+    <string name="driver_history_preparing">⏳ Preparando tu Excel…</string>
+    <string name="driver_history_saved">Excel guardado: %1$d ofertas y %2$d viajes ✅</string>
+    <string name="driver_history_cancelled">Descarga cancelada</string>
+    <string name="driver_history_pending_some">⚠️ No se pudieron subir %1$d viajes pendientes: este Excel no los incluye.</string>
+    <string name="driver_history_pending_unconfirmed">⚠️ No se pudieron confirmar los viajes pendientes: este Excel puede no incluirlos.</string>
+    <string name="driver_history_signed_in_notice">Sesión iniciada ✅</string>
+    <string name="driver_history_signed_out_notice">Sesión cerrada</string>
+    <string name="driver_history_confirmation_pending">Cuenta creada. Revisá tu correo para confirmarla antes de ingresar.</string>
+    <string name="driver_history_missing_credentials">Ingresá tu correo y tu contraseña.</string>
+    <string name="driver_history_busy">Esperá a que termine la operación actual.</string>
+    <string name="driver_history_sign_in_failed">No se pudo iniciar sesión. Revisá tu correo y tu contraseña.</string>
+    <string name="driver_history_sign_up_failed">No se pudo crear la cuenta. Intentá de nuevo.</string>
+    <string name="driver_history_sign_out_failed">No se pudo cerrar la sesión.</string>
+    <string name="driver_history_restore_failed">No se pudo recuperar la sesión guardada.</string>
+    <string name="driver_history_not_signed_in">Ingresá con tu cuenta para descargar tu historial.</string>
+    <string name="driver_history_owner_changed">La cuenta cambió: el Excel no se guardó. Volvé a intentar la descarga.</string>
+    <string name="driver_history_session_unavailable">No se pudo verificar tu sesión. Revisá la conexión e intentá de nuevo.</string>
+    <string name="driver_history_export_failed">No se pudo generar el Excel. Revisá la conexión e intentá de nuevo.</string>
+    <string name="driver_history_destination_failed">No se pudo guardar el archivo en la ubicación elegida.</string>
+    <string name="driver_history_operation_failed">No se pudo completar la operación. Intentá de nuevo.</string>
+    <string name="driver_history_unavailable">El historial privado no está disponible en este dispositivo.</string>
+    <string name="driver_history_diagnostic_copy">Copiar diagnóstico</string>
+    <string name="driver_history_diagnostic_copied">Diagnóstico copiado. Ya podés pegarlo donde quieras.</string>
+    <string name="driver_history_diagnostic_clip_label">Diagnóstico del Excel</string>
+    <string name="driver_history_save_dialog_title">Guardar historial en Excel</string>
+
     <!-- Live Console -->
     <string name="title_live_ocr_console">📟 Consola de Disparos OCR</string>
     <string name="desc_live_ocr_console">Muestra en tiempo real qué evento o notificación activa la lectura.</string>

@@ -32,6 +32,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.uberprofit.calculator.BuildConfig
+import com.uberprofit.calculator.data.remote.DriverHistoryRuntimeHolder
 import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseCompletedTripPayload
@@ -104,7 +105,20 @@ class ScreenOcrService : Service() {
         },
         onTripCompleted = { record ->
             throttlePolicy.isInTrip = false
-            syncCompletedTripToSupabase(record)
+            // Exclusive destination selection (spec S2/S5). One synchronous claim decides
+            // where this trip belongs before anything is dispatched: a completion bound to
+            // a signed-in private origin goes only to that owner's private queue, even
+            // offline, signed out/switched or when the private write itself fails. Only a
+            // genuinely legacy/guest completion keeps the pre-existing public analytics
+            // write. There is no fallback and no dual write in either direction.
+            val runtime = DriverHistoryRuntimeHolder.current()
+            if (runtime == null) {
+                // Private history is not available in this process, so no private flow can
+                // be in flight: keep the previous public behaviour unchanged.
+                syncCompletedTripToSupabase(record)
+            } else {
+                runtime.onTripCompleted(record) { syncCompletedTripToSupabase(record) }
+            }
         }
     )
 
@@ -600,6 +614,13 @@ class ScreenOcrService : Service() {
                             "DISPARO_OCR",
                             "🎯 [OFERTA OCR DETECTADA] Tarifa=$${String.format(java.util.Locale.US, "%.2f", evaluation.offer.pay)} · ${evaluation.offer.totalDistanceKm}km -> ${evaluation.category}"
                         )
+                        // Private history capture of the new card (spec S2/S5). Only a
+                        // genuinely new stable card is captured - an upgrade frame of the
+                        // same card must not duplicate it or reopen the trip's owner - and
+                        // the owner is snapshotted here, in this frame, not when the
+                        // background write runs. HUD and events above are untouched.
+                        DriverHistoryRuntimeHolder.current()
+                            ?.onOfferPublished(evaluation, stabilization.isUpgrade)
                     }
                     is StabilizationResult.Retain -> {
                         lastProcessedText = text
