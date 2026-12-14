@@ -534,6 +534,30 @@ class ScreenOcrService : Service() {
         }
     }
 
+    /** Captures the latest screen frame on demand as a JPEG for feedback reports. */
+    private fun captureCurrentFrameJpeg(): ByteArray? {
+        val reader = imageReader ?: return null
+        val image = try {
+            reader.acquireLatestImage()
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        return try {
+            val bitmap = imageToBitmap(image) ?: return null
+            try {
+                val out = java.io.ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 65, out)
+                out.toByteArray()
+            } finally {
+                bitmap.recycle()
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try { image.close() } catch (_: Throwable) {}
+        }
+    }
+
     private fun imageToBitmap(image: Image): Bitmap? {
         return try {
             val planes = image.planes
@@ -944,6 +968,24 @@ class ScreenOcrService : Service() {
                         service.handleIncomingImage(reader)
                     }
                 }
+            }
+        }
+
+        /**
+         * Captures a fresh JPEG from the active MediaProjection frame (or returns the last cached
+         * one when the OCR service is not running). The callback runs once on the capture thread.
+         */
+        fun captureCurrentScreenshot(callback: (ByteArray?) -> Unit) {
+            val service = activeInstance
+            val handler = service?.backgroundHandler
+            if (service == null || handler == null) {
+                callback(latestScreenshotJpeg)
+                return
+            }
+            handler.post {
+                val fresh = service.captureCurrentFrameJpeg()
+                if (fresh != null) latestScreenshotJpeg = fresh
+                callback(fresh ?: latestScreenshotJpeg)
             }
         }
 

@@ -15,8 +15,16 @@ class HudBubbleLayoutTest {
     fun testDragZoneAndReportZoneFillTheBubbleExactly() {
         assertEquals(
             "Drag and report zones must fill the bubble width without overlapping or clipping",
-            HudBubbleLayout.WINDOW_WIDTH_DP,
+            HudBubbleLayout.BUBBLE_WIDTH_DP,
             HudBubbleLayout.DRAG_ZONE_WIDTH_DP + HudBubbleLayout.REPORT_ZONE_WIDTH_DP
+        )
+    }
+
+    @Test
+    fun testWindowIsWideEnoughForTheBubbleWithRoundingSlack() {
+        assertTrue(
+            "The HUD window must leave rounding slack so the bubble is never clipped",
+            HudBubbleLayout.WINDOW_WIDTH_DP >= HudBubbleLayout.BUBBLE_WIDTH_DP + 2
         )
     }
 

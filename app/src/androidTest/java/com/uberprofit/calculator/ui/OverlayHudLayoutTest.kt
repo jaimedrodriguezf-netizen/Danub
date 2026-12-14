@@ -110,24 +110,16 @@ class OverlayHudLayoutTest {
     }
 
     @Test
-    fun categoryPanelExpandsTheHudVertically() {
-        val panel = root.findViewById<LinearLayout>(R.id.layoutErrorCategories)
-
-        panel.visibility = View.GONE
+    fun hudContainsOnlyTheFloatingBubbleWithoutExtraPanels() {
+        val container = root as ViewGroup
+        assertEquals("The HUD must contain only the floating bubble", 1, container.childCount)
+        val bubble = container.getChildAt(0)
+        assertEquals("The only HUD child must be the unified bubble", R.id.hudBubble, bubble.id)
         measureRoot()
-        val collapsedHeight = root.measuredHeight
-
-        panel.visibility = View.VISIBLE
-        measureRoot()
-        val expandedHeight = root.measuredHeight
-
-        assertTrue(
-            "Opening the category panel must grow the HUD (collapsed=$collapsedHeight, expanded=$expandedHeight)",
-            expandedHeight > collapsedHeight
-        )
-        assertTrue(
-            "The category panel must stay inside the HUD window width",
-            panel.measuredWidth <= dp(HudBubbleLayout.WINDOW_WIDTH_DP)
+        assertEquals(
+            "The HUD height must wrap the bubble without growing",
+            dp(HudBubbleLayout.HEIGHT_DP),
+            root.measuredHeight
         )
     }
 

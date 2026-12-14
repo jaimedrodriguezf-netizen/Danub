@@ -20,7 +20,7 @@
         <TextView
             android:id="@+id/btnHudDrag"
             android:layout_width="20dp"
-            android:layout_height="match_parent"
+            android:layout_height="48dp"
             android:clickable="true"
             android:contentDescription="@string/hud_drag_button_description"
             android:focusable="true"
@@ -35,7 +35,7 @@
         <TextView
             android:id="@+id/btnVoteNegative"
             android:layout_width="48dp"
-            android:layout_height="match_parent"
+            android:layout_height="48dp"
             android:background="@android:color/transparent"
             android:clickable="true"
             android:contentDescription="@string/hud_report_button_description"
@@ -45,87 +45,6 @@
             android:text="👎"
             android:textColor="@color/white"
             android:textSize="18sp"
-            android:textStyle="bold" />
-
-    </LinearLayout>
-
-    <!-- Selector de categorías de error al tocar el reporte -->
-    <LinearLayout
-        android:id="@+id/layoutErrorCategories"
-        android:layout_width="48dp"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
-        android:background="@drawable/bg_debug_tag"
-        android:orientation="vertical"
-        android:padding="2dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/tvErrorPrompt"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:text="🚨 (5s)"
-            android:textColor="@color/status_inactive"
-            android:textSize="8sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnCategoryCancel"
-            android:layout_width="match_parent"
-            android:layout_height="18dp"
-            android:layout_marginTop="1dp"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="✕"
-            android:textColor="@color/text_secondary"
-            android:textSize="9sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnCategoryFare"
-            android:layout_width="match_parent"
-            android:layout_height="24dp"
-            android:layout_marginTop="2dp"
-            android:background="@drawable/bg_btn_feedback_negative"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:text="💵\nTarifa"
-            android:textColor="@color/white"
-            android:textSize="8sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnCategoryRoute"
-            android:layout_width="match_parent"
-            android:layout_height="24dp"
-            android:layout_marginTop="2dp"
-            android:background="@drawable/bg_btn_feedback_negative"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:text="📍\nKm"
-            android:textColor="@color/white"
-            android:textSize="8sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnCategoryFrozen"
-            android:layout_width="match_parent"
-            android:layout_height="24dp"
-            android:layout_marginTop="2dp"
-            android:background="@drawable/bg_btn_feedback_negative"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:text="❄️\nPegado"
-            android:textColor="@color/white"
-            android:textSize="8sp"
             android:textStyle="bold" />
 
     </LinearLayout>

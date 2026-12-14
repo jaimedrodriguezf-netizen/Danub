@@ -66,11 +66,9 @@ Evaluates real take-home earnings:
 - The bubble is split into two touch zones inside the same green-outlined capsule:
   - **Left drag handle (≡):** drag it to move the HUD; a tap shows the monitoring status toast and triggers an immediate scan.
   - **Right report control (👎):** always visible, whether an offer is on screen or not.
-- Tapping the report control while an offer is active opens the error-category panel (💵 Tarifa, 📍 Km, ❄️ Pegado, plus Cancelar).
-- Tapping the report control when no offer is active opens the manual feedback form in Ajustes.
-- A report is sent **only** when the driver taps a category. Tapping the report control again keeps the panel open, and the panel closes itself after 5 seconds without sending anything, so a stray tap never creates a synthetic report.
+- Tapping the report control captures the current screen and creates the Supabase feedback immediately, with no category prompt or extra panel; the screenshot is the evidence analyzed afterwards. The button is disabled while the request is in flight so a repeated tap cannot duplicate the report.
 - While the report is in flight the control shows ⏳. It shows ✓ only after Supabase confirms the feedback row was stored, then returns to 👎. If the device is offline or the send fails, it shows 💾 and queues the report locally instead of claiming it was sent.
 - Long-pressing the report control opens the manual feedback form in Ajustes.
-- Each sent report carries the stabilized OCR evaluation, the raw OCR text and a screenshot to Supabase for analysis.
+- Each sent report carries the fresh screenshot, the stabilized OCR evaluation and the raw OCR text to Supabase for analysis.
 
 > Conflicting double readings inside the OCR service are stabilized locally and are **not** filed to Supabase: `feedback_reports` contains human reports only.

@@ -35,12 +35,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import com.google.gson.Gson
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import kotlin.coroutines.resume
 
 class OverlayManager(context: Context) {
 
@@ -64,18 +66,6 @@ class OverlayManager(context: Context) {
     private var hudBubble: LinearLayout? = null
     private var btnHudDrag: TextView? = null
     private var btnVoteNegative: TextView? = null
-
-    // Error Category Chips & Auto-submit
-    private var layoutErrorCategories: View? = null
-    private var tvErrorPrompt: TextView? = null
-    private var btnCategoryFare: TextView? = null
-    private var btnCategoryRoute: TextView? = null
-    private var btnCategoryFrozen: TextView? = null
-    private var btnCategoryCancel: TextView? = null
-    private var errorCountdownRunnable: Runnable? = null
-    private var countdownSeconds = 5
-    // Offer sequence for which the category panel was opened: never report against another offer.
-    private var errorPanelOfferSequence: Long = -1L
 
     @Volatile
     private var lastEvaluation: TripEvaluation? = null
@@ -129,12 +119,6 @@ class OverlayManager(context: Context) {
         hudBubble = hudView?.findViewById(R.id.hudBubble)
         btnHudDrag = hudView?.findViewById(R.id.btnHudDrag)
         btnVoteNegative = hudView?.findViewById(R.id.btnVoteNegative)
-        layoutErrorCategories = hudView?.findViewById(R.id.layoutErrorCategories)
-        tvErrorPrompt = hudView?.findViewById(R.id.tvErrorPrompt)
-        btnCategoryFare = hudView?.findViewById(R.id.btnCategoryFare)
-        btnCategoryRoute = hudView?.findViewById(R.id.btnCategoryRoute)
-        btnCategoryFrozen = hudView?.findViewById(R.id.btnCategoryFrozen)
-        btnCategoryCancel = hudView?.findViewById(R.id.btnCategoryCancel)
 
         // Only the small drag handle moves the HUD; a tap there re-scans the screen.
         attachDragAndClick(btnHudDrag) {
@@ -147,23 +131,6 @@ class OverlayManager(context: Context) {
         btnVoteNegative?.setOnLongClickListener {
             openManualFeedbackDialog()
             true
-        }
-
-        btnCategoryFare?.setOnClickListener {
-            reportCategory("FARE_MISREAD", "VOTE_NEGATIVE (Tarifa errónea o cálculo distorsionado)")
-        }
-
-        btnCategoryRoute?.setOnClickListener {
-            reportCategory("ROUTE_MISREAD", "VOTE_NEGATIVE (Distancia o tiempo erróneo)")
-        }
-
-        btnCategoryFrozen?.setOnClickListener {
-            reportCategory("FROZEN_HUD", "VOTE_NEGATIVE (HUD congelado o pantalla vieja)")
-        }
-
-        btnCategoryCancel?.setOnClickListener {
-            cancelErrorCountdown()
-            Toast.makeText(appContext, "Reporte cancelado", Toast.LENGTH_SHORT).show()
         }
 
         val density = appContext.resources.displayMetrics.density
@@ -547,7 +514,6 @@ class OverlayManager(context: Context) {
             }
 
             // El contorno verde sigue indicando lectura activa; el reporte permanece visible.
-            cancelErrorCountdown()
             btnVoteNegative?.text = HudStatusBubbleIcon.iconWhileOfferActive()
             btnVoteNegative?.visibility = View.VISIBLE
             hudView?.visibility = View.VISIBLE
@@ -570,7 +536,6 @@ class OverlayManager(context: Context) {
         activeCardBounds = null
         currentPendingIntent = null
         // Retain lastEvaluation so sendQuickFeedback still attaches the trip evaluation if tapped
-        cancelErrorCountdown()
         cardBorderOverlay.hideCardBorder()
         offerDismissRunnable?.let { mainHandler.removeCallbacks(it) }
         offerDismissRunnable = null
@@ -597,7 +562,6 @@ class OverlayManager(context: Context) {
                 isOfferActive = false
                 activeCardBounds = null
                 cardBorderOverlay.hideCardBorder()
-                cancelErrorCountdown()
                 hudView?.visibility = View.GONE
                 btnVoteNegative?.visibility = View.GONE
             }
@@ -631,18 +595,24 @@ class OverlayManager(context: Context) {
             btnHudDrag?.text = HudStatusBubbleIcon.dragHandleIcon()
             btnVoteNegative?.text = HudStatusBubbleIcon.reportIcon()
             btnVoteNegative?.visibility = View.VISIBLE
-            cancelErrorCountdown()
             hudView?.visibility = View.VISIBLE
         }
     }
 
-    private fun onReportControlTap() {
-        if (isOfferActive) {
-            promptErrorCategory()
-        } else {
-            // Sin oferta activa no hay evaluación que disputar: se abre el reporte manual.
-            openManualFeedbackDialog()
+    private suspend fun captureReportScreenshot(): ByteArray? = suspendCancellableCoroutine { continuation ->
+        ScreenOcrService.captureCurrentScreenshot { bytes ->
+            if (continuation.isActive) continuation.resume(bytes)
         }
+    }
+
+    private fun onReportControlTap() {
+        // A single tap captures the current screen and creates the Supabase feedback directly;
+        // the screenshot is the evidence we analyze. Long-press still opens the manual form.
+        sendQuickFeedback(
+            isPositive = false,
+            errorCategory = "GENERAL_BUG",
+            driverNotes = "VOTE_NEGATIVE (Reporte desde botón flotante)"
+        )
     }
 
     private fun openManualFeedbackDialog() {
@@ -657,51 +627,6 @@ class OverlayManager(context: Context) {
         }
     }
 
-    private fun reportCategory(errorCategory: String, driverNotes: String) {
-        if (!isOfferActive || offerSequence != errorPanelOfferSequence) {
-            // The offer the panel was opened for is gone: never report against a different offer.
-            cancelErrorCountdown()
-            Toast.makeText(appContext, "⚠️ La oferta cambió · reporte cancelado", Toast.LENGTH_SHORT).show()
-            return
-        }
-        cancelErrorCountdown()
-        sendQuickFeedback(isPositive = false, errorCategory = errorCategory, driverNotes = driverNotes)
-    }
-
-    private fun promptErrorCategory() {
-        if (layoutErrorCategories?.visibility == View.VISIBLE) {
-            // Un toque repetido no debe enviar el reporte: se mantiene la elección explícita.
-            return
-        }
-
-        errorPanelOfferSequence = offerSequence
-        layoutErrorCategories?.visibility = View.VISIBLE
-        countdownSeconds = ErrorPanelAutoClose.CLOSE_AFTER_SECONDS
-        tvErrorPrompt?.text = ErrorPanelAutoClose.promptText(countdownSeconds)
-
-        val runnable = object : Runnable {
-            override fun run() {
-                countdownSeconds--
-                if (countdownSeconds > 0) {
-                    tvErrorPrompt?.text = ErrorPanelAutoClose.promptText(countdownSeconds)
-                    mainHandler.postDelayed(this, 1000L)
-                } else {
-                    // Sin categoría elegida no hay reporte: el panel solo se cierra.
-                    cancelErrorCountdown()
-                }
-            }
-        }
-        errorCountdownRunnable = runnable
-        mainHandler.postDelayed(runnable, 1000L)
-    }
-
-    private fun cancelErrorCountdown() {
-        errorCountdownRunnable?.let { mainHandler.removeCallbacks(it) }
-        errorCountdownRunnable = null
-        errorPanelOfferSequence = -1L
-        layoutErrorCategories?.visibility = View.GONE
-    }
-
     private fun sendQuickFeedback(
         isPositive: Boolean,
         errorCategory: String? = null,
@@ -709,7 +634,6 @@ class OverlayManager(context: Context) {
     ) {
         val eval = lastEvaluation
         val ocrText = ScreenOcrService.latestOcrText.ifEmpty { eval?.offer?.rawText ?: "Sin texto OCR" }
-        val jpegBytes = ScreenOcrService.latestScreenshotJpeg
 
         val currentScreenState = when {
             isOfferActive && eval != null -> "OFFER_ACTIVE"
@@ -731,12 +655,14 @@ class OverlayManager(context: Context) {
         btnVoteNegative?.text = ReportAckPolicy.iconFor(delivered = null)
 
         overlayScope.launch {
+            var jpegBytes: ByteArray? = ScreenOcrService.latestScreenshotJpeg
             try {
                 val prefs = appContext.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
                 val supabaseUrl = prefs.getString(MainActivity.KEY_SUPABASE_URL, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_URL
                 val supabaseKey = prefs.getString(MainActivity.KEY_SUPABASE_KEY, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_KEY
                 val client = SupabaseClient(SupabaseConfig(supabaseUrl, supabaseKey))
 
+                jpegBytes = captureReportScreenshot() ?: jpegBytes
                 var screenshotUrl: String? = null
                 if (jpegBytes != null && jpegBytes.isNotEmpty()) {
                     val fileName = "report_${if (isPositive) "pos" else "neg"}_${UUID.randomUUID()}.jpg"
