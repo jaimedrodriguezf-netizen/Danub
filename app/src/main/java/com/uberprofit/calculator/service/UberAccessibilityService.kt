@@ -9,7 +9,10 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.uberprofit.calculator.data.remote.DriverHistoryRuntimeHolder
 import com.uberprofit.calculator.domain.OfferCardAnchorValidator
+import com.uberprofit.calculator.domain.OfferStabilizer
+import com.uberprofit.calculator.domain.TripEvaluation
 import com.uberprofit.calculator.domain.TripProfitabilityCalculator
 import com.uberprofit.calculator.ui.MainActivity
 import com.uberprofit.calculator.ui.OverlayManager
@@ -27,6 +30,7 @@ class UberAccessibilityService : AccessibilityService() {
 
     private val calculator = TripProfitabilityCalculator()
     private val anchorValidator = OfferCardAnchorValidator()
+    private val screenTextClassifier = OcrScreenClassifier(anchorValidator)
     private val stateEvaluator = UberAppStateEvaluator()
     private val offerPresencePolicy = UberOfferPresencePolicy()
     private lateinit var overlayManager: OverlayManager
@@ -152,9 +156,7 @@ class UberAccessibilityService : AccessibilityService() {
                 // Uber card over another app is not mistaken for absence.
                 if (evaluateOfferDismissal() && overlayManager.isOfferActive) {
                     com.uberprofit.calculator.util.AppLogger.i(TAG, "👆 Clic de usuario: tarjeta ausente en todas las ventanas -> Descartando overlay en 0ms")
-                    stopCardWatchdog()
-                    ScreenOcrService.clearActiveCardBounds()
-                    overlayManager.clearOfferEvaluation()
+                    releaseOfferOverlay("Clic de usuario: tarjeta ausente en todas las ventanas")
                 }
             }
         }
@@ -213,18 +215,12 @@ class UberAccessibilityService : AccessibilityService() {
                                                    (lower.contains("iniciar") && (lower.contains("viaje") || lower.contains("uber"))) ||
                                                    (lower.contains("navegar") && lower.contains("destino"))
 
-                                val isCompletedTrip = lower.contains("calificar al usuario") ||
-                                                      (lower.contains("calificar") && (lower.contains("viaje") || lower.contains("usuario"))) ||
-                                                      lower.contains("recibiste") ||
-                                                      lower.contains("cómo te fue con") ||
-                                                      lower.contains("como te fue con") ||
-                                                      lower.contains("cobro al usuario") ||
-                                                      lower.contains("cobro en efectivo")
+                                val isCompletedTrip = screenTextClassifier.classify(fullText).isCompletedScreen
 
-                                if (hasOffer) {
-                                    ScreenOcrService.requestImmediateScan()
-                                    processExtractedOfferText(fullText, "PANTALLA (ROOT)")
-                                } else if (isCompletedTrip) {
+                                // A summary/rating screen still prints the offer wording, the
+                                // category and the metrics, so the completion marker decides
+                                // first (D1/D4): otherwise the finished trip is treated as an offer.
+                                if (isCompletedTrip) {
                                     ScreenOcrService.notifyTripCompletedDetected()
                                     overlayManager.updateStatus(
                                         status = "🏁 VIAJE COMPLETADO",
@@ -232,6 +228,9 @@ class UberAccessibilityService : AccessibilityService() {
                                         source = "UBER",
                                         message = "Viaje finalizado"
                                     )
+                                } else if (hasOffer) {
+                                    ScreenOcrService.requestImmediateScan()
+                                    processExtractedOfferText(fullText, "PANTALLA (ROOT)")
                                 } else if (isActiveTrip) {
                                     ScreenOcrService.notifyInTripDetected()
                                     overlayManager.updateStatus(
@@ -282,9 +281,7 @@ class UberAccessibilityService : AccessibilityService() {
                                     if (overlayManager.isOfferActive || ScreenOcrService.getActiveCardBounds() != null) {
                                         com.uberprofit.calculator.util.AppLogger.i(TAG, "🏁 Pantalla de estado Uber activa sin tarjeta -> Descartando overlay en 0ms")
                                         clearOfferJob?.cancel()
-                                        stopCardWatchdog()
-                                        ScreenOcrService.clearActiveCardBounds()
-                                        overlayManager.clearOfferEvaluation()
+                                        releaseOfferOverlay("Pantalla de estado Uber sin tarjeta")
                                     }
 
                                     when {
@@ -382,6 +379,7 @@ class UberAccessibilityService : AccessibilityService() {
                     // Valid offer detected on screen or floating widget!
                     clearOfferJob?.cancel()
                     overlayManager.showOfferEvaluation(evaluation, sourceBadge)
+                    publishOfferToTripFlow(evaluation)
 
                     com.uberprofit.calculator.util.AppLogger.i(
                         "ACCESSIBILITY",
@@ -522,7 +520,7 @@ class UberAccessibilityService : AccessibilityService() {
         clearOfferJob?.cancel()
         clearOfferJob = serviceScope.launch {
             delay(DISMISS_GRACE_PERIOD_MS)
-            overlayManager.clearOfferEvaluation()
+            releaseOfferOverlay("Clear programado de oferta")
             lastProcessedText = ""
         }
     }
@@ -543,8 +541,8 @@ class UberAccessibilityService : AccessibilityService() {
                     missingCardConsecutiveChecks++
                     if (missingCardConsecutiveChecks >= 2) { // 2 checks x 400ms = 800ms
                         com.uberprofit.calculator.util.AppLogger.i(TAG, "🏁 Watchdog: Tarjeta ausente en todas las ventanas tras ${missingCardConsecutiveChecks * 400}ms -> Removiendo marco y HUD")
-                        ScreenOcrService.clearActiveCardBounds()
-                        overlayManager.clearOfferEvaluation()
+                        // El watchdog se detiene a sí mismo: no debe cancelar su propia corrutina.
+                        releaseOfferOverlay("Watchdog: tarjeta ausente en todas las ventanas", stopWatchdog = false)
                         missingCardConsecutiveChecks = 0
                         break
                     }
@@ -641,6 +639,38 @@ class UberAccessibilityService : AccessibilityService() {
         missingCardConsecutiveChecks = 0
     }
 
+    /**
+     * Single release path for every external dismissal of the offer overlay: the accessibility
+     * dismiss click, the card watchdog, the idle status screen, the scheduled clear and the
+     * immediate dismiss requests all end here, so the HUD/overlay cleanup and the stabilizer
+     * segment release can never drift apart.
+     *
+     * Clearing the overlay alone left the OfferStabilizer holding the previous card, so the next
+     * similar card was retained (never shown nor published) for the rest of the offer window and
+     * the OCR throttle kept its active-offer state forever.
+     */
+    private fun releaseOfferOverlay(reason: String, stopWatchdog: Boolean = true) {
+        if (stopWatchdog) stopCardWatchdog()
+        ScreenOcrService.clearActiveCardBounds()
+        overlayManager.clearOfferEvaluation()
+        OfferStabilizer.signalExternalDismissal()
+        com.uberprofit.calculator.util.AppLogger.d(TAG, "🔓 Oferta liberada: $reason")
+    }
+
+    /**
+     * Records an offer seen by the accessibility path in the single trip state machine and in the
+     * private history flow (D1). Without this, a card detected only here never reached the state
+     * machine, so its trip completed with `estimated_pay = 0` and `profit_category = 'UNKNOWN'` on
+     * the legacy public table.
+     *
+     * The runtime drops a card the OCR path already published, so the card is pinned and captured
+     * once even when both paths see it. HUD/overlay appearance is untouched.
+     */
+    private fun publishOfferToTripFlow(evaluation: TripEvaluation) {
+        ScreenOcrService.notifyOfferDetected(evaluation)
+        DriverHistoryRuntimeHolder.current()?.onOfferPublished(evaluation, isUpgrade = false)
+    }
+
     private fun processExtractedOfferText(text: String, sourceBadge: String) {
         if (text.isBlank()) return
         if (text == lastProcessedText && overlayManager.isOfferActive) return
@@ -656,6 +686,7 @@ class UberAccessibilityService : AccessibilityService() {
                 val evaluation = calculator.evaluateOfferText(text, costConfig, safetyGuard)
 
                 overlayManager.showOfferEvaluation(evaluation, sourceBadge)
+                publishOfferToTripFlow(evaluation)
                 scheduleOfferClear()
 
                 com.uberprofit.calculator.util.AppLogger.i(
@@ -746,21 +777,10 @@ class UberAccessibilityService : AccessibilityService() {
         val combined = directTexts.joinToString(" ").lowercase()
         if (combined.isBlank()) return false
 
-        val hasOffer = hasOfferKeyword(combined)
-        if (hasOffer) {
-            ScreenOcrService.triggerBurstMode(durationMs = 2500L)
-            ScreenOcrService.requestImmediateScan()
-            return true
-        }
-
-        val isCompletedTrip = combined.contains("calificar al usuario") ||
-                              (combined.contains("calificar") && (combined.contains("viaje") || combined.contains("usuario"))) ||
-                              combined.contains("recibiste") ||
-                              combined.contains("cómo te fue con") ||
-                              combined.contains("como te fue con") ||
-                              combined.contains("cobro al usuario") ||
-                              combined.contains("cobro en efectivo")
-        if (isCompletedTrip) {
+        // A summary/rating/cash-collection screen still carries the offer keywords, so the
+        // completion marker is evaluated first (D1/D4) instead of after the offer fast-path.
+        val classification = screenTextClassifier.classify(combined)
+        if (classification.isCompletedScreen) {
             ScreenOcrService.notifyTripCompletedDetected()
             overlayManager.updateStatus(
                 status = "🏁 VIAJE COMPLETADO",
@@ -768,6 +788,13 @@ class UberAccessibilityService : AccessibilityService() {
                 source = "UBER",
                 message = "Viaje finalizado"
             )
+            return true
+        }
+
+        val hasOffer = classification.isOffer || hasOfferKeyword(combined)
+        if (hasOffer) {
+            ScreenOcrService.triggerBurstMode(durationMs = 2500L)
+            ScreenOcrService.requestImmediateScan()
             return true
         }
 
@@ -1237,7 +1264,9 @@ class UberAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {
         clearOfferJob?.cancel()
         overlayManager.setUberForeground(false)
-        overlayManager.clearOfferEvaluation()
+        // Interruption drops the card from screen without passing through the stabilizer, so the
+        // segment must be released here too or the next similar card is retained forever (D2).
+        releaseOfferOverlay("onInterrupt")
     }
 
     override fun onDestroy() {
@@ -1245,9 +1274,7 @@ class UberAccessibilityService : AccessibilityService() {
         isAccessibilityRunning = false
         if (activeInstance == this) activeInstance = null
         clearOfferJob?.cancel()
-        stopCardWatchdog()
-        ScreenOcrService.clearActiveCardBounds()
-        overlayManager.clearOfferEvaluation()
+        releaseOfferOverlay("onDestroy")
         overlayManager.setUberForeground(false)
         serviceScope.cancel()
     }
@@ -1350,10 +1377,8 @@ class UberAccessibilityService : AccessibilityService() {
         fun requestImmediateDismiss(reason: String = "Llamada externa") {
             com.uberprofit.calculator.util.AppLogger.d(TAG, "requestImmediateDismiss: $reason")
             activeInstance?.let { service ->
-                service.stopCardWatchdog()
                 service.clearOfferJob?.cancel()
-                ScreenOcrService.clearActiveCardBounds()
-                service.overlayManager.clearOfferEvaluation()
+                service.releaseOfferOverlay("requestImmediateDismiss: $reason")
             }
         }
 

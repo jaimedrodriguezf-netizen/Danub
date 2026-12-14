@@ -418,6 +418,59 @@ class OfferCardAnchorValidatorTest {
     }
 
     @Test
+    fun testAcceptsCroppedCardWithLostFareGlyphButCurrencyDistanceAndDuration() {
+        // Cause 4 (D4): the camera/ROI crop lost the "$" glyph on the fare line, the card has no
+        // "Aceptar" and no vehicle badge. Currency (estimated rate), distance and duration remain,
+        // which is unambiguous trip evidence.
+        val text = """
+            3.85
+            ${'$'}0.30/km
+            5.2 km
+            14 min
+        """.trimIndent()
+        assertTrue(
+            "Debe aceptar tarjeta recortada con divisa, distancia y duración aunque falte el glifo de la tarifa",
+            validator.isOfferCardPresent(text)
+        )
+    }
+
+    @Test
+    fun testAcceptsCardWithCroppedActionButtonWhenVehicleAndTwoMetricsPresent() {
+        // Cause 4 (D4): "Aceptar" cropped out of the frame; vehicle badge plus both metrics remain.
+        val text = """
+            UberX
+            5.2 km
+            14 min
+        """.trimIndent()
+        assertTrue(
+            "Debe aceptar tarjeta con categoría y dos métricas aunque el botón Aceptar esté recortado",
+            validator.isOfferCardPresent(text)
+        )
+    }
+
+    @Test
+    fun testStillRejectsCardWithoutMetrics() {
+        // The new tolerance must not weaken the rule that a card needs metrics.
+        assertFalse(
+            "Debe rechazar tarjeta con tarifa pero sin métricas de viaje",
+            validator.isOfferCardPresent("14.50\n${'$'}0.35/km (estimado)")
+        )
+        assertFalse(
+            "Debe rechazar tarjeta con vehículo y tarifa pero sin métricas de viaje",
+            validator.isOfferCardPresent("UberX\n${'$'}14.50")
+        )
+    }
+
+    @Test
+    fun testStillRejectsCardWithoutPayEvidence() {
+        // The new tolerance must not weaken the rule that a card needs pay/currency evidence.
+        assertFalse(
+            "Debe rechazar métricas de viaje sin ninguna evidencia de pago",
+            validator.isOfferCardPresent("5.2 km\n14 min\nA 6 min (1.8 km)")
+        )
+    }
+
+    @Test
     fun testIncomingTripBannerVsRadarHeaderWithWhitespace() {
         assertTrue(
             "Debe aceptar notificación entrante explícita de solicitud de viaje",

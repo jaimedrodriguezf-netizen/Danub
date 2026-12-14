@@ -62,7 +62,6 @@ class OverlayManager(context: Context) {
 
     // Views inside HUD (Retained solely for the transparent floating report button & error categories)
     private var hudRootContainer: LinearLayout? = null
-    private var btnDanubStatus: TextView? = null
     private var btnVoteNegative: TextView? = null
 
     // Error Category Chips & Auto-submit
@@ -74,8 +73,6 @@ class OverlayManager(context: Context) {
     private var btnCategoryCancel: TextView? = null
     private var errorCountdownRunnable: Runnable? = null
     private var countdownSeconds = 5
-    // Oferta para la que se abrió el selector: evita reportar contra una oferta distinta.
-    private var errorPanelOfferSequence: Long = -1L
 
     @Volatile
     private var lastEvaluation: TripEvaluation? = null
@@ -126,7 +123,6 @@ class OverlayManager(context: Context) {
         hudView = inflater.inflate(R.layout.overlay_unified_hud, null)
 
         hudRootContainer = hudView?.findViewById(R.id.hudRootContainer)
-        btnDanubStatus = hudView?.findViewById(R.id.btnDanubStatus)
         btnVoteNegative = hudView?.findViewById(R.id.btnVoteNegative)
         layoutErrorCategories = hudView?.findViewById(R.id.layoutErrorCategories)
         tvErrorPrompt = hudView?.findViewById(R.id.tvErrorPrompt)
@@ -136,34 +132,57 @@ class OverlayManager(context: Context) {
         btnCategoryCancel = hudView?.findViewById(R.id.btnCategoryCancel)
 
         attachDragAndClick(hudView)
-
-        // Control de estado: independiente del reporte, sigue respondiendo durante una oferta.
-        attachDragAndClick(btnDanubStatus) {
-            Toast.makeText(appContext, STATUS_ACTIVE_TOAST, Toast.LENGTH_SHORT).show()
-            com.uberprofit.calculator.service.ScreenOcrService.requestImmediateScan()
+        attachDragAndClick(btnVoteNegative) {
+            if (isOfferActive) {
+                promptErrorCategory()
+            } else {
+                Toast.makeText(appContext, "🟢 Danub activo · Monitoreando viajes", Toast.LENGTH_SHORT).show()
+                com.uberprofit.calculator.service.ScreenOcrService.requestImmediateScan()
+            }
         }
 
-        // El reporte usa click nativo: un solo toque siempre responde (antes el gesto de arrastre
-        // del HUD consumía el toque y había que presionar varias veces).
-        btnVoteNegative?.setOnClickListener { onReportControlTap() }
-        btnVoteNegative?.setOnLongClickListener {
-            openManualFeedbackDialog()
+        val openFeedbackDialog = View.OnLongClickListener {
+            try {
+                val intent = Intent(appContext, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra("OPEN_FEEDBACK_DIALOG", true)
+                }
+                appContext.startActivity(intent)
+            } catch (e: Exception) {
+                // Ignore
+            }
             true
         }
+        btnVoteNegative?.setOnLongClickListener(openFeedbackDialog)
 
-        btnCategoryFare?.setOnClickListener {
-            reportCategory("FARE_MISREAD", "VOTE_NEGATIVE (Tarifa errónea o cálculo distorsionado)")
+        attachDragAndClick(btnCategoryFare) {
+            cancelErrorCountdown()
+            sendQuickFeedback(
+                isPositive = false,
+                errorCategory = "FARE_MISREAD",
+                driverNotes = "VOTE_NEGATIVE (Tarifa errónea o cálculo distorsionado)"
+            )
         }
 
-        btnCategoryRoute?.setOnClickListener {
-            reportCategory("ROUTE_MISREAD", "VOTE_NEGATIVE (Distancia o tiempo erróneo)")
+        attachDragAndClick(btnCategoryRoute) {
+            cancelErrorCountdown()
+            sendQuickFeedback(
+                isPositive = false,
+                errorCategory = "ROUTE_MISREAD",
+                driverNotes = "VOTE_NEGATIVE (Distancia o tiempo erróneo)"
+            )
         }
 
-        btnCategoryFrozen?.setOnClickListener {
-            reportCategory("FROZEN_HUD", "VOTE_NEGATIVE (HUD congelado o pantalla vieja)")
+        attachDragAndClick(btnCategoryFrozen) {
+            cancelErrorCountdown()
+            sendQuickFeedback(
+                isPositive = false,
+                errorCategory = "FROZEN_HUD",
+                driverNotes = "VOTE_NEGATIVE (HUD congelado o pantalla vieja)"
+            )
         }
 
-        btnCategoryCancel?.setOnClickListener {
+        attachDragAndClick(btnCategoryCancel) {
             cancelErrorCountdown()
             Toast.makeText(appContext, "Reporte cancelado", Toast.LENGTH_SHORT).show()
         }
@@ -173,9 +192,9 @@ class OverlayManager(context: Context) {
         val savedX = prefs.getInt(KEY_HUD_POS_X, -1)
         val savedY = prefs.getInt(KEY_HUD_POS_Y, -1)
         val initialPos = OverlayCoordinateCalculator.resolvePosition(savedX, savedY, density)
-        val hudWidthPx = (HUD_WINDOW_WIDTH_DP * density).toInt()
+        val dockWidthPx = (52 * density).toInt()
         val params = WindowManager.LayoutParams(
-            hudWidthPx,
+            dockWidthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
@@ -193,9 +212,7 @@ class OverlayManager(context: Context) {
             hudView?.alpha = 1.0f
             isHudAttached = true
             if (isBotActive && !isOfferActive) {
-                btnDanubStatus?.text = STATUS_ACTIVE_ICON
-                btnDanubStatus?.visibility = View.VISIBLE
-                btnVoteNegative?.text = REPORT_ICON
+                btnVoteNegative?.text = HudStatusBubbleIcon.ACTIVE
                 btnVoteNegative?.visibility = View.VISIBLE
             }
             updateModeBorder()
@@ -203,7 +220,6 @@ class OverlayManager(context: Context) {
         } catch (e: Exception) {
             isHudAttached = false
             com.uberprofit.calculator.util.AppLogger.e("HUD", "Error al añadir ventana flotante: ${e.javaClass.simpleName} - ${e.message}")
-            e.printStackTrace()
         }
     }
 
@@ -239,7 +255,7 @@ class OverlayManager(context: Context) {
                         com.uberprofit.calculator.util.AppLogger.i("HUD", "Ventana flotante recentrada en pantalla (x=${params.x}, y=${params.y}) ✅")
                     }
                 } catch (e: Exception) {
-                    e.printStackTrace()
+                    com.uberprofit.calculator.util.AppLogger.w("HUD", "No se pudo recentrar la burbuja: ${e.javaClass.simpleName} - ${e.message}")
                 }
             }
         }
@@ -279,10 +295,8 @@ class OverlayManager(context: Context) {
                     if (isDragging || Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop) {
                         isDragging = true
                         val metrics = appContext.resources.displayMetrics
-                        val viewW = hudView?.width?.takeIf { it > 0 }
-                            ?: (HUD_WINDOW_WIDTH_DP * metrics.density).toInt()
-                        val viewH = hudView?.height?.takeIf { it > 0 }
-                            ?: (HUD_REPORT_BUTTON_SIZE_DP * metrics.density).toInt()
+                        val viewW = (52 * metrics.density).toInt()
+                        val viewH = hudView?.height?.takeIf { it > 0 } ?: (140 * metrics.density).toInt()
                         val minTop = (28 * metrics.density).toInt()
                         val minBottom = (48 * metrics.density).toInt()
 
@@ -302,7 +316,7 @@ class OverlayManager(context: Context) {
                         try {
                             windowManager.updateViewLayout(hudView, params)
                         } catch (e: Exception) {
-                            AppLogger.w("HUD", "No se pudo mover el HUD: ${e.javaClass.simpleName} - ${e.message}")
+                            com.uberprofit.calculator.util.AppLogger.w("HUD", "No se pudo actualizar la posicion de la burbuja: ${e.javaClass.simpleName} - ${e.message}")
                         }
                     }
                     true
@@ -331,9 +345,8 @@ class OverlayManager(context: Context) {
         view.getLocationOnScreen(location)
         val left = location[0]
         val top = location[1]
-        val density = appContext.resources.displayMetrics.density
-        val width = view.width.takeIf { it > 0 } ?: (HUD_WINDOW_WIDTH_DP * density).toInt()
-        val height = view.height.takeIf { it > 0 } ?: (HUD_REPORT_BUTTON_SIZE_DP * density).toInt()
+        val width = (52 * appContext.resources.displayMetrics.density).toInt()
+        val height = view.height.takeIf { it > 0 } ?: (140 * appContext.resources.displayMetrics.density).toInt()
         return Rect(left, top, left + width, top + height)
     }
 
@@ -527,43 +540,33 @@ class OverlayManager(context: Context) {
                 requestStackRefresh = decision.refreshStacking
             )
 
-            // 2. Posiciona los dos controles (estado + reporte) sobre la tarjeta de oferta,
-            //    sin salirse de la pantalla ni tapar el panel de categorías.
+            // 2. La burbuja se queda en su posición flotante fija: nunca entra al recuadro
+            //    de la tarjeta, porque el OCR excluye su rectángulo y dejaría de leer la tarjeta.
             hudLayoutParams?.let { params ->
-                val screenMetrics = appContext.resources.displayMetrics
-                val hudWidthPx = (HUD_WINDOW_WIDTH_DP * density).toInt()
-                val hudCollapsedHeightPx = (HUD_REPORT_BUTTON_SIZE_DP * density).toInt()
-                val placement = OverlayCoordinateCalculator.clampPosition(
-                    x = resolvedBounds.left,
-                    y = resolvedBounds.top - hudCollapsedHeightPx - (8 * density).toInt(),
-                    hudWidth = hudWidthPx,
-                    hudHeight = hudCollapsedHeightPx,
-                    screenWidth = screenMetrics.widthPixels,
-                    screenHeight = screenMetrics.heightPixels,
-                    minTop = (24 * density).toInt(),
-                    minBottomMargin = (48 * density).toInt()
+                val prefs = appContext.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+                val savedX = prefs.getInt(KEY_HUD_POS_X, -1)
+                val savedY = prefs.getInt(KEY_HUD_POS_Y, -1)
+                val docked = OverlayCoordinateCalculator.resolvePosition(savedX, savedY, density)
+                val pos = HudBubblePlacement.offerPosition(
+                    dockedX = docked.x,
+                    dockedY = docked.y,
+                    cardBounds = resolvedBounds
                 )
-                params.width = hudWidthPx
+                params.width = (48 * density).toInt()
                 params.height = WindowManager.LayoutParams.WRAP_CONTENT
-                params.x = placement.x
-                params.y = placement.y
+                params.x = pos.x
+                params.y = pos.y
                 try {
                     windowManager.updateViewLayout(hudView, params)
                 } catch (e: Exception) {
-                    AppLogger.w("HUD", "No se pudo reposicionar el HUD sobre la oferta: ${e.javaClass.simpleName} - ${e.message}")
+                    AppLogger.w("HUD", "No se pudo reposicionar la burbuja sobre la oferta: ${e.javaClass.simpleName} - ${e.message}")
                 }
             }
 
-            if (decision.resetAutoDismissTimer) {
-                // Oferta nueva: el selector de la oferta anterior ya no aplica.
-                cancelErrorCountdown()
-            }
-            btnDanubStatus?.text = STATUS_ACTIVE_ICON
-            btnDanubStatus?.visibility = View.VISIBLE
+            // La burbuja sigue verde: el reporte vive adentro del indicador de estado activo.
+            btnVoteNegative?.text = HudStatusBubbleIcon.iconWhileOfferActive()
             btnVoteNegative?.visibility = View.VISIBLE
-            if (btnVoteNegative?.isEnabled != false) {
-                btnVoteNegative?.text = REPORT_ICON
-            }
+            layoutErrorCategories?.visibility = View.GONE
             hudView?.visibility = View.VISIBLE
         }
     }
@@ -593,7 +596,6 @@ class OverlayManager(context: Context) {
                 showFloatingBubble()
             } else {
                 hudView?.visibility = View.GONE
-                btnDanubStatus?.visibility = View.GONE
                 btnVoteNegative?.visibility = View.GONE
             }
         }
@@ -612,10 +614,7 @@ class OverlayManager(context: Context) {
                 isOfferActive = false
                 activeCardBounds = null
                 cardBorderOverlay.hideCardBorder()
-                // Un reporte pendiente no debe enviarse después de desactivar el bot.
-                cancelErrorCountdown()
                 hudView?.visibility = View.GONE
-                btnDanubStatus?.visibility = View.GONE
                 btnVoteNegative?.visibility = View.GONE
             }
         }
@@ -632,7 +631,7 @@ class OverlayManager(context: Context) {
             val pos = OverlayCoordinateCalculator.resolvePosition(savedX, savedY, density)
 
             hudLayoutParams?.let { params ->
-                params.width = (HUD_WINDOW_WIDTH_DP * density).toInt()
+                params.width = (48 * density).toInt()
                 params.height = WindowManager.LayoutParams.WRAP_CONTENT
                 params.x = pos.x
                 params.y = pos.y
@@ -645,45 +644,11 @@ class OverlayManager(context: Context) {
                 }
             }
 
-            btnDanubStatus?.text = STATUS_ACTIVE_ICON
-            btnDanubStatus?.visibility = View.VISIBLE
-            btnVoteNegative?.text = REPORT_ICON
+            btnVoteNegative?.text = HudStatusBubbleIcon.ACTIVE
             btnVoteNegative?.visibility = View.VISIBLE
-            cancelErrorCountdown()
+            layoutErrorCategories?.visibility = View.GONE
             hudView?.visibility = View.VISIBLE
         }
-    }
-
-    private fun onReportControlTap() {
-        if (isOfferActive) {
-            promptErrorCategory()
-        } else {
-            // Sin oferta activa no hay evaluación que disputar: se abre el reporte manual.
-            openManualFeedbackDialog()
-        }
-    }
-
-    private fun openManualFeedbackDialog() {
-        try {
-            val intent = Intent(appContext, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                putExtra("OPEN_FEEDBACK_DIALOG", true)
-            }
-            appContext.startActivity(intent)
-        } catch (_: Exception) {
-            // Ignore
-        }
-    }
-
-    private fun reportCategory(errorCategory: String, driverNotes: String) {
-        if (!isOfferActive || offerSequence != errorPanelOfferSequence) {
-            // La oferta original ya no está vigente: no se reporta contra otra oferta.
-            cancelErrorCountdown()
-            Toast.makeText(appContext, "⚠️ La oferta cambió · reporte cancelado", Toast.LENGTH_SHORT).show()
-            return
-        }
-        cancelErrorCountdown()
-        sendQuickFeedback(isPositive = false, errorCategory = errorCategory, driverNotes = driverNotes)
     }
 
     private fun promptErrorCategory() {
@@ -692,34 +657,19 @@ class OverlayManager(context: Context) {
             return
         }
 
-        errorPanelOfferSequence = offerSequence
         layoutErrorCategories?.visibility = View.VISIBLE
-        startErrorCountdown()
-    }
-
-    private fun startErrorCountdown() {
-        cancelCountdownTimer()
-        countdownSeconds = 5
-        tvErrorPrompt?.text = "🚨 ¿Qué falló? (Auto en 5s)"
+        countdownSeconds = ErrorPanelAutoClose.CLOSE_AFTER_SECONDS
+        tvErrorPrompt?.text = ErrorPanelAutoClose.promptText(countdownSeconds)
 
         val runnable = object : Runnable {
             override fun run() {
                 countdownSeconds--
                 if (countdownSeconds > 0) {
-                    tvErrorPrompt?.text = "🚨 ¿Qué falló? (Auto en ${countdownSeconds}s)"
+                    tvErrorPrompt?.text = ErrorPanelAutoClose.promptText(countdownSeconds)
                     mainHandler.postDelayed(this, 1000L)
                 } else {
-                    if (!isOfferActive || offerSequence != errorPanelOfferSequence) {
-                        // La oferta original ya no está vigente: no se auto-envía contra otra oferta.
-                        cancelErrorCountdown()
-                        return
-                    }
+                    // Sin categoría elegida no hay reporte: el panel solo se cierra.
                     cancelErrorCountdown()
-                    sendQuickFeedback(
-                        isPositive = false,
-                        errorCategory = "GENERAL_BUG",
-                        driverNotes = "VOTE_NEGATIVE (Auto-enviado sin especificar motivo)"
-                    )
                 }
             }
         }
@@ -727,14 +677,9 @@ class OverlayManager(context: Context) {
         mainHandler.postDelayed(runnable, 1000L)
     }
 
-    private fun cancelCountdownTimer() {
+    private fun cancelErrorCountdown() {
         errorCountdownRunnable?.let { mainHandler.removeCallbacks(it) }
         errorCountdownRunnable = null
-    }
-
-    private fun cancelErrorCountdown() {
-        cancelCountdownTimer()
-        errorPanelOfferSequence = -1L
         layoutErrorCategories?.visibility = View.GONE
     }
 
@@ -764,13 +709,13 @@ class OverlayManager(context: Context) {
 
         // Immediate visual response directly inside the HUD
         btnVoteNegative?.isEnabled = false
-        btnVoteNegative?.text = "✓"
+        btnVoteNegative?.text = HudStatusBubbleIcon.iconAfterReportAck()
 
         Toast.makeText(appContext, if (isPositive) "👍 Calificación registrada" else "🚨 Reporte registrado al instante", Toast.LENGTH_SHORT).show()
 
         mainHandler.postDelayed({
             btnVoteNegative?.isEnabled = true
-            btnVoteNegative?.text = REPORT_ICON
+            btnVoteNegative?.text = HudStatusBubbleIcon.ACTIVE
         }, 2000L)
 
         overlayScope.launch {
@@ -922,7 +867,7 @@ class OverlayManager(context: Context) {
                     }
                 }
             } catch (e: Exception) {
-                AppLogger.w("HUD", "No se pudo quitar el HUD de la pantalla: ${e.javaClass.simpleName} - ${e.message}")
+                AppLogger.w("HUD", "No se pudo quitar la burbuja de la pantalla: ${e.javaClass.simpleName} - ${e.message}")
             }
             isHudAttached = false
             hudView = null
@@ -950,7 +895,7 @@ class OverlayManager(context: Context) {
             try {
                 windowManager.removeView(hudView)
             } catch (e: Exception) {
-                AppLogger.w("HUD", "No se pudo remover el HUD al destruir: ${e.javaClass.simpleName} - ${e.message}")
+                AppLogger.w("HUD", "No se pudo remover la burbuja al destruir: ${e.javaClass.simpleName} - ${e.message}")
             }
             isHudAttached = false
         }
@@ -973,15 +918,6 @@ class OverlayManager(context: Context) {
 
         const val KEY_HUD_POS_X = "hud_pos_x"
         const val KEY_HUD_POS_Y = "hud_pos_y"
-
-        // Ancho de la ventana del HUD: aloja los dos controles (estado 38dp + 6dp + reporte 48dp = 92dp)
-        // más 2dp de holgura para el redondeo de densidad, así nunca se recorta el botón de reporte.
-        const val HUD_WINDOW_WIDTH_DP = 94
-        const val HUD_REPORT_BUTTON_SIZE_DP = 48
-
-        private const val STATUS_ACTIVE_ICON = "🟢"
-        private const val REPORT_ICON = "👎"
-        private const val STATUS_ACTIVE_TOAST = "🟢 Danub activo · Monitoreando viajes"
         private const val OFFER_AUTO_DISMISS_DELAY_MS = 10_000L
 
         @Volatile

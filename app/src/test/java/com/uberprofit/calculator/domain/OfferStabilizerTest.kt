@@ -172,6 +172,58 @@ class OfferStabilizerTest {
     }
 
     @Test
+    fun testExternalDismissalPublishesTheFollowingSimilarCardAgain() {
+        val card = createEvaluation(pay = 4.20, totalDist = 7.0, totalDur = 20)
+        val first = stabilizer.process(card, nowMs = 1000L)
+        assertTrue(first is StabilizationResult.Publish)
+
+        // El usuario descarta la tarjeta (clic de accesibilidad, watchdog, pantalla de estado...)
+        OfferStabilizer.signalExternalDismissal()
+
+        // La siguiente tarjeta similar llega 150 ms después: debe publicarse como oferta nueva
+        val afterDismissal = stabilizer.process(card, nowMs = 1150L)
+        assertTrue(
+            "Tras un descarte externo la siguiente tarjeta similar debe publicarse, no retenerse",
+            afterDismissal is StabilizationResult.Publish
+        )
+        val publish = afterDismissal as StabilizationResult.Publish
+        assertFalse("El primer frame del nuevo segmento no es una mejora de datos", publish.isUpgrade)
+        assertEquals(card, publish.evaluation)
+        assertEquals(card, stabilizer.currentBestEvaluation)
+    }
+
+    @Test
+    fun testDuplicateFrameWithoutDismissalStillRetains() {
+        val card = createEvaluation(pay = 4.20, totalDist = 7.0, totalDur = 20)
+        stabilizer.process(card, nowMs = 1000L)
+
+        val duplicate = stabilizer.process(card, nowMs = 1100L)
+
+        assertTrue(
+            "Un frame duplicado de una tarjeta aún visible debe seguir retenido",
+            duplicate is StabilizationResult.Retain
+        )
+        assertEquals(card, (duplicate as StabilizationResult.Retain).currentEvaluation)
+    }
+
+    @Test
+    fun testFramesAfterExternalDismissalRetainAgain() {
+        val card = createEvaluation(pay = 4.20, totalDist = 7.0, totalDur = 20)
+        stabilizer.process(card, nowMs = 1000L)
+        OfferStabilizer.signalExternalDismissal()
+
+        val republished = stabilizer.process(card, nowMs = 1100L)
+        assertTrue(republished is StabilizationResult.Publish)
+
+        // El segmento se cierra una sola vez: los frames siguientes vuelven a retener
+        val retained = stabilizer.process(card, nowMs = 1200L)
+        assertTrue(
+            "Tras el primer frame del nuevo segmento, la misma tarjeta debe retenerse otra vez",
+            retained is StabilizationResult.Retain
+        )
+    }
+
+    @Test
     fun testClearResetsAllState() {
         val eval = createEvaluation(pay = 4.50)
         stabilizer.process(eval, nowMs = 1000L)

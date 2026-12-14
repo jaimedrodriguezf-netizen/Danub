@@ -1,5 +1,6 @@
 package com.uberprofit.calculator.service
 
+import com.uberprofit.calculator.domain.OfferStabilizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -163,6 +164,44 @@ class OcrThrottlePolicyTest {
             isProcessing = false
         )
         assertTrue("Cuando hay una oferta activa, debe usar el intervalo adaptativo rápido de 1800ms", shouldProcess)
+    }
+    @Test
+    fun shouldResetStaleActiveOfferWhenTheOverlayWasDismissedExternally() {
+        policy.scanIntervalMs = 650L
+        policy.activeOfferScanIntervalMs = 1800L
+        policy.isOfferActive = true
+
+        // El overlay se descartó fuera del estabilizador (clic, watchdog, pantalla de estado...)
+        OfferStabilizer.signalExternalDismissal()
+
+        // 700 ms después: por cadencia de oferta activa (1800 ms) no tocaría, por cadencia en espera (650 ms) sí
+        val shouldProcess = policy.shouldProcess(
+            currentTimeMs = 1700L,
+            lastScanTimeMs = 1000L,
+            isProcessing = false
+        )
+
+        assertFalse("Un descarte externo debe limpiar el isOfferActive obsoleto", policy.isOfferActive)
+        assertTrue("Tras el descarte vuelve la cadencia en espera para detectar la siguiente tarjeta", shouldProcess)
+    }
+
+    @Test
+    fun shouldKeepActiveOfferPublishedAfterTheDismissal() {
+        policy.scanIntervalMs = 650L
+        policy.activeOfferScanIntervalMs = 1800L
+        OfferStabilizer.signalExternalDismissal()
+
+        // Una oferta publicada DESPUÉS del descarte es un estado nuevo y legítimo
+        policy.isOfferActive = true
+
+        val shouldProcess = policy.shouldProcess(
+            currentTimeMs = 1700L,
+            lastScanTimeMs = 1000L,
+            isProcessing = false
+        )
+
+        assertTrue("La oferta activa publicada tras el descarte debe conservarse", policy.isOfferActive)
+        assertFalse("Con oferta activa se respeta la cadencia de oferta activa (1800 ms)", shouldProcess)
     }
 
 

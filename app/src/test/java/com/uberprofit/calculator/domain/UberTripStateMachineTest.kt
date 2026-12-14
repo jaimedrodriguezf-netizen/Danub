@@ -288,6 +288,147 @@ class UberTripStateMachineTest {
         assertNull(sm.lastCompletedTrip)
     }
 
+    // --- D3: the machine must not lock out the next trip and must not merge short trips ---
+
+    @Test
+    fun testSecondTripWithNewOfferAfterCompletionIsRecordedSeparately() {
+        val records = mutableListOf<CompletedTripRecord>()
+        val sm = UberTripStateMachine(onTripCompleted = { records.add(it) })
+
+        sm.onOfferDetected(createDummyEvaluation(5.00))
+        sm.onInTripDetected()
+        sm.onTripCompletedDetected(actualPay = 5.00)
+        assertEquals(UberDriverState.TRIP_COMPLETED, sm.currentState)
+
+        // New offer arrives after the completion screen
+        sm.onOfferDetected(createDummyEvaluation(7.25))
+        assertEquals(UberDriverState.OFFER_RECEIVED, sm.currentState)
+
+        sm.onInTripDetected()
+        assertEquals(UberDriverState.IN_TRIP, sm.currentState)
+
+        sm.onTripCompletedDetected(actualPay = 7.25)
+
+        assertEquals("Dos viajes completados deben generar dos registros", 2, records.size)
+        assertEquals(5.00, records[0].estimatedPay, 0.001)
+        assertEquals(7.25, records[1].estimatedPay, 0.001)
+        assertEquals(UberDriverState.TRIP_COMPLETED, sm.currentState)
+        assertEquals(7.25, sm.lastCompletedTrip!!.estimatedPay, 0.001)
+    }
+
+    @Test
+    fun testSecondInTripAfterCompletionIsAcceptedAndRecorded() {
+        val records = mutableListOf<CompletedTripRecord>()
+        val sm = UberTripStateMachine(onTripCompleted = { records.add(it) })
+        val base = 1_700_000_000_000L
+
+        // First trip whose offer was missed by OCR
+        sm.onInTripDetected(now = base)
+        assertEquals(UberDriverState.IN_TRIP, sm.currentState)
+        sm.onTripCompletedDetected(actualPay = 4.00, now = base + 600_000L)
+        assertEquals(UberDriverState.TRIP_COMPLETED, sm.currentState)
+        assertEquals(1, records.size)
+
+        // Next trip starts after the completion screen faded out (offer missed again)
+        sm.onInTripDetected(now = base + 630_000L)
+        assertEquals("Un nuevo viaje tras completar no debe quedar bloqueado", UberDriverState.IN_TRIP, sm.currentState)
+        assertEquals(base + 630_000L, sm.tripStartTimestamp)
+
+        sm.onTripCompletedDetected(actualPay = 6.00, now = base + 1_230_000L)
+
+        assertEquals(2, records.size)
+        assertEquals(4.00, records[0].actualPay, 0.001)
+        assertEquals(6.00, records[1].actualPay, 0.001)
+        assertEquals("El segundo viaje no debe fusionarse con el primero", 10, records[1].actualDurationMin)
+        assertEquals(base + 630_000L, records[1].startedAt)
+    }
+
+    @Test
+    fun testShortTripWithOfferEndsCleanlyInsteadOfMergingIntoNextTrip() {
+        val records = mutableListOf<CompletedTripRecord>()
+        val sm = UberTripStateMachine(
+            onTripCompleted = { records.add(it) },
+            minTripDurationMs = 45_000L,
+            minTripWithoutOfferDurationMs = 120_000L
+        )
+        val base = 1_700_000_000_000L
+
+        sm.onOfferDetected(createDummyEvaluation(3.10))
+        sm.onInTripDetected(now = base)
+
+        // First end-state frame is still inside the transient-screen grace
+        sm.onSearchingDetected(now = base + 5_000L)
+        assertEquals(UberDriverState.IN_TRIP, sm.currentState)
+        assertEquals(0, records.size)
+
+        // The end state persists: the short trip is recorded exactly once
+        sm.onSearchingDetected(now = base + 20_000L)
+        assertEquals(UberDriverState.SEARCHING, sm.currentState)
+        assertEquals("Un viaje corto con oferta debe registrarse una sola vez", 1, records.size)
+        assertEquals(3.10, records[0].estimatedPay, 0.001)
+        assertEquals(1, records[0].actualDurationMin)
+        assertNull(sm.currentAcceptedOffer)
+        assertEquals(0L, sm.tripStartTimestamp)
+
+        // Following trip is its own record instead of merging into the short one
+        sm.onOfferDetected(createDummyEvaluation(6.40))
+        sm.onInTripDetected(now = base + 60_000L)
+        sm.onTripCompletedDetected(actualPay = 6.40, now = base + 660_000L)
+
+        assertEquals(2, records.size)
+        assertEquals(6.40, records[1].estimatedPay, 0.001)
+        assertEquals("El viaje siguiente no debe heredar la duración del viaje corto", 10, records[1].actualDurationMin)
+        assertEquals(base + 60_000L, records[1].startedAt)
+    }
+
+    @Test
+    fun testShortTripWithOfferCompletesCleanlyOnPersistentOffline() {
+        val records = mutableListOf<CompletedTripRecord>()
+        val sm = UberTripStateMachine(onTripCompleted = { records.add(it) })
+        val base = 1_700_000_000_000L
+
+        sm.onOfferDetected(createDummyEvaluation(2.90))
+        sm.onInTripDetected(now = base)
+
+        // Transient offline frame right after accepting: no completion
+        sm.onOfflineDetected(now = base + 4_000L)
+        assertEquals(UberDriverState.IN_TRIP, sm.currentState)
+        assertEquals(0, records.size)
+
+        sm.onOfflineDetected(now = base + 25_000L)
+
+        assertEquals(UberDriverState.OFFLINE, sm.currentState)
+        assertEquals(1, records.size)
+        assertEquals(2.90, records[0].estimatedPay, 0.001)
+        assertEquals(0L, sm.tripStartTimestamp)
+    }
+
+    @Test
+    fun testResumedInTripDiscardsPendingShortTripEnd() {
+        val records = mutableListOf<CompletedTripRecord>()
+        val sm = UberTripStateMachine(onTripCompleted = { records.add(it) })
+        val base = 1_700_000_000_000L
+
+        sm.onOfferDetected(createDummyEvaluation(4.10))
+        sm.onInTripDetected(now = base)
+
+        // One transient searching frame (map loading) after accepting
+        sm.onSearchingDetected(now = base + 5_000L)
+        assertEquals(UberDriverState.IN_TRIP, sm.currentState)
+
+        // Trip really continues: the pending end-state observation must be discarded
+        sm.onInTripDetected(now = base + 30_000L)
+        sm.onSearchingDetected(now = base + 32_000L)
+
+        assertEquals("Un parpadeo previo no debe completar el viaje en curso", UberDriverState.IN_TRIP, sm.currentState)
+        assertEquals(0, records.size)
+
+        // End state persists from the second observation onwards
+        sm.onSearchingDetected(now = base + 45_000L)
+        assertEquals(UberDriverState.SEARCHING, sm.currentState)
+        assertEquals(1, records.size)
+    }
+
     @Test
     fun testLongInTripWithoutOfferCompletesNormallyOnSearching() {
         var completionCount = 0
