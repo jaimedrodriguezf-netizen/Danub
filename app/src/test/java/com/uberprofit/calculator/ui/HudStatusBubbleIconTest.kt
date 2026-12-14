@@ -24,6 +24,14 @@ class HudStatusBubbleIconTest {
     @Test
     fun testBubbleShowsBriefAckAfterSendingAReport() {
         assertEquals(HudStatusBubbleIcon.REPORT_SENT, HudStatusBubbleIcon.iconAfterReportAck())
+        assertEquals("✓", HudStatusBubbleIcon.REPORT_SENT)
+    }
+
+    @Test
+    fun testSendingAndQueuedGlyphsAreDistinctFromTheConfirmedCheck() {
+        assertNotEquals(HudStatusBubbleIcon.REPORT_SENT, HudStatusBubbleIcon.SENDING)
+        assertNotEquals(HudStatusBubbleIcon.REPORT_SENT, HudStatusBubbleIcon.REPORT_QUEUED)
+        assertNotEquals(HudStatusBubbleIcon.SENDING, HudStatusBubbleIcon.REPORT_QUEUED)
     }
 
     @Test

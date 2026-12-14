@@ -69,7 +69,7 @@ Evaluates real take-home earnings:
 - Tapping the report control while an offer is active opens the error-category panel (💵 Tarifa, 📍 Km, ❄️ Pegado, plus Cancelar).
 - Tapping the report control when no offer is active opens the manual feedback form in Ajustes.
 - A report is sent **only** when the driver taps a category. Tapping the report control again keeps the panel open, and the panel closes itself after 5 seconds without sending anything, so a stray tap never creates a synthetic report.
-- Right after sending, the report control briefly shows ✓ and returns to 👎.
+- While the report is in flight the control shows ⏳. It shows ✓ only after Supabase confirms the feedback row was stored, then returns to 👎. If the device is offline or the send fails, it shows 💾 and queues the report locally instead of claiming it was sent.
 - Long-pressing the report control opens the manual feedback form in Ajustes.
 - Each sent report carries the stabilized OCR evaluation, the raw OCR text and a screenshot to Supabase for analysis.
 

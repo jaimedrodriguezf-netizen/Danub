@@ -12,8 +12,14 @@ object HudStatusBubbleIcon {
     /** Always-visible report glyph. */
     const val REPORT = "👎"
 
-    /** Brief acknowledgement shown right after a report is sent. */
+    /** Shown while the report request is in flight. */
+    const val SENDING = "⏳"
+
+    /** Confirmed acknowledgement shown only after Supabase stored the report. */
     const val REPORT_SENT = "✓"
+
+    /** Shown when the report could not be sent and was queued locally instead. */
+    const val REPORT_QUEUED = "💾"
 
     /** Drag handle glyph for the small draggable part of the bubble. */
     const val DRAG_HANDLE = "≡"

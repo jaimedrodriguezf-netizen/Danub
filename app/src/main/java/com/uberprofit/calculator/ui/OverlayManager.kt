@@ -726,16 +726,9 @@ class OverlayManager(context: Context) {
             driverNotes ?: "VOTE_NEGATIVE (Disputa/Error de lectura en pantalla)"
         }
 
-        // Immediate visual response directly inside the HUD
+        // Show progress while the request runs; the check only appears after confirmation.
         btnVoteNegative?.isEnabled = false
-        btnVoteNegative?.text = HudStatusBubbleIcon.iconAfterReportAck()
-
-        Toast.makeText(appContext, if (isPositive) "👍 Calificación registrada" else "🚨 Reporte registrado al instante", Toast.LENGTH_SHORT).show()
-
-        mainHandler.postDelayed({
-            btnVoteNegative?.isEnabled = true
-            btnVoteNegative?.text = HudStatusBubbleIcon.reportIcon()
-        }, 2000L)
+        btnVoteNegative?.text = ReportAckPolicy.iconFor(delivered = null)
 
         overlayScope.launch {
             try {
@@ -767,12 +760,19 @@ class OverlayManager(context: Context) {
                 val result = client.sendFeedback(payload)
                 mainHandler.post {
                     if (result.isSuccess) {
+                        showReportDeliveryState(
+                            delivered = true,
+                            toast = if (isPositive) "✅ Calificación enviada" else "✅ Reporte enviado"
+                        )
                         AppLogger.i("HUD", "Feedback ($resolvedNotes, state=$currentScreenState, cat=$resolvedCategory) guardado en Supabase con captura: $screenshotUrl")
                     } else {
                         val err = result.exceptionOrNull()?.message ?: "Error desconocido"
                         AppLogger.e("HUD", "Fallo envío a Supabase ($err), guardando en cola offline...")
                         queuePendingFeedback(payload, jpegBytes)
-                        Toast.makeText(appContext, "💾 Sin conexión. Guardado para reintento.", Toast.LENGTH_SHORT).show()
+                        showReportDeliveryState(
+                            delivered = false,
+                            toast = "💾 Sin conexión. Guardado para reintento."
+                        )
                     }
                 }
 
@@ -795,10 +795,22 @@ class OverlayManager(context: Context) {
                         errorCategory = resolvedCategory
                     )
                     queuePendingFeedback(fallbackPayload, jpegBytes)
-                    Toast.makeText(appContext, "💾 Sin conexión. Guardado para reintento.", Toast.LENGTH_SHORT).show()
+                    showReportDeliveryState(
+                        delivered = false,
+                        toast = "💾 Sin conexión. Guardado para reintento."
+                    )
                 }
             }
         }
+    }
+
+    private fun showReportDeliveryState(delivered: Boolean, toast: String) {
+        btnVoteNegative?.text = ReportAckPolicy.iconFor(delivered)
+        Toast.makeText(appContext, toast, Toast.LENGTH_SHORT).show()
+        mainHandler.postDelayed({
+            btnVoteNegative?.isEnabled = true
+            btnVoteNegative?.text = HudStatusBubbleIcon.reportIcon()
+        }, REPORT_ACK_DISPLAY_MS)
     }
 
     private fun queuePendingFeedback(payload: SupabaseFeedbackPayload, jpegBytes: ByteArray?) {
@@ -938,6 +950,7 @@ class OverlayManager(context: Context) {
         const val KEY_HUD_POS_X = "hud_pos_x"
         const val KEY_HUD_POS_Y = "hud_pos_y"
         private const val STATUS_ACTIVE_TOAST = "🟢 Danub activo · Monitoreando viajes"
+        private const val REPORT_ACK_DISPLAY_MS = 3000L
         private const val OFFER_AUTO_DISMISS_DELAY_MS = 10_000L
 
         @Volatile
