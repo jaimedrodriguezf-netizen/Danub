@@ -18,6 +18,7 @@ import com.uberprofit.calculator.domain.Category
 import com.uberprofit.calculator.domain.SafetySecurityGuard
 import com.uberprofit.calculator.domain.TripEvaluation
 import com.uberprofit.calculator.domain.ZoneTier
+import com.uberprofit.calculator.util.AppLogger
 import java.util.Locale
 
 /**
@@ -190,13 +191,16 @@ class CardBorderOverlay(private val context: Context) {
             }
             windowManager.addView(view, params)
             isAttached = true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLogger.w("CARD", "No se pudo refrescar el apilado del marco: ${e.javaClass.simpleName} - ${e.message}")
             try {
                 if (!view.isAttachedToWindow) {
                     windowManager.addView(view, params)
                     isAttached = true
                 }
-            } catch (_: Exception) {}
+            } catch (e2: Exception) {
+                AppLogger.w("CARD", "Reintento de apilado fallido: ${e2.javaClass.simpleName} - ${e2.message}")
+            }
         }
     }
 

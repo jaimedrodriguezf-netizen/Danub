@@ -50,6 +50,7 @@ import com.uberprofit.calculator.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import java.text.SimpleDateFormat
+import java.util.UUID
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -823,7 +824,7 @@ class ScreenOcrService : Service() {
                 var screenshotUrl: String? = null
                 val jpeg = latestScreenshotJpeg
                 if (jpeg != null && jpeg.isNotEmpty()) {
-                    val fileName = "discrepancy_${System.currentTimeMillis()}.jpg"
+                    val fileName = "discrepancy_${UUID.randomUUID()}.jpg"
                     val uploadResult = client.uploadScreenshot(fileName, jpeg)
                     if (uploadResult.isSuccess) {
                         screenshotUrl = uploadResult.getOrNull()

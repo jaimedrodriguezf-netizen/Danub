@@ -41,6 +41,7 @@ import com.google.gson.Gson
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
+import java.util.UUID
 
 class OverlayManager(context: Context) {
 
@@ -116,7 +117,9 @@ class OverlayManager(context: Context) {
                 if (oldView.isAttachedToWindow) {
                     windowManager.removeViewImmediate(oldView)
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                AppLogger.w("HUD", "No se pudo remover la vista previa del HUD: ${e.javaClass.simpleName} - ${e.message}")
+            }
         }
 
         val inflater = LayoutInflater.from(appContext)
@@ -299,7 +302,7 @@ class OverlayManager(context: Context) {
                         try {
                             windowManager.updateViewLayout(hudView, params)
                         } catch (e: Exception) {
-                            e.printStackTrace()
+                            AppLogger.w("HUD", "No se pudo mover el HUD: ${e.javaClass.simpleName} - ${e.message}")
                         }
                     }
                     true
@@ -307,8 +310,12 @@ class OverlayManager(context: Context) {
                 MotionEvent.ACTION_UP -> {
                     if (isDragging) {
                         saveHudPosition(params.x, params.y)
+                    } else if (onClick != null) {
+                        onClick.invoke()
                     } else {
-                        onClick?.invoke()
+                        // performClick notifica a los servicios de accesibilidad y dispara el
+                        // OnClickListener registrado. Nunca ambos caminos, para no duplicar el toque.
+                        view.performClick()
                     }
                     true
                 }
@@ -540,7 +547,11 @@ class OverlayManager(context: Context) {
                 params.height = WindowManager.LayoutParams.WRAP_CONTENT
                 params.x = placement.x
                 params.y = placement.y
-                try { windowManager.updateViewLayout(hudView, params) } catch (_: Exception) {}
+                try {
+                    windowManager.updateViewLayout(hudView, params)
+                } catch (e: Exception) {
+                    AppLogger.w("HUD", "No se pudo reposicionar el HUD sobre la oferta: ${e.javaClass.simpleName} - ${e.message}")
+                }
             }
 
             if (decision.resetAutoDismissTimer) {
@@ -629,7 +640,9 @@ class OverlayManager(context: Context) {
                     if (isHudAttached && hudView != null) {
                         windowManager.updateViewLayout(hudView, params)
                     }
-                } catch (_: Exception) {}
+                } catch (e: Exception) {
+                    AppLogger.w("HUD", "No se pudo actualizar la burbuja flotante: ${e.javaClass.simpleName} - ${e.message}")
+                }
             }
 
             btnDanubStatus?.text = STATUS_ACTIVE_ICON
@@ -769,7 +782,7 @@ class OverlayManager(context: Context) {
 
                 var screenshotUrl: String? = null
                 if (jpegBytes != null && jpegBytes.isNotEmpty()) {
-                    val fileName = "report_${if (isPositive) "pos" else "neg"}_${System.currentTimeMillis()}.jpg"
+                    val fileName = "report_${if (isPositive) "pos" else "neg"}_${UUID.randomUUID()}.jpg"
                     val uploadResult = client.uploadScreenshot(fileName, jpegBytes)
                     screenshotUrl = uploadResult.getOrNull()
                 }
@@ -908,7 +921,9 @@ class OverlayManager(context: Context) {
                         windowManager.removeViewImmediate(view)
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                AppLogger.w("HUD", "No se pudo quitar el HUD de la pantalla: ${e.javaClass.simpleName} - ${e.message}")
+            }
             isHudAttached = false
             hudView = null
         }
@@ -934,7 +949,9 @@ class OverlayManager(context: Context) {
         if (isHudAttached) {
             try {
                 windowManager.removeView(hudView)
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                AppLogger.w("HUD", "No se pudo remover el HUD al destruir: ${e.javaClass.simpleName} - ${e.message}")
+            }
             isHudAttached = false
         }
         hudView = null

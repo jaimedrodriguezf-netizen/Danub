@@ -1,5 +1,6 @@
 package com.uberprofit.calculator.ui
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -32,6 +33,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
@@ -69,6 +71,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
 
@@ -199,6 +202,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scrollMain: ScrollView
     private var selectedScreenshotUri: Uri? = null
     private lateinit var pickImageLauncher: ActivityResultLauncher<String>
+    private lateinit var notificationPermissionLauncher: ActivityResultLauncher<String>
 
     private lateinit var mediaProjectionLauncher: ActivityResultLauncher<Intent>
     private lateinit var btnCheckUpdates: Button
@@ -451,6 +455,15 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Sectores de pendiente restablecidos ⛰️", Toast.LENGTH_SHORT).show()
         }
 
+        notificationPermissionLauncher = registerForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            if (!granted) {
+                AppLogger.w("PERM", "POST_NOTIFICATIONS denegado: el aviso del servicio OCR no se verá en la barra de estado")
+            }
+        }
+        requestNotificationPermissionIfNeeded()
+
         mediaProjectionLauncher = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
         ) { result ->
@@ -680,7 +693,7 @@ class MainActivity : AppCompatActivity() {
                     selectedScreenshotUri?.let { uri ->
                         val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                         if (bytes != null && bytes.isNotEmpty()) {
-                            val fileName = "screenshot_${System.currentTimeMillis()}.jpg"
+                            val fileName = "screenshot_${UUID.randomUUID()}.jpg"
                             val uploadRes = client.uploadScreenshot(fileName, bytes, "image/jpeg")
                             uploadedUrl = uploadRes.getOrNull()
                         }
@@ -726,6 +739,18 @@ class MainActivity : AppCompatActivity() {
                 etFeedbackNotes.requestFocus()
             }
         }
+    }
+
+    /**
+     * Android 13+ exige POST_NOTIFICATIONS para mostrar el aviso del servicio en primer plano.
+     * Sin el permiso, Danub monitorea en silencio y el conductor no puede saber que esta activo.
+     */
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) return
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     override fun onNewIntent(intent: Intent) {
