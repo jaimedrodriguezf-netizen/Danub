@@ -6,20 +6,48 @@
     android:gravity="center_horizontal"
     android:orientation="vertical">
 
-    <!-- Pequeño icono redondo emergente que indica si el bot está activo (y botón 👎 en oferta) -->
-    <TextView
-        android:id="@+id/btnVoteNegative"
-        android:layout_width="38dp"
-        android:layout_height="38dp"
-        android:background="@drawable/bg_floating_status_bubble"
-        android:clickable="true"
-        android:focusable="true"
-        android:gravity="center"
-        android:includeFontPadding="false"
-        android:text="🟢"
-        android:textColor="@color/white"
-        android:textSize="16sp"
-        android:textStyle="bold" />
+    <!-- Dos controles independientes y lado a lado: estado de Danub (🟢) y reporte de la oferta (👎) -->
+    <LinearLayout
+        android:id="@+id/hudButtonRow"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <!-- Control de estado: toca para re-escanear, mantén pulsado para arrastrar el HUD -->
+        <TextView
+            android:id="@+id/btnDanubStatus"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="@drawable/bg_floating_status_bubble"
+            android:clickable="true"
+            android:contentDescription="@string/hud_status_button_description"
+            android:focusable="true"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:text="🟢"
+            android:textColor="@color/white"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <!-- Control de reporte: siempre el mismo icono, objetivo táctil de 48dp -->
+        <TextView
+            android:id="@+id/btnVoteNegative"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_btn_feedback_negative"
+            android:clickable="true"
+            android:contentDescription="@string/hud_report_button_description"
+            android:focusable="true"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:text="👎"
+            android:textColor="@color/white"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+    </LinearLayout>
 
     <!-- Selector de categorías de error al tocar 👎 -->
     <LinearLayout

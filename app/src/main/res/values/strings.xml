@@ -82,4 +82,8 @@
     <string name="update_rejected_title">Instalación rechazada</string>
     <string name="update_installer_opened">Instalador del sistema abierto. Confirmá la instalación en pantalla.</string>
     <string name="update_launch_error">No se pudo abrir la pantalla solicitada en este dispositivo.</string>
+
+    <!-- HUD flotante -->
+    <string name="hud_status_button_description">Estado de Danub. Toca para volver a escanear la pantalla.</string>
+    <string name="hud_report_button_description">Reportar un error en la oferta o en el cálculo.</string>
 </resources>

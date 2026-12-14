@@ -253,6 +253,35 @@ uniñahi
     }
 
     @Test
+    fun ignoresMapDistancesWhenOfferSummaryMatchesLabeledLegsAndFareIsMissing() {
+        // Feedback acc1cc15, with addresses omitted.
+        val input = """
+            Oe3C
+            140 m
+            S37E
+            Exclusivo
+            UberX
+            X
+            50 m
+            10 min 3.1 km $0,39/km est.
+            * 4.91 (225) O Verificado
+            A5 min (1.4 km) de distancia
+            Viaje: 5 min (1.7 km)
+            4 min
+            2 km
+        """.trimIndent()
+        val result = parser.parse(input)
+        org.junit.Assert.assertEquals(3.1, result.totalDistanceKm, 0.001)
+        org.junit.Assert.assertEquals(10, result.totalDurationMinutes)
+        org.junit.Assert.assertEquals(1.4, result.pickupDistanceKm, 0.001)
+        org.junit.Assert.assertEquals(5, result.pickupDurationMinutes)
+        org.junit.Assert.assertEquals(1.7, result.tripDistanceKm, 0.001)
+        org.junit.Assert.assertEquals(5, result.tripDurationMinutes)
+        // The displayed unit rate is rounded, so the inferred fare can differ by a cent.
+        org.junit.Assert.assertEquals(1.21, result.pay, 0.001)
+    }
+
+    @Test
     fun testParseRealWorld1000218621() {
         val input = """
             LOS CHILLOS GUAJALO
