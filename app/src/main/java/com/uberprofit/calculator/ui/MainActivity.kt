@@ -137,7 +137,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scrollTabAjustes: ScrollView
     private lateinit var scrollTabAnalytics: ScrollView
     private lateinit var cardPermissionWarning: View
-    private lateinit var tvAssistantStatusChip: TextView
     private lateinit var btnHelp: Button
     private lateinit var btnToggleDiagnostics: View
     private lateinit var layoutDiagnosticsContent: View
@@ -324,7 +323,6 @@ class MainActivity : AppCompatActivity() {
         scrollTabAjustes = findViewById(R.id.scrollTabAjustes)
         scrollTabAnalytics = findViewById(R.id.scrollTabAnalytics)
         cardPermissionWarning = findViewById(R.id.cardPermissionWarning)
-        tvAssistantStatusChip = findViewById(R.id.tvAssistantStatusChip)
         btnHelp = findViewById(R.id.btnHelp)
         btnToggleDiagnostics = findViewById(R.id.btnToggleDiagnostics)
         layoutDiagnosticsContent = findViewById(R.id.layoutDiagnosticsContent)
@@ -456,10 +454,6 @@ class MainActivity : AppCompatActivity() {
 
         btnHelp.setOnClickListener {
             showHudHelpDialog()
-        }
-
-        tvAssistantStatusChip.setOnClickListener {
-            btnOcrPermission.performClick()
         }
 
         btnToggleDiagnostics.setOnClickListener {
@@ -1348,8 +1342,6 @@ class MainActivity : AppCompatActivity() {
         val allOk = hasOverlay && hasAccessibility && ScreenOcrService.isServiceRunning
         if (allOk) {
             cardPermissionWarning.visibility = View.GONE
-            tvAssistantStatusChip.text = "🟢 ACTIVO"
-            tvAssistantStatusChip.backgroundTintList = STATE_LIST_ACTIVE
             tvBotStatusBadge.text = getString(R.string.bot_status_active)
             tvBotStatusBadge.setTextColor(COLOR_HEX_ACTIVE)
             tvBotStatusTitle.text = getString(R.string.bot_title_activated)
@@ -1358,8 +1350,6 @@ class MainActivity : AppCompatActivity() {
             btnOcrPermission.backgroundTintList = STATE_LIST_STOP
         } else if (hasOverlay && hasAccessibility) {
             cardPermissionWarning.visibility = View.GONE
-            tvAssistantStatusChip.text = "⭕ INICIAR"
-            tvAssistantStatusChip.backgroundTintList = STATE_LIST_WARNING
             tvBotStatusBadge.text = getString(R.string.bot_status_touch_to_activate)
             tvBotStatusBadge.setTextColor(COLOR_HEX_WARNING)
             tvBotStatusTitle.text = getString(R.string.bot_title_deactivated)
@@ -1368,8 +1358,6 @@ class MainActivity : AppCompatActivity() {
             btnOcrPermission.backgroundTintList = STATE_LIST_START
         } else {
             cardPermissionWarning.visibility = View.VISIBLE
-            tvAssistantStatusChip.text = "⚠️ PERMISOS"
-            tvAssistantStatusChip.backgroundTintList = STATE_LIST_DANGER
             tvBotStatusBadge.text = getString(R.string.bot_status_permissions_needed)
             tvBotStatusBadge.setTextColor(COLOR_HEX_DANGER)
             tvBotStatusTitle.text = getString(R.string.bot_title_permissions_pending)

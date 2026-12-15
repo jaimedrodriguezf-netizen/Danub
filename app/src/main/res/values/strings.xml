@@ -95,7 +95,7 @@
     <string name="btn_copy">Copiar</string>
 
     <!-- In-App Updates -->
-    <string name="btn_check_updates">Buscar actualizaciones</string>
+    <string name="btn_check_updates">Actualizar</string>
     <string name="btn_checking_updates">Buscando…</string>
     <string name="cd_check_updates">Buscar actualizaciones disponibles de Danub</string>
     <string name="update_checking_title">Buscando actualizaciones</string>
