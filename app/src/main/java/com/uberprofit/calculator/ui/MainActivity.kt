@@ -2156,16 +2156,17 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                if (offers.isNotEmpty()) {
+                val usableOffers = offers.filter(OfferHistoryPolicy::isPlausibleOffer)
+                if (usableOffers.isNotEmpty()) {
                     val analyticsEngine = ZoneProfitAnalytics(dangerZones = getSafetyGuard(this@MainActivity).dangerZones)
-                    val zoneMetrics = analyticsEngine.analyzeOffers(offers)
+                    val zoneMetrics = analyticsEngine.analyzeOffers(usableOffers)
 
                     val auditorEngine = TripDecisionAuditor()
                     val costConfig = getCostConfig(this@MainActivity)
                     val todayCompleted = auditorEngine.filterForLocalDay(completed)
                     val auditResult = auditorEngine.auditTrips(todayCompleted, costConfig)
 
-                    renderAnalyticsUi(offers, zoneMetrics, auditResult)
+                    renderAnalyticsUi(usableOffers, zoneMetrics, auditResult)
                 } else {
                     Toast.makeText(this@MainActivity, "Sin viajes disponibles para analizar", Toast.LENGTH_SHORT).show()
                 }
@@ -2273,72 +2274,129 @@ class MainActivity : AppCompatActivity() {
         if (offers.isEmpty()) return
 
         val density = resources.displayMetrics.density
+        fun px(dp: Int): Int = (dp * density).toInt()
+        val columns = listOf(
+            "Hora" to 52,
+            "Pago" to 62,
+            "Km" to 50,
+            "Min" to 44,
+            "$/km" to 58,
+            "$/h" to 58,
+            "Recog." to 86,
+            "Viaje" to 86,
+            "Origen" to 185,
+            "Destino" to 185,
+            "Zona" to 125,
+            "Cat." to 96
+        )
+        val totalWidthPx = columns.sumOf { px(it.second) }
+
+        fun tableCell(
+            value: String,
+            widthPx: Int,
+            color: Int = android.graphics.Color.parseColor("#E2E8F0"),
+            bold: Boolean = false,
+            sizeSp: Float = 11.5f
+        ): TextView = TextView(this).apply {
+            text = value
+            setTextColor(color)
+            textSize = sizeSp
+            if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(px(7), px(5), px(7), px(5))
+            layoutParams = LinearLayout.LayoutParams(widthPx, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(android.graphics.Color.parseColor("#1E293B"))
+        }
+        for ((title, widthDp) in columns) {
+            headerRow.addView(
+                tableCell(
+                    value = title,
+                    widthPx = px(widthDp),
+                    color = android.graphics.Color.parseColor("#94A3B8"),
+                    bold = true,
+                    sizeSp = 11f
+                )
+            )
+        }
+        layoutHistoryContainer.addView(headerRow, LinearLayout.LayoutParams(totalWidthPx, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        var rowIndex = 0
         for (group in OfferHistoryPolicy.groupByDayBestFirst(offers)) {
-            val header = TextView(this).apply {
+            val dayHeader = TextView(this).apply {
                 text = "📅 ${OfferHistoryPolicy.formatDayHeader(group.dayStartMillis)} · ${group.offers.size} viajes"
                 setTextColor(android.graphics.Color.parseColor("#38BDF8"))
-                textSize = 13f
-                setTypeface(null, android.graphics.Typeface.BOLD)
-                setPadding(0, (14 * density).toInt(), 0, (4 * density).toInt())
+                textSize = 12.5f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setBackgroundColor(android.graphics.Color.parseColor("#172554"))
+                setPadding(px(10), px(8), px(10), px(8))
             }
-            layoutHistoryContainer.addView(header)
+            layoutHistoryContainer.addView(dayHeader, LinearLayout.LayoutParams(totalWidthPx, LinearLayout.LayoutParams.WRAP_CONTENT))
 
             for (offer in group.offers) {
                 val addresses = OfferAddressParser.parse(offer.rawText)
-                val originText = formatParsedAddress(addresses.origin)
-                val destinationText = formatParsedAddress(addresses.destination)
-                val rate = OfferHistoryPolicy.grossRatePerKm(offer)
-                val hourly = OfferHistoryPolicy.grossHourlyRate(offer)
-                val icon = OfferHistoryPolicy.categoryIcon(offer.category)
-                val time = OfferHistoryPolicy.formatTime(offer.timestampMillis)
-                val category = OfferHistoryPolicy.categoryLabel(offer.category)
-                val row = TextView(this).apply {
-                    text = String.format(
-                        Locale.US,
-                        "%s %s · $%.2f · %.1f km · %d min · $%.2f/km · $%.2f/h\n   Origen: %s\n   Destino: %s\n   Recogida %.1f km/%d min · Viaje %.1f km/%d min · %s",
-                        icon,
-                        time,
-                        offer.fare,
-                        offer.totalDistanceKm,
-                        offer.totalDurationMin,
-                        rate,
-                        hourly,
-                        originText,
-                        destinationText,
-                        offer.pickupDistanceKm,
-                        offer.pickupDurationMin,
-                        offer.tripDistanceKm,
-                        offer.tripDurationMin,
-                        category
-                    )
-                    setTextColor(
-                        when (offer.category?.uppercase(Locale.US)) {
-                            "GREAT" -> android.graphics.Color.parseColor("#A7F3D0")
-                            "GOOD" -> android.graphics.Color.parseColor("#BAE6FD")
-                            "ACCEPTABLE" -> android.graphics.Color.parseColor("#FDE68A")
-                            "POOR" -> android.graphics.Color.parseColor("#FCA5A5")
-                            else -> android.graphics.Color.parseColor("#E2E8F0")
-                        }
-                    )
-                    textSize = 12f
-                    setLineSpacing(0f, 1.12f)
-                    setPadding(0, (6 * density).toInt(), 0, (6 * density).toInt())
+                val originText = formatTableAddress(addresses.origin)
+                val destinationText = formatTableAddress(addresses.destination)
+                val zoneText = addresses.destination?.let { dest ->
+                    when {
+                        !dest.zone.isNullOrBlank() && dest.zone != "Otras Zonas" -> dest.zone
+                        !dest.sector.isNullOrBlank() -> dest.sector
+                        else -> "—"
+                    }
+                } ?: "—"
+                val categoryColor = when (offer.category?.uppercase(Locale.US)) {
+                    "GREAT" -> android.graphics.Color.parseColor("#A7F3D0")
+                    "GOOD" -> android.graphics.Color.parseColor("#BAE6FD")
+                    "ACCEPTABLE" -> android.graphics.Color.parseColor("#FDE68A")
+                    "POOR" -> android.graphics.Color.parseColor("#FCA5A5")
+                    else -> android.graphics.Color.parseColor("#94A3B8")
                 }
-                layoutHistoryContainer.addView(row)
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setBackgroundColor(
+                        android.graphics.Color.parseColor(if (rowIndex % 2 == 0) "#111C2E" else "#0F172A")
+                    )
+                }
+                val values = listOf(
+                    OfferHistoryPolicy.formatTime(offer.timestampMillis),
+                    String.format(Locale.US, "$%.2f", offer.fare),
+                    String.format(Locale.US, "%.1f", offer.totalDistanceKm),
+                    "${offer.totalDurationMin}",
+                    String.format(Locale.US, "$%.2f", OfferHistoryPolicy.grossRatePerKm(offer)),
+                    String.format(Locale.US, "$%.2f", OfferHistoryPolicy.grossHourlyRate(offer)),
+                    formatLegMetric(offer.pickupDistanceKm, offer.pickupDurationMin),
+                    formatLegMetric(offer.tripDistanceKm, offer.tripDurationMin),
+                    originText,
+                    destinationText,
+                    zoneText,
+                    "${OfferHistoryPolicy.categoryIcon(offer.category)} ${OfferHistoryPolicy.categoryLabel(offer.category)}"
+                )
+                for (index in columns.indices) {
+                    val color = if (index == columns.lastIndex) categoryColor else android.graphics.Color.parseColor("#E2E8F0")
+                    row.addView(tableCell(values[index], px(columns[index].second), color))
+                }
+                layoutHistoryContainer.addView(row, LinearLayout.LayoutParams(totalWidthPx, LinearLayout.LayoutParams.WRAP_CONTENT))
+                rowIndex++
             }
         }
     }
 
-    private fun formatParsedAddress(address: ParsedOfferAddress?): String {
+    private fun formatLegMetric(distanceKm: Double, durationMin: Int): String {
+        if (distanceKm <= 0.0 && durationMin <= 0) return "—"
+        return String.format(Locale.US, "%.1fk/%dm", distanceKm, durationMin)
+    }
+
+    private fun formatTableAddress(address: ParsedOfferAddress?): String {
         if (address == null) return "—"
-        val parts = ArrayList<String>(5)
+        val parts = ArrayList<String>(4)
         address.primaryStreet?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
         address.secondaryStreet?.takeIf { it.isNotBlank() }?.let { parts.add("esq. $it") }
         address.houseNumber?.takeIf { it.isNotBlank() }?.let { parts.add("#$it") }
         address.sector?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
-        address.zone?.takeIf { it.isNotBlank() && it != "Otras Zonas" && it != address.sector }?.let {
-            parts.add("Zona $it")
-        }
         return if (parts.isEmpty()) address.rawBlock else parts.joinToString(" · ")
     }
 

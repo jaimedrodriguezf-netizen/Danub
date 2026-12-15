@@ -59,6 +59,14 @@ object OfferHistoryPolicy {
         else -> "⚪"
     }
 
+    /** Real offer card only: drops chat/settings/map OCR captures that lack offer-card leg lines. */
+    fun isPlausibleOffer(offer: TripOfferSample): Boolean {
+        return offer.fare > 0.0 &&
+            offer.totalDistanceKm > 0.0 &&
+            offer.totalDurationMin > 0 &&
+            OfferAddressParser.hasStructuredLegs(offer.rawText)
+    }
+
     /** Best runs first: category, then $/km, then $/h, then fare. */
     fun sortBestFirst(offers: List<TripOfferSample>): List<TripOfferSample> =
         offers.sortedWith(

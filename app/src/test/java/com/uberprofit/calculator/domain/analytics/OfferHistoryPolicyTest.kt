@@ -66,6 +66,27 @@ class OfferHistoryPolicyTest {
     }
 
     @Test
+    fun `rejects chat or settings captures that lack real offer leg lines`() {
+        val chatCapture = TripOfferSample(
+            fare = 1.35,
+            totalDistanceKm = 3.3,
+            totalDurationMin = 17,
+            rawText = "pending; 4 son de la v1.0.211). El problema del\nrecuadro no es uno solo...",
+            category = "POOR"
+        )
+        val realOffer = TripOfferSample(
+            fare = 2.57,
+            totalDistanceKm = 9.6,
+            totalDurationMin = 28,
+            rawText = "2 UberX\n${'$'}2.57\nA 6 min (2.8 km) de distancia\nLa Concordia, Quitumbe\nViaje: 22 min (6.8 km)\nS51, Caupicho, Turubamba\nMe interesa",
+            category = "POOR"
+        )
+
+        org.junit.Assert.assertFalse(OfferHistoryPolicy.isPlausibleOffer(chatCapture))
+        org.junit.Assert.assertTrue(OfferHistoryPolicy.isPlausibleOffer(realOffer))
+    }
+
+    @Test
     fun `computes robust market median gross rate`() {
         val offers = listOf(
             TripOfferSample(fare = 2.0, totalDistanceKm = 8.0, totalDurationMin = 20),   // 0.25

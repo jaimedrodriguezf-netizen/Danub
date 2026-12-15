@@ -41,6 +41,15 @@ object OfferAddressParser {
         RegexOption.IGNORE_CASE
     )
 
+    /** True when the OCR text has both offer-card leg lines; chat/settings/map captures lack them. */
+    fun hasStructuredLegs(rawText: String?): Boolean {
+        if (rawText.isNullOrBlank()) return false
+        val lines = rawText.lines()
+        val hasPickup = lines.any { pickupMetricsRegex.containsMatchIn(it) }
+        val hasTrip = lines.any { tripMetricsRegex.containsMatchIn(it) }
+        return hasPickup && hasTrip
+    }
+
     fun parse(rawText: String?): OfferAddresses {
         if (rawText.isNullOrBlank()) return OfferAddresses()
         val lines = rawText.lines().map { it.trim() }.filter { it.isNotEmpty() }
