@@ -306,6 +306,45 @@ class DriverHistoryClient(
         }
     }
 
+    suspend fun rateCompletedTrip(
+        session: DriverHistorySession,
+        startedAtIso: String,
+        completedAtIso: String,
+        rating: Int,
+        reason: String?,
+        comment: String?,
+        paymentMatch: String
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        resultOf {
+            require(rating in 1..5) { "rating must be between 1 and 5" }
+            require(startedAtIso.isNotBlank() && completedAtIso.isNotBlank()) {
+                "completed trip timestamps must not be blank"
+            }
+            val baseUrl = requireAuthenticatedEndpoint(session)
+            val url = restUrl(baseUrl, DriverHistoryTable.COMPLETED_TRIPS).newBuilder()
+                .addQueryParameter("started_at", "eq.$startedAtIso")
+                .addQueryParameter("completed_at", "eq.$completedAtIso")
+                .addQueryParameter("select", "id")
+                .build()
+            val payload = mapOf(
+                "driver_rating" to rating,
+                "rating_reason" to reason,
+                "rating_comment" to comment,
+                "payment_match" to paymentMatch
+            )
+            val request = Request.Builder()
+                .url(url)
+                .addHeader("apikey", config.supabaseAnonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Prefer", "return=representation")
+                .patch(gson.toJson(payload).toRequestBody(jsonMediaType))
+                .build()
+            val body = execute(request, DriverHistoryOperation.TRIPS_WRITE)
+            parseRows<SnapshotHeadRow>(body).isNotEmpty()
+        }
+    }
+
     // ------------------------------------------------------------------
     // Request plumbing
     // ------------------------------------------------------------------
@@ -689,7 +728,8 @@ enum class DriverHistoryTable(val restPath: String, internal val selectColumns: 
         selectColumns = "id,owner_id,client_event_id,created_at,started_at,completed_at," +
             "estimated_pay,actual_pay,estimated_distance_km,estimated_duration_min," +
             "actual_duration_min,profit_category,driver_verdict,driver_notes," +
-            "offer_raw_text,app_version,device_info"
+            "offer_raw_text,app_version,device_info," +
+            "driver_rating,rating_reason,rating_comment,payment_match"
     )
 }
 
@@ -734,7 +774,11 @@ data class DriverCompletedTripRow(
     @SerializedName("driver_notes") val driverNotes: String? = null,
     @SerializedName("offer_raw_text") val offerRawText: String? = null,
     @SerializedName("app_version") val appVersion: String? = null,
-    @SerializedName("device_info") val deviceInfo: String? = null
+    @SerializedName("device_info") val deviceInfo: String? = null,
+    @SerializedName("driver_rating") val driverRating: Int? = null,
+    @SerializedName("rating_reason") val ratingReason: String? = null,
+    @SerializedName("rating_comment") val ratingComment: String? = null,
+    @SerializedName("payment_match") val paymentMatch: String? = null
 )
 
 /** Offer row to insert. `owner_id` is deliberately absent: the server assigns it from the session. */

@@ -284,6 +284,10 @@ object DriverHistoryExport {
         driverNotes = driverNotes,
         offerRawText = offerRawText,
         appVersion = appVersion,
-        deviceInfo = deviceInfo
+        deviceInfo = deviceInfo,
+        driverRating = driverRating,
+        ratingReason = ratingReason,
+        ratingComment = ratingComment,
+        paymentMatch = paymentMatch
     )
 }

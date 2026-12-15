@@ -36,6 +36,7 @@ import com.uberprofit.calculator.data.remote.DriverHistoryRuntimeHolder
 import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseCompletedTripPayload
+import com.uberprofit.calculator.data.remote.TripRatingSync
 import com.uberprofit.calculator.domain.CompletedTripRecord
 import com.uberprofit.calculator.domain.OfferCardAnchorValidator
 import com.uberprofit.calculator.domain.OfferStabilizer
@@ -124,6 +125,9 @@ class ScreenOcrService : Service() {
                 syncCompletedTripToSupabase(record)
             } else {
                 runtime.onTripCompleted(record) { syncCompletedTripToSupabase(record) }
+            }
+            overlayManager.showTripRating(record) { rating ->
+                TripRatingSync.submitAndFlush(applicationContext, record, rating, serviceScope)
             }
         }
     )
@@ -897,6 +901,7 @@ class ScreenOcrService : Service() {
                 val res = client.recordCompletedTrip(payload)
                 if (res.isSuccess) {
                     AppLogger.i(TAG, "🏆 Viaje completado registrado en Supabase: +$${record.actualPay} (${record.actualDurationMin} min, cat=${record.profitCategory})")
+                    TripRatingSync.flush(this@ScreenOcrService)
                 } else {
                     AppLogger.w(TAG, "⚠️ Conexión no disponible, encolando viaje localmente para reintento: ${res.exceptionOrNull()?.message}")
                     enqueuePendingCompletedTrip(this@ScreenOcrService, payload)

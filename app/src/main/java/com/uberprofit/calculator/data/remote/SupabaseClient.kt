@@ -1,6 +1,8 @@
 package com.uberprofit.calculator.data.remote
 
 import com.google.gson.Gson
+import com.google.gson.JsonNull
+import com.google.gson.JsonObject
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
 import com.uberprofit.calculator.domain.analytics.CompletedTripSample
@@ -89,6 +91,47 @@ class SupabaseClient(
             httpClient.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
                     Result.success(Unit)
+                } else {
+                    Result.failure(IOException("Supabase HTTP Error: ${response.code} - ${response.message}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun rateCompletedTrip(
+        startedAtIso: String,
+        completedAtIso: String,
+        rating: Int,
+        reason: String?,
+        comment: String?,
+        paymentMatch: String
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) {
+            return@withContext Result.failure(IllegalStateException("Supabase URL or Anon Key is missing"))
+        }
+        val endpoint = "${config.supabaseUrl.trimEnd('/')}/rest/v1/rpc/rate_completed_trip"
+        val jsonBody = JsonObject().apply {
+            addProperty("p_started_at", startedAtIso)
+            addProperty("p_completed_at", completedAtIso)
+            addProperty("p_rating", rating)
+            if (reason == null) add("p_reason", JsonNull.INSTANCE) else addProperty("p_reason", reason)
+            if (comment == null) add("p_comment", JsonNull.INSTANCE) else addProperty("p_comment", comment)
+            addProperty("p_payment_match", paymentMatch)
+        }.toString()
+        val request = Request.Builder()
+            .url(endpoint)
+            .addHeader("apikey", config.supabaseAnonKey)
+            .addHeader("Authorization", "Bearer ${config.supabaseAnonKey}")
+            .addHeader("Content-Type", "application/json")
+            .post(jsonBody.toRequestBody(jsonMediaType))
+            .build()
+        try {
+            httpClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    val count = response.body?.string()?.trim()?.toIntOrNull() ?: 0
+                    Result.success(count > 0)
                 } else {
                     Result.failure(IOException("Supabase HTTP Error: ${response.code} - ${response.message}"))
                 }

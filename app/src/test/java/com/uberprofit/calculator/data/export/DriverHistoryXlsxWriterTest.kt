@@ -73,6 +73,10 @@ class DriverHistoryXlsxWriterTest {
         "offer_raw_text",
         "app_version",
         "device_info",
+        "driver_rating",
+        "rating_reason",
+        "rating_comment",
+        "payment_match",
         "promo_ocr_mention_count",
         "promo_ocr_mentions"
     )
@@ -119,7 +123,7 @@ class DriverHistoryXlsxWriterTest {
         val files = workbookFiles(DriverHistoryExportData())
 
         assertHeaderOnlySheet(files, sheetIndex = 1, expectedHeaders = expectedOfferHeaders, expectedRef = "A1:W1")
-        assertHeaderOnlySheet(files, sheetIndex = 2, expectedHeaders = expectedCompletedHeaders, expectedRef = "A1:S1")
+        assertHeaderOnlySheet(files, sheetIndex = 2, expectedHeaders = expectedCompletedHeaders, expectedRef = "A1:W1")
         assertHeaderOnlySheet(files, sheetIndex = 3, expectedHeaders = expectedPromoHeaders, expectedRef = "A1:K1")
         assertEquals(expectedOfferHeaders, DriverHistoryXlsxWriter.OFFER_HEADERS)
         assertEquals(expectedCompletedHeaders, DriverHistoryXlsxWriter.COMPLETED_TRIP_HEADERS)
@@ -181,7 +185,7 @@ class DriverHistoryXlsxWriterTest {
         )
 
         val sheet = worksheet(workbookFiles(data), index = 2)
-        assertEquals("A1:S2", autoFilterRef(sheet))
+        assertEquals("A1:W2", autoFilterRef(sheet))
         val row = rowCells(elements(sheet, "row")[1])
 
         assertEquals("viaje-1", cellText(row["A2"]))
@@ -201,9 +205,13 @@ class DriverHistoryXlsxWriterTest {
         assertEquals("Bono: ${'$'}2.50\nViaje: 35 min", cellText(row["O2"]))
         assertEquals("1.0.197", cellText(row["P2"]))
         assertEquals("Android 14 / test-device", cellText(row["Q2"]))
-        assertEquals("1", cellText(row["R2"]))
-        assertEquals("Bono: ${'$'}2.50", cellText(row["S2"]))
-        listOf("A", "B", "C", "D", "E", "F", "L", "M", "N", "O", "P", "Q", "S").forEach { column ->
+        assertEquals("4", cellText(row["R2"]))
+        assertEquals("ZONA_SEGURA", cellText(row["S2"]))
+        assertEquals("Todo bien", cellText(row["T2"]))
+        assertEquals("SAME", cellText(row["U2"]))
+        assertEquals("1", cellText(row["V2"]))
+        assertEquals("Bono: ${'$'}2.50", cellText(row["W2"]))
+        listOf("A", "B", "C", "D", "E", "F", "L", "M", "N", "O", "P", "Q", "S", "T", "U", "W").forEach { column ->
             assertEquals("inlineStr", row.getValue("${column}2").getAttribute("t"))
         }
     }
@@ -301,7 +309,7 @@ class DriverHistoryXlsxWriterTest {
         assertEquals("b", offerRow.getValue("U2").getAttribute("t"))
         assertEquals("1", cellText(offerRow["U2"]))
 
-        listOf("J2", "K2", "R2").forEach { ref ->
+        listOf("J2", "K2", "R2", "V2").forEach { ref ->
             assertNull("$ref must be numeric", completedRow.getValue(ref).getAttributeNode("t"))
             assertEquals("0", numberFormat(styles, completedRow.getValue(ref).getAttribute("s").toInt()))
         }
@@ -426,7 +434,11 @@ class DriverHistoryXlsxWriterTest {
         driverNotes = "Nota con ñ y\nsegunda línea",
         offerRawText = "Bono: ${'$'}2.50\nViaje: 35 min",
         appVersion = "1.0.197",
-        deviceInfo = "Android 14 / test-device"
+        deviceInfo = "Android 14 / test-device",
+        driverRating = 4,
+        ratingReason = "ZONA_SEGURA",
+        ratingComment = "Todo bien",
+        paymentMatch = "SAME"
     )
 
     private fun assertHeaderOnlySheet(

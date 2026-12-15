@@ -60,6 +60,7 @@ class OverlayManager(context: Context) {
 
     private var hudView: View? = null
     private val cardBorderOverlay = CardBorderOverlay(appContext)
+    private val tripRatingOverlay = TripRatingOverlay(appContext)
     @Volatile
     var isHudAttached = false
         private set
@@ -358,7 +359,19 @@ class OverlayManager(context: Context) {
             result.add(RectBounds(bounds.left, bounds.top, bounds.right, bounds.bottom))
         }
         result.addAll(cardBorderOverlay.getOcrExclusionRects())
+        tripRatingOverlay.getScreenBounds()?.let { bounds ->
+            result.add(RectBounds(bounds.left, bounds.top, bounds.right, bounds.bottom))
+        }
         return result
+    }
+
+    fun showTripRating(record: com.uberprofit.calculator.domain.CompletedTripRecord, onRated: (com.uberprofit.calculator.domain.TripRating) -> Unit) {
+        if (!HudVisibilityPolicy.canShowHud(isBotActive)) return
+        tripRatingOverlay.show(record, onRated)
+    }
+
+    fun hideTripRating() {
+        tripRatingOverlay.hide()
     }
 
     private var lastStatusText: String? = null
@@ -547,6 +560,7 @@ class OverlayManager(context: Context) {
                 return@post
             }
             ensureHudAttached()
+            tripRatingOverlay.hide()
 
             // 1. Dibuja el marco y las dos líneas sobre la tarjeta nativa
             val effectiveRect = Rect(resolvedBounds.left, resolvedBounds.top, resolvedBounds.right, resolvedBounds.bottom)
@@ -637,6 +651,7 @@ class OverlayManager(context: Context) {
                 hideHudRunnable?.let { mainHandler.removeCallbacks(it) }
                 hideHudRunnable = null
                 cardBorderOverlay.hideCardBorder()
+                tripRatingOverlay.hide()
                 detachHudNow()
             }
         }
@@ -933,6 +948,7 @@ class OverlayManager(context: Context) {
     fun destroy() {
         overlayScope.cancel()
         cardBorderOverlay.destroy()
+        tripRatingOverlay.destroy()
         mainHandler.removeCallbacksAndMessages(null)
         if (isHudAttached) {
             try {

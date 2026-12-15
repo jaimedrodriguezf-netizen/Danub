@@ -91,6 +91,7 @@ class DriverHistoryRuntime(
     private val drainMaxAttempts: Int = 3,
     private val nowEpochMillis: () -> Long = { System.currentTimeMillis() },
     private val newClientEventId: () -> String = { UUID.randomUUID().toString() },
+    private val client: DriverHistoryClient? = null,
     private val reportFailure: (String) -> Unit = {}
 ) {
 
@@ -202,6 +203,32 @@ class DriverHistoryRuntime(
         return captureJob("completed trip") {
             capture.captureCompletedTrip(record, claim.origin, claim.clientEventId)
         }
+    }
+
+    /**
+     * Updates the driver rating on a private completed trip row. Returns `false` when the
+     * current account is not signed in or no private row matched (the caller may then try the
+     * legacy public RPC or keep the rating queued for retry).
+     */
+    suspend fun rateCompletedTrip(
+        startedAtIso: String,
+        completedAtIso: String,
+        rating: Int,
+        reason: String?,
+        comment: String?,
+        paymentMatch: String
+    ): Result<Boolean> {
+        val historyClient = client ?: return Result.success(false)
+        val session = sessions.authenticatedSession().getOrNull() ?: return Result.success(false)
+        return historyClient.rateCompletedTrip(
+            session = session,
+            startedAtIso = startedAtIso,
+            completedAtIso = completedAtIso,
+            rating = rating,
+            reason = reason,
+            comment = comment,
+            paymentMatch = paymentMatch
+        )
     }
 
     /** Resume / reconnected / retry kick; never blocks the caller. */

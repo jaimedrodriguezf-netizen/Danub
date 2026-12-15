@@ -51,6 +51,7 @@ import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseFeedbackPayload
 import com.uberprofit.calculator.data.remote.SupabaseDriverShiftPayload
+import com.uberprofit.calculator.data.remote.TripRatingSync
 import com.uberprofit.calculator.domain.CostConfiguration
 import com.uberprofit.calculator.domain.OperationMode
 import com.uberprofit.calculator.domain.OperationModeConfig
@@ -1158,6 +1159,7 @@ class MainActivity : AppCompatActivity() {
         updateShiftInfoDisplay()
         checkAndRetryPendingShiftSync()
         ScreenOcrService.flushOfflineTrips(this)
+        lifecycleScope.launch(Dispatchers.IO) { TripRatingSync.flush(applicationContext) }
         if (::updateController.isInitialized && updateController.state.value is UpdateUiState.Idle) {
             updateController.startAutomaticCheck()
         }

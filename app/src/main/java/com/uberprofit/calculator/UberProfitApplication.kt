@@ -122,6 +122,7 @@ class UberProfitApplication : Application() {
                 ioContext = Dispatchers.IO,
                 appVersion = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                 deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})",
+                client = client,
                 reportFailure = { reason -> AppLogger.w(TAG, reason) }
             )
             if (!DriverHistoryRuntimeHolder.install(runtime)) return

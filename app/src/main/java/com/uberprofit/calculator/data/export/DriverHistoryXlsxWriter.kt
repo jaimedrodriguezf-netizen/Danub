@@ -74,7 +74,11 @@ data class CompletedTripExportRow(
     val driverNotes: String? = null,
     val offerRawText: String? = null,
     val appVersion: String? = null,
-    val deviceInfo: String? = null
+    val deviceInfo: String? = null,
+    val driverRating: Int? = null,
+    val ratingReason: String? = null,
+    val ratingComment: String? = null,
+    val paymentMatch: String? = null
 )
 
 /** Pure Kotlin OOXML/XLSX writer for the driver-scoped history export. */
@@ -130,6 +134,10 @@ object DriverHistoryXlsxWriter {
         "offer_raw_text",
         "app_version",
         "device_info",
+        "driver_rating",
+        "rating_reason",
+        "rating_comment",
+        "payment_match",
         "promo_ocr_mention_count",
         "promo_ocr_mentions"
     )
@@ -263,6 +271,10 @@ object DriverHistoryXlsxWriter {
         text(row.offerRawText),
         text(row.appVersion),
         text(row.deviceInfo),
+        integer(row.driverRating),
+        text(row.ratingReason),
+        text(row.ratingComment),
+        text(row.paymentMatch),
         integer(mentions.size),
         multiline(mentions.map { it.rawLine })
     )
