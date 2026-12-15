@@ -60,6 +60,53 @@ class UberAccessibilityService : AccessibilityService() {
         isAccessibilityRunning = true
         activeInstance = this
         overlayManager.onOverlayHostChanged()
+        // After an app update the process is recreated while the previous foreground app
+        // (often Uber with a live offer) stays on screen. No AccessibilityEvent is emitted
+        // until the screen changes, so evaluate the current window proactively.
+        serviceScope.launch(Dispatchers.Main) {
+            delay(300L)
+            refreshActiveWindowAfterReconnect()
+        }
+    }
+
+    private fun refreshActiveWindowAfterReconnect() {
+        if (!isAccessibilityRunning) return
+        val root = try { rootInActiveWindow } catch (_: Exception) { null } ?: return
+        try {
+            val pkg = root.packageName?.toString().orEmpty()
+            if (!isUberPackage(pkg)) {
+                wasUberInForeground = false
+                ScreenOcrService.setUberAppActive(false)
+                overlayManager.setUberForeground(false)
+                ScreenOcrService.requestImmediateScan()
+                return
+            }
+            wasUberInForeground = true
+            ScreenOcrService.setUberAppActive(true)
+            overlayManager.setUberForeground(true)
+            val textBuilder = StringBuilder(512)
+            extractTextFromNode(root, textBuilder, depth = 0, visitedCount = intArrayOf(0))
+            val fullText = textBuilder.toString().trim()
+            if (fullText.isBlank()) return
+            val classification = screenTextClassifier.classify(fullText)
+            if (classification.isCompletedScreen) {
+                ScreenOcrService.notifyTripCompletedDetected()
+                overlayManager.updateStatus(
+                    status = "🏁 VIAJE COMPLETADO",
+                    pillColor = OverlayManager.COLOR_GREEN_LIGHT,
+                    source = "UBER",
+                    message = "Viaje finalizado"
+                )
+            } else if (classification.isOffer || anchorValidator.isOfferCardPresent(fullText)) {
+                processExtractedOfferText(fullText, "PANTALLA (REINICIO)")
+            } else {
+                ScreenOcrService.requestImmediateScan()
+            }
+        } catch (_: Exception) {
+            // Recovery on connect is best-effort; normal accessibility events continue after.
+        } finally {
+            try { root.recycle() } catch (_: Exception) {}
+        }
     }
 
 
