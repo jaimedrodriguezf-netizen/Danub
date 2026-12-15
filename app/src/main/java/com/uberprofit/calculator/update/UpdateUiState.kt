@@ -8,7 +8,7 @@ sealed interface UpdateUiState {
     val isActiveFlow: Boolean get() = isBusy
 
     data object Idle : UpdateUiState
-    data object Checking : UpdateUiState { override val isBusy = true }
+    data class Checking(val automatic: Boolean = false) : UpdateUiState { override val isBusy = true }
     data class UpToDate(val currentVersionCode: Long, val remoteVersionCode: Long) : UpdateUiState
     data class Unavailable(val reason: String) : UpdateUiState
     data class Invalid(val reason: String) : UpdateUiState

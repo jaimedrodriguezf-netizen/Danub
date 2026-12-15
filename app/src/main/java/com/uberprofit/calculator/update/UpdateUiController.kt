@@ -47,16 +47,27 @@ class UpdateUiController(
     private var activeJob: Job? = null
     private var pending: PendingSession? = null
 
-    fun startCheck(): Boolean {
+    fun startCheck(): Boolean = startCheckInternal(automatic = false)
+
+    /**
+     * Foreground check triggered whenever Danub is opened. It stays silent for every outcome
+     * except a newer version, which is shown through the existing in-app UpdateAvailable dialog.
+     */
+    fun startAutomaticCheck(): Boolean = startCheckInternal(automatic = true)
+
+    private fun startCheckInternal(automatic: Boolean): Boolean {
         if (_state.value.isActiveFlow || activeJob?.isActive == true) return false
         clearPending(deleteApk = true)
-        _state.value = UpdateUiState.Checking
-        launchTracked { job ->
+        _state.value = UpdateUiState.Checking(automatic = automatic)
+        launchTracked(silentOnError = automatic) { job ->
             val next = when (val res = gateway.fetchManifest(currentVersionCode)) {
                 is UpdateFetchResult.UpdateAvailable -> UpdateUiState.UpdateAvailable(res.manifest)
-                is UpdateFetchResult.NoUpdate -> UpdateUiState.UpToDate(res.currentVersionCode, res.remoteVersionCode)
-                is UpdateFetchResult.Unavailable -> UpdateUiState.Unavailable(res.reason)
-                is UpdateFetchResult.Invalid -> UpdateUiState.Invalid(res.reason)
+                is UpdateFetchResult.NoUpdate -> if (automatic) UpdateUiState.Idle
+                    else UpdateUiState.UpToDate(res.currentVersionCode, res.remoteVersionCode)
+                is UpdateFetchResult.Unavailable -> if (automatic) UpdateUiState.Idle
+                    else UpdateUiState.Unavailable(res.reason)
+                is UpdateFetchResult.Invalid -> if (automatic) UpdateUiState.Idle
+                    else UpdateUiState.Invalid(res.reason)
             }
             if (activeJob === job) _state.value = next
         }
@@ -113,7 +124,12 @@ class UpdateUiController(
         _state.value = UpdateUiState.Idle
     }
 
-    private fun launchTracked(deletePendingOnError: Boolean = false, rejectOnError: Boolean = false, block: suspend (Job) -> Unit) {
+    private fun launchTracked(
+        deletePendingOnError: Boolean = false,
+        rejectOnError: Boolean = false,
+        silentOnError: Boolean = false,
+        block: suspend (Job) -> Unit
+    ) {
         lateinit var job: Job
         job = scope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -125,7 +141,11 @@ class UpdateUiController(
                 if (activeJob === job) {
                     if (deletePendingOnError) clearPending(deleteApk = true)
                     val msg = (e as? IOException)?.message ?: e.message ?: "Error inesperado"
-                    _state.value = if (rejectOnError) UpdateUiState.InstallRejected(msg) else UpdateUiState.NetworkError(msg)
+                    _state.value = when {
+                        silentOnError -> UpdateUiState.Idle
+                        rejectOnError -> UpdateUiState.InstallRejected(msg)
+                        else -> UpdateUiState.NetworkError(msg)
+                    }
                 }
             } finally {
                 if (activeJob === job) activeJob = null

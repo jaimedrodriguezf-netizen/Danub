@@ -81,6 +81,38 @@ class UpdateUiStateTest {
         assertEquals(1, gw.downloadCount.get()); assertTrue(apkFile.exists())
     }
 
+    @Test fun automaticCheckIsSilentUnlessAnUpdateIsAvailable() = runBlocking {
+        val gw = FakeGateway()
+        val c = UpdateUiController(this, 10L, gw)
+        val pendingFetch = CompletableDeferred<UpdateFetchResult>()
+        gw.fetchHandler = { pendingFetch.await() }
+
+        assertTrue(c.startAutomaticCheck())
+        assertEquals(UpdateUiState.Checking(automatic = true), c.state.value)
+        assertFalse(c.startAutomaticCheck())
+        assertFalse(c.startCheck())
+        pendingFetch.complete(UpdateFetchResult.NoUpdate(10L, 10L))
+        yield()
+        assertEquals(UpdateUiState.Idle, c.state.value)
+
+        gw.fetchHandler = { UpdateFetchResult.Unavailable("404") }
+        assertTrue(c.startAutomaticCheck()); yield()
+        assertEquals(UpdateUiState.Idle, c.state.value)
+
+        gw.fetchHandler = { UpdateFetchResult.Invalid("bad json") }
+        assertTrue(c.startAutomaticCheck()); yield()
+        assertEquals(UpdateUiState.Idle, c.state.value)
+
+        gw.fetchHandler = { throw IOException("offline") }
+        assertTrue(c.startAutomaticCheck()); yield()
+        assertEquals(UpdateUiState.Idle, c.state.value)
+
+        gw.fetchHandler = { UpdateFetchResult.UpdateAvailable(manifest) }
+        assertTrue(c.startAutomaticCheck()); yield()
+        assertEquals(UpdateUiState.UpdateAvailable(manifest), c.state.value)
+        assertFalse(c.startAutomaticCheck())
+    }
+
     @Test fun revalidatesOnPermissionReturnWithoutLoopOrAutoInstallAndKeepsApkOnLaunch() = runBlocking {
         val apkFile = tempFolder.newFile("verified.apk")
         var allowInstall = false

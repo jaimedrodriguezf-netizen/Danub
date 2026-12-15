@@ -1164,6 +1164,9 @@ class MainActivity : AppCompatActivity() {
         updateShiftInfoDisplay()
         checkAndRetryPendingShiftSync()
         ScreenOcrService.flushOfflineTrips(this)
+        if (::updateController.isInitialized && updateController.state.value is UpdateUiState.Idle) {
+            updateController.startAutomaticCheck()
+        }
         if (Settings.canDrawOverlays(this) && ScreenOcrService.isServiceRunning) {
             OverlayManager.getInstance(this).ensureHudAttached()
         }
@@ -1191,6 +1194,10 @@ class MainActivity : AppCompatActivity() {
     private fun renderUpdateState(state: UpdateUiState) {
         btnCheckUpdates.isEnabled = !state.isActiveFlow
         btnCheckUpdates.text = getString(if (state is UpdateUiState.Checking) R.string.btn_checking_updates else R.string.btn_check_updates)
+        if (state is UpdateUiState.Checking && state.automatic) {
+            dismissUpdateDialog()
+            return
+        }
         if (state is UpdateUiState.Downloading && downloadProgressBar != null && downloadProgressText != null) {
             downloadProgressBar?.progress = state.progressPercent
             downloadProgressText?.text = getString(R.string.update_downloading_progress, state.manifest.versionName, state.progressPercent)
@@ -1199,7 +1206,7 @@ class MainActivity : AppCompatActivity() {
         dismissUpdateDialog()
         when (state) {
             UpdateUiState.Idle, UpdateUiState.AwaitingPermissionReturn -> Unit
-            UpdateUiState.Checking -> showProgressUpdateDialog(R.string.update_checking_title, getString(R.string.update_checking_msg), false)
+            is UpdateUiState.Checking -> showProgressUpdateDialog(R.string.update_checking_title, getString(R.string.update_checking_msg), false)
             is UpdateUiState.Downloading -> showProgressUpdateDialog(
                 R.string.update_downloading_title, getString(R.string.update_downloading_progress, state.manifest.versionName, state.progressPercent), true, state.progressPercent
             )
