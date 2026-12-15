@@ -176,6 +176,84 @@ class CardOverlayGeometryTest {
     }
 
     @Test
+    fun shouldExposeExclusionRectsForZonePillAndMetricChips() {
+        val card = RectBounds(left = 55, top = 1315, right = 1165, bottom = 2500)
+        val layout = CardOverlayGeometry.calculateFullLayout(
+            cardBounds = card,
+            viewportWidth = screenWidth,
+            viewportHeight = screenHeight,
+            insets = insets,
+            density = density,
+            strokeWidth = strokeWidth,
+            zoneLabel = "🟠 RESID · QUITUMBE",
+            chips = listOf("3.1k 10m" to 0xFFF59E0B.toInt(), "$0.26/km" to 0xFFEF4444.toInt(), "$4.86/h" to 0xFFEF4444.toInt()),
+            measureZoneTextWidth = { it.length * 15f },
+            measureChipTextWidth = { it.length * 15f }
+        )
+
+        val rects = CardOverlayGeometry.calculateOcrExclusionRects(layout, marginPx = 4f)
+
+        // One zone pill plus three metric chips at density 2.75.
+        assertEquals(4, rects.size)
+        assertNotNull(layout.zonePill)
+        assertTrue(rects[0].left <= layout.zonePill!!.rect.left)
+        assertTrue(rects[0].top <= layout.zonePill!!.rect.top)
+        assertTrue(rects[0].right >= layout.zonePill!!.rect.right)
+        assertTrue(rects[0].bottom >= layout.zonePill!!.rect.bottom)
+        for (i in layout.chips.indices) {
+            val chip = layout.chips[i]
+            val exclusion = rects[i + 1]
+            assertTrue(exclusion.left <= chip.rect.left)
+            assertTrue(exclusion.top <= chip.rect.top)
+            assertTrue(exclusion.right >= chip.rect.right)
+            assertTrue(exclusion.bottom >= chip.rect.bottom)
+        }
+    }
+
+    @Test
+    fun shouldPlaceZonePillAndChipsCompletelyAboveTheCardTop() {
+        val card = RectBounds(left = 55, top = 1315, right = 1165, bottom = 2500)
+        val layout = CardOverlayGeometry.calculateFullLayout(
+            cardBounds = card,
+            viewportWidth = screenWidth,
+            viewportHeight = screenHeight,
+            insets = insets,
+            density = density,
+            strokeWidth = strokeWidth,
+            zoneLabel = "🟢 COMER · LA CAROLINA",
+            chips = listOf("1.2k 4m" to 0xFF10B981.toInt(), "$0.35/km" to 0xFF10B981.toInt(), "$8.20/h" to 0xFF10B981.toInt()),
+            measureZoneTextWidth = { it.length * 15f },
+            measureChipTextWidth = { it.length * 15f }
+        )
+
+        val zonePill = layout.zonePill
+        assertNotNull(zonePill)
+        assertTrue(zonePill!!.rect.bottom < card.top)
+        for (chip in layout.chips) {
+            assertTrue(chip.rect.bottom <= card.top)
+        }
+    }
+
+    @Test
+    fun shouldAcceptTallCardStartingNearThirtyPercentOfViewportHeight() {
+        // A tall card with bonus lines can start around 30% of the screen, above the old 35% clamp.
+        val tallCardTop = (screenHeight * 0.30f).toInt()
+        val detected = RectBounds(left = 55, top = tallCardTop, right = 1165, bottom = 2500)
+
+        val effective = CardOverlayGeometry.resolveEffectiveCardBounds(
+            detectedBounds = detected,
+            viewportWidth = screenWidth,
+            viewportHeight = screenHeight,
+            insets = insets,
+            density = density
+        )
+
+        assertEquals(tallCardTop, effective.top)
+        assertEquals(1165, effective.right)
+        assertEquals(2500, effective.bottom)
+    }
+
+    @Test
     fun shouldSafelyHandleEmptyLabelsOrDegenerateDimensions() {
         val emptyPill = CardOverlayGeometry.calculateZonePillLayout(
             zoneLabel = "",

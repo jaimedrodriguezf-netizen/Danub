@@ -420,18 +420,27 @@ class ScreenOcrService : Service() {
                 .addOnSuccessListener { visionText ->
                     totalFramesScanned++
 
-                    // Exclude HUD overlay bounding box and sort lines vertically by geometric top coordinate
-                    val hudBounds = overlayManager.getHudBounds()
+                    // Exclude Danub's own overlay rectangles (floating bubble + card pills) and sort
+                    // lines vertically by geometric top coordinate.
+                    val exclusionRects = overlayManager.getOcrExclusionRects()
                     val isInsideUber = throttlePolicy.isUberForeground
                     val roiTop = (captureHeight * lastUsedCropRatio).toInt()
+                    val scaleToScreen = screenWidth.toFloat() / captureWidth.toFloat()
 
                     val cleanLines = ArrayList<com.google.mlkit.vision.text.Text.Line>()
                     for (block in visionText.textBlocks) {
                         for (line in block.lines) {
                             val box = line.boundingBox
-                            if (box != null && hudBounds != null) {
-                                val screenBox = Rect(box.left, box.top + roiTop, box.right, box.bottom + roiTop)
-                                if (hudBounds.contains(screenBox)) continue
+                            if (box != null && exclusionRects.isNotEmpty()) {
+                                val screenBox = OcrOverlayExclusionFilter.toScreenBounds(
+                                    left = box.left,
+                                    top = box.top,
+                                    right = box.right,
+                                    bottom = box.bottom,
+                                    roiTopPx = roiTop,
+                                    scaleToScreen = scaleToScreen
+                                )
+                                if (exclusionRects.any { OcrOverlayExclusionFilter.intersects(screenBox, it) }) continue
                             }
                             cleanLines.add(line)
                         }
@@ -444,39 +453,26 @@ class ScreenOcrService : Service() {
 
                     val fullText = cleanLines.joinToString("\n") { it.text }.trim()
 
-                    // Identify the true card lines (from fare/type to Aceptar)
+                    // Identify the true card lines (from fare/type to action button)
                     if (cleanLines.isNotEmpty() && screenTextClassifier.isOfferCardText(fullText)) {
-                        val roiTopEff = (captureHeight * lastUsedCropRatio).toInt()
-                        val scaleToScreen = screenWidth.toFloat() / captureWidth.toFloat()
-
-                        // Card lines are located in the lower half if inside Uber, or anywhere if in Maps/Waze overlay
+                        // Card lines are located in the lower area if inside Uber, or anywhere if in Maps/Waze overlay
                         val candidateLines = if (isInsideUber) {
                             cleanLines.filter { line ->
                                 val b = line.boundingBox ?: return@filter false
-                                val screenTop = (b.top + roiTopEff) * scaleToScreen
-                                screenTop >= (screenHeight * 0.42f)
+                                val screenTop = (b.top + roiTop) * scaleToScreen
+                                screenTop >= (screenHeight * 0.25f)
                             }
                         } else {
                             cleanLines
                         }
 
-                        // Filter out map POIs/street names above the true offer card by anchoring to the first vehicle/fare header line
-                        val headerIndex = candidateLines.indexOfFirst { line ->
-                            val t = line.text.trim()
-                            val lower = t.lowercase(java.util.Locale.US)
-                            val hasVehicle = lower.contains("uber") || lower.contains("comfort") || lower.contains("confort") ||
-                                             lower.contains("flash") || lower.contains("moto") || lower.contains("black") ||
-                                             lower.contains("exclusivo") || lower.contains("exclusiva") || lower.contains("priority") ||
-                                             lower.contains("promo") || lower.contains("entrega")
-                            val hasPrice = t.startsWith("$") || t.startsWith("US$") || t.startsWith("USD") ||
-                                           Regex("""^\$?\s*[0-9]+[.,][0-9]{2}""").containsMatchIn(t)
-                            hasVehicle || hasPrice
-                        }
-
-                        val cardLines = if (headerIndex >= 0) {
-                            candidateLines.subList(headerIndex, candidateLines.size)
+                        // Anchor to the first vehicle/fare header line and stop at the action button,
+                        // dropping map labels/POIs above and below the offer card.
+                        val lineRange = OfferCardLinePolicy.cardLineRange(candidateLines.map { it.text.trim() })
+                        val cardLines = if (lineRange != null) {
+                            candidateLines.subList(lineRange.first, lineRange.last + 1)
                         } else {
-                            candidateLines
+                            emptyList()
                         }
 
                         if (cardLines.isNotEmpty()) {
@@ -494,22 +490,21 @@ class ScreenOcrService : Service() {
                             }
 
                             if (minL < maxR && minT < maxB) {
-                                val cardTop = ((minT + roiTopEff) * scaleToScreen).toInt().coerceIn(0, screenHeight)
-                                val cardBottom = ((maxB + roiTopEff) * scaleToScreen).toInt().coerceIn(0, screenHeight)
+                                val cardTextTopScreen = ((minT + roiTop) * scaleToScreen).toInt().coerceIn(0, screenHeight)
+                                val cardTextBottomScreen = ((maxB + roiTop) * scaleToScreen).toInt().coerceIn(0, screenHeight)
+                                val bounds = OcrCardBoundsPolicy.resolveBounds(
+                                    cardTextTopScreen = cardTextTopScreen,
+                                    cardTextBottomScreen = cardTextBottomScreen,
+                                    screenWidth = screenWidth,
+                                    screenHeight = screenHeight,
+                                    density = resources.displayMetrics.density
+                                )
 
-                                if (cardBottom - cardTop > 200) {
-                                    val screenCardBounds = Rect(
-                                        (12 * resources.displayMetrics.density).toInt(),
-                                        cardTop - (4 * resources.displayMetrics.density).toInt(),
-                                        screenWidth - (12 * resources.displayMetrics.density).toInt(),
-                                        cardBottom + (12 * resources.displayMetrics.density).toInt()
+                                if (bounds.height > 200) {
+                                    updateActiveCardBounds(
+                                        Rect(bounds.left, bounds.top, bounds.right, bounds.bottom),
+                                        isAuthoritative = false
                                     )
-                                    screenCardBounds.left = screenCardBounds.left.coerceAtLeast(0)
-                                    screenCardBounds.top = screenCardBounds.top.coerceAtLeast((screenHeight * 0.42f).toInt())
-                                    screenCardBounds.right = screenCardBounds.right.coerceAtMost(screenWidth)
-                                    screenCardBounds.bottom = screenCardBounds.bottom.coerceAtMost(screenHeight)
-
-                                    updateActiveCardBounds(screenCardBounds, isAuthoritative = false)
                                 }
                             }
                         }
@@ -1090,9 +1085,10 @@ class ScreenOcrService : Service() {
 
         fun updateActiveCardBounds(bounds: Rect, isAuthoritative: Boolean = false) {
             val now = SystemClock.uptimeMillis()
-            // If an authoritative native bound (from accessibility primary_touch_area) was set recently,
-            // prevent rough OCR text bounding box estimates from overriding exact hardware coordinates
-            if (!isAuthoritative && isCardBoundsAuthoritative && (now - lastCardBoundsUpdateTimestamp < 4500L)) {
+            // OCR text bounds now model the full visible card (header + action button). While they
+            // are fresh, ignore accessibility node bounds, which only cover the card content area
+            // and leave the action button (and sometimes the header) outside the frame.
+            if (isAuthoritative && !isCardBoundsAuthoritative && (now - lastCardBoundsUpdateTimestamp < 4500L)) {
                 return
             }
             activeCardBounds = Rect(bounds)

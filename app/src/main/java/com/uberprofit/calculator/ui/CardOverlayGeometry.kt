@@ -1,5 +1,8 @@
 package com.uberprofit.calculator.ui
 
+import kotlin.math.ceil
+import kotlin.math.floor
+
 data class RectBounds(
     val left: Int,
     val top: Int,
@@ -73,7 +76,7 @@ object CardOverlayGeometry {
         val minCardWidth = (180 * density).toInt()
         val minCardHeight = 200
         val maxCardHeight = ((viewportHeight * 0.70f).toInt())
-        val minCardTop = (viewportHeight * 0.35f).toInt()
+        val minCardTop = (viewportHeight * 0.20f).toInt()
 
         val isDetectedValid = detectedBounds != null &&
             detectedBounds.width >= minCardWidth &&
@@ -314,6 +317,33 @@ object CardOverlayGeometry {
             borderRect = borderRect,
             zonePill = zonePill,
             chips = metricChips
+        )
+    }
+
+    /**
+     * Screen-space rectangles occupied by the overlay's own text pills. These are passed to
+     * the OCR pipeline so Danub never reads its own zone/chip labels back as card content.
+     */
+    fun calculateOcrExclusionRects(
+        layout: CardOverlayLayout,
+        marginPx: Float = 0f
+    ): List<RectBounds> {
+        val result = ArrayList<RectBounds>(1 + layout.chips.size)
+        layout.zonePill?.let { pill ->
+            result.add(expandFloatRect(pill.rect, marginPx))
+        }
+        for (chip in layout.chips) {
+            result.add(expandFloatRect(chip.rect, marginPx))
+        }
+        return result
+    }
+
+    private fun expandFloatRect(rect: FloatRect, marginPx: Float): RectBounds {
+        return RectBounds(
+            left = floor(rect.left - marginPx).toInt(),
+            top = floor(rect.top - marginPx).toInt(),
+            right = ceil(rect.right + marginPx).toInt(),
+            bottom = ceil(rect.bottom + marginPx).toInt()
         )
     }
 }

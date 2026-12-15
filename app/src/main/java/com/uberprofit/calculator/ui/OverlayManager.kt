@@ -347,6 +347,20 @@ class OverlayManager(context: Context) {
         return Rect(left, top, left + width, top + height)
     }
 
+    /**
+     * Screen-space rectangles that OCR must ignore: the floating report bubble plus the
+     * zone/chip pills drawn by the card border overlay. Without these, Danub reads its own
+     * labels back as Uber card content and corrupts parsed fares/distances.
+     */
+    fun getOcrExclusionRects(): List<RectBounds> {
+        val result = ArrayList<RectBounds>(5)
+        getHudBounds()?.let { bounds ->
+            result.add(RectBounds(bounds.left, bounds.top, bounds.right, bounds.bottom))
+        }
+        result.addAll(cardBorderOverlay.getOcrExclusionRects())
+        return result
+    }
+
     private var lastStatusText: String? = null
     private var lastMessageText: String? = null
     private var lastPillColor: Int? = null
@@ -575,6 +589,7 @@ class OverlayManager(context: Context) {
     }
 
     fun showIncomingNotificationAlert(notificationText: String, pendingIntent: PendingIntent?) {
+        if (!HudVisibilityPolicy.canShowHud(isBotActive)) return
         com.uberprofit.calculator.util.AppLogger.d("HUD", "Alerta de notificación entrante: $notificationText")
         if (isOfferActive) return
         currentPendingIntent = pendingIntent

@@ -419,12 +419,14 @@ class UberAccessibilityService : AccessibilityService() {
             // 6. Offload parsing and evaluation to background thread
             serviceScope.launch(Dispatchers.Default) {
                 try {
+                    if (!ScreenOcrService.isServiceRunning) return@launch
                     if (!anchorValidator.isOfferCardPresent(extractedText)) {
                         throw IllegalArgumentException("Texto sin ancla de tarjeta de oferta válida")
                     }
                     val costConfig = MainActivity.getCostConfig(this@UberAccessibilityService)
                     val safetyGuard = MainActivity.getSafetyGuard(this@UberAccessibilityService)
                     val evaluation = calculator.evaluateOfferText(extractedText, costConfig, safetyGuard)
+                    if (!ScreenOcrService.isServiceRunning) return@launch
 
                     // Valid offer detected on screen or floating widget!
                     clearOfferJob?.cancel()
@@ -436,6 +438,7 @@ class UberAccessibilityService : AccessibilityService() {
                         "✅ Oferta evaluada ($sourceBadge): Tarifa=$${String.format(java.util.Locale.US, "%.2f", evaluation.offer.pay)}, Dist=${evaluation.offer.totalDistanceKm}km, Dur=${evaluation.offer.totalDurationMinutes}min -> Veredicto=${evaluation.category}"
                     )
                 } catch (e: IllegalArgumentException) {
+                    if (!ScreenOcrService.isServiceRunning) return@launch
                     // Non-offer screen in Uber: Accurately detect if driver is OFFLINE, ONLINE, or TRIPS!
                     val lower = extractedText.lowercase()
 
@@ -738,6 +741,7 @@ class UberAccessibilityService : AccessibilityService() {
                 val costConfig = MainActivity.getCostConfig(this@UberAccessibilityService)
                 val safetyGuard = MainActivity.getSafetyGuard(this@UberAccessibilityService)
                 val evaluation = calculator.evaluateOfferText(text, costConfig, safetyGuard)
+                if (!ScreenOcrService.isServiceRunning) return@launch
 
                 overlayManager.showOfferEvaluation(evaluation, sourceBadge)
                 publishOfferToTripFlow(evaluation)
@@ -1228,6 +1232,7 @@ class UberAccessibilityService : AccessibilityService() {
 
         serviceScope.launch(Dispatchers.Default) {
             try {
+                if (!ScreenOcrService.isServiceRunning) return@launch
                 // If notification has stacked lines (EXTRA_TEXT_LINES), check if the newest line has offer info
                 val candidateText = if (notification != null) {
                     val extras = notification.extras
@@ -1327,6 +1332,10 @@ class UberAccessibilityService : AccessibilityService() {
     /** Releases offer/watchdog work when the bot session stops; the service itself stays registered. */
     private fun onSessionStopped() {
         clearOfferJob?.cancel()
+        // A new session must re-evaluate the same screen: keeping the previous text would drop
+        // the offer as a duplicate until the Uber screen changes.
+        lastProcessedText = ""
+        wasUberInForeground = false
         releaseOfferOverlay("Sesión detenida")
         overlayManager.setUberForeground(false)
     }
@@ -1334,6 +1343,8 @@ class UberAccessibilityService : AccessibilityService() {
     /** Hides every overlay and asks the system to disable this accessibility service. */
     internal fun shutdownSelf() {
         clearOfferJob?.cancel()
+        lastProcessedText = ""
+        wasUberInForeground = false
         overlayManager.setUberForeground(false)
         overlayManager.setBotActive(false)
         overlayManager.clearOfferEvaluation()

@@ -42,6 +42,11 @@ class CardBorderOverlay(private val context: Context) {
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isAttached = false
 
+    @Volatile
+    private var ocrExclusionRects: List<RectBounds> = emptyList()
+
+    fun getOcrExclusionRects(): List<RectBounds> = ocrExclusionRects
+
     private fun desiredOverlayType(): Int {
         return if (UberAccessibilityService.overlayHostContext() != null) {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
@@ -177,6 +182,7 @@ class CardBorderOverlay(private val context: Context) {
     }
 
     fun hideCardBorder() {
+        ocrExclusionRects = emptyList()
         mainHandler.post {
             canvasView?.let { view ->
                 if (isAttached) {
@@ -193,6 +199,7 @@ class CardBorderOverlay(private val context: Context) {
     }
 
     fun destroy() {
+        ocrExclusionRects = emptyList()
         mainHandler.post {
             canvasView?.let { view ->
                 if (isAttached) {
@@ -210,6 +217,7 @@ class CardBorderOverlay(private val context: Context) {
 
     /** Recreates the overlay window when the accessibility host becomes available or goes away. */
     fun onOverlayHostChanged() {
+        ocrExclusionRects = emptyList()
         mainHandler.post {
             if (canvasView == null || !isAttached) return@post
             val oldView = canvasView
@@ -267,7 +275,9 @@ class CardBorderOverlay(private val context: Context) {
             attachedWindowManager = null
         }
 
-        val view = BorderCanvasView(context)
+        val view = BorderCanvasView(context) { rects ->
+            ocrExclusionRects = rects
+        }
         canvasView = view
 
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -313,7 +323,10 @@ class CardBorderOverlay(private val context: Context) {
     }
 
     @Suppress("DEPRECATION")
-    private class BorderCanvasView(context: Context) : View(context) {
+    private class BorderCanvasView(
+        context: Context,
+        private val onExclusionRectsChanged: (List<RectBounds>) -> Unit
+    ) : View(context) {
 
         private var cardBounds: Rect? = null
         private var strokeColor: Int = Color.TRANSPARENT
@@ -362,6 +375,7 @@ class CardBorderOverlay(private val context: Context) {
             cardBounds = null
             zoneLabel = ""
             metricChips = emptyList()
+            onExclusionRectsChanged(emptyList())
             visibility = GONE
             invalidate()
         }
@@ -434,6 +448,13 @@ class CardBorderOverlay(private val context: Context) {
                     textPaint.textSize = 12f * context.resources.displayMetrics.scaledDensity
                     textPaint.measureText(text)
                 }
+            )
+
+            onExclusionRectsChanged(
+                CardOverlayGeometry.calculateOcrExclusionRects(
+                    layout = layout,
+                    marginPx = 4f * density
+                )
             )
 
             // 1. Marco redondeado sobre la tarjeta de Uber
