@@ -16,12 +16,20 @@ import java.util.concurrent.TimeUnit
 
 class SupabaseClient(
     private val config: SupabaseConfig,
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build(),
+    private val httpClient: OkHttpClient = defaultHttpClient(),
     private val gson: Gson = Gson()
 ) {
+    companion object {
+        /** Shared pool/dispatcher: constructing a new OkHttpClient per request leaks idle threads. */
+        private val sharedHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .build()
+        }
+
+        fun defaultHttpClient(): OkHttpClient = sharedHttpClient
+    }
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 

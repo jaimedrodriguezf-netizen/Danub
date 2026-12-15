@@ -425,6 +425,13 @@ class MainActivity : AppCompatActivity() {
                     scrollTabZonas.visibility = View.GONE
                     scrollTabAnalytics.visibility = View.GONE
                     scrollTabAjustes.visibility = View.VISIBLE
+                    // The live-log collector skips work while its view is hidden; refresh on show.
+                    tvLiveLogs.post {
+                        if (scrollLogs.isShown) {
+                            tvLiveLogs.text = com.uberprofit.calculator.util.AppLogger.logsFlow.value
+                            scrollLogs.fullScroll(android.view.View.FOCUS_DOWN)
+                        }
+                    }
                     true
                 }
                 else -> false
@@ -2001,9 +2008,12 @@ class MainActivity : AppCompatActivity() {
     private fun observeLiveLogs() {
         lifecycleScope.launch {
             com.uberprofit.calculator.util.AppLogger.logsFlow.collect { logsText ->
+                if (!scrollLogs.isShown || tvLiveLogs.text.toString() == logsText) return@collect
                 tvLiveLogs.text = logsText
                 scrollLogs.post {
-                    scrollLogs.fullScroll(android.view.View.FOCUS_DOWN)
+                    if (scrollLogs.isShown) {
+                        scrollLogs.fullScroll(android.view.View.FOCUS_DOWN)
+                    }
                 }
             }
         }

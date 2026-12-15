@@ -728,17 +728,20 @@ class OverlayManager(context: Context) {
                     errorCategory = resolvedCategory
                 )
                 val result = client.sendFeedback(payload)
-                mainHandler.post {
-                    if (result.isSuccess) {
+                if (result.isSuccess) {
+                    AppLogger.i("HUD", "Feedback ($resolvedNotes, state=$currentScreenState, cat=$resolvedCategory) guardado en Supabase con captura: $screenshotUrl")
+                    mainHandler.post {
                         showReportDeliveryState(
                             delivered = true,
                             toast = if (isPositive) "✅ Calificación enviada" else "✅ Reporte enviado"
                         )
-                        AppLogger.i("HUD", "Feedback ($resolvedNotes, state=$currentScreenState, cat=$resolvedCategory) guardado en Supabase con captura: $screenshotUrl")
-                    } else {
-                        val err = result.exceptionOrNull()?.message ?: "Error desconocido"
-                        AppLogger.e("HUD", "Fallo envío a Supabase ($err), guardando en cola offline...")
-                        queuePendingFeedback(payload, jpegBytes)
+                    }
+                } else {
+                    val err = result.exceptionOrNull()?.message ?: "Error desconocido"
+                    AppLogger.e("HUD", "Fallo envío a Supabase ($err), guardando en cola offline...")
+                    // Disk writes stay on this IO coroutine; the UI only receives the toast/icon.
+                    queuePendingFeedback(payload, jpegBytes)
+                    mainHandler.post {
                         showReportDeliveryState(
                             delivered = false,
                             toast = "💾 Sin conexión. Guardado para reintento."
@@ -749,22 +752,22 @@ class OverlayManager(context: Context) {
                 // Flush pending offline items in background after immediate current report
                 flushPendingFeedbacks(client)
             } catch (e: Exception) {
+                AppLogger.e("HUD", "Excepción enviando feedback: ${e.message}, guardando en cola offline...")
+                val fallbackPayload = SupabaseFeedbackPayload(
+                    appVersion = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    driverNotes = resolvedNotes,
+                    ocrRawText = ocrText,
+                    calculatedPay = eval?.offer?.pay,
+                    calculatedDistanceKm = eval?.offer?.totalDistanceKm,
+                    calculatedDurationMin = eval?.offer?.totalDurationMinutes,
+                    verdict = eval?.category?.name,
+                    screenshotUrl = null,
+                    deviceInfo = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})",
+                    screenState = currentScreenState,
+                    errorCategory = resolvedCategory
+                )
+                queuePendingFeedback(fallbackPayload, jpegBytes)
                 mainHandler.post {
-                    AppLogger.e("HUD", "Excepción enviando feedback: ${e.message}, guardando en cola offline...")
-                    val fallbackPayload = SupabaseFeedbackPayload(
-                        appVersion = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                        driverNotes = resolvedNotes,
-                        ocrRawText = ocrText,
-                        calculatedPay = eval?.offer?.pay,
-                        calculatedDistanceKm = eval?.offer?.totalDistanceKm,
-                        calculatedDurationMin = eval?.offer?.totalDurationMinutes,
-                        verdict = eval?.category?.name,
-                        screenshotUrl = null,
-                        deviceInfo = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})",
-                        screenState = currentScreenState,
-                        errorCategory = resolvedCategory
-                    )
-                    queuePendingFeedback(fallbackPayload, jpegBytes)
                     showReportDeliveryState(
                         delivered = false,
                         toast = "💾 Sin conexión. Guardado para reintento."

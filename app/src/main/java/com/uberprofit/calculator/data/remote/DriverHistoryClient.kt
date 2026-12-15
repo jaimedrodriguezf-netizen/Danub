@@ -125,10 +125,7 @@ class DriverHistoryTransportException(
  */
 class DriverHistoryClient(
     private val config: SupabaseConfig,
-    httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build(),
+    httpClient: OkHttpClient = defaultHttpClient(),
     private val gson: Gson = Gson()
 ) {
 
@@ -636,6 +633,15 @@ class DriverHistoryClient(
 
         /** Hard bound for the error-body peek that looks for an allowlisted PostgREST code. */
         private const val MAX_ERROR_BODY_BYTES = 4_096L
+
+        private val sharedHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .build()
+        }
+
+        fun defaultHttpClient(): OkHttpClient = sharedHttpClient
     }
 }
 

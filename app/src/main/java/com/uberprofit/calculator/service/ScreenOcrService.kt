@@ -47,6 +47,7 @@ import com.uberprofit.calculator.domain.UberTripStateMachine
 import com.uberprofit.calculator.ui.MainActivity
 import com.uberprofit.calculator.ui.OverlayManager
 import com.uberprofit.calculator.util.AppLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import java.text.SimpleDateFormat
@@ -94,11 +95,14 @@ class ScreenOcrService : Service() {
         backgroundScanIntervalMs = SCAN_INTERVAL_BACKGROUND_MS
     )
     private var lastProcessedText = ""
+    private var lastProcessedWasOffer = false
     private var lastNonOfferLogSignature = ""
     private var clearOfferJob: Job? = null
     private val offerStabilizer = OfferStabilizer(offerWindowMs = 12_000L)
     private val screenshotCaptureLock = Any()
     private val pendingScreenshotCallbacks = ArrayList<(ByteArray?) -> Unit>()
+    @Volatile
+    private var pendingScreenshotCallbackCount = 0
 
     private val stateMachine = UberTripStateMachine(
         onStateChanged = { oldState, newState ->
@@ -141,7 +145,8 @@ class ScreenOcrService : Service() {
         activeInstance = this
         overlayManager = OverlayManager.getInstance(this)
 
-        backgroundThread = HandlerThread("ScreenOcrWorker").apply { start() }
+        // Lower-priority worker so frame draining/OCR never competes with the foreground UI.
+        backgroundThread = HandlerThread("ScreenOcrWorker", android.os.Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
         backgroundHandler = Handler(backgroundThread!!.looper)
 
         val metrics = resources.displayMetrics
@@ -272,12 +277,8 @@ class ScreenOcrService : Service() {
             captureWidth,
             captureHeight,
             PixelFormat.RGBA_8888,
-            3
+            2
         )
-
-        imageReader?.setOnImageAvailableListener({ reader ->
-            handleIncomingImage(reader)
-        }, backgroundHandler)
 
         virtualDisplay = mediaProjection?.createVirtualDisplay(
             "UberScreenCapture",
@@ -289,6 +290,11 @@ class ScreenOcrService : Service() {
             null,
             backgroundHandler
         )
+
+        // Sample/drain the ImageReader on a 150ms tick instead of every mirrored frame (~60fps),
+        // keeping recent frames available while avoiding per-frame acquire/close work.
+        backgroundHandler?.removeCallbacks(framePollRunnable)
+        backgroundHandler?.postDelayed(framePollRunnable, FRAME_POLL_INTERVAL_MS)
 
         ocrWatchdogJob?.cancel()
         ocrWatchdogJob = serviceScope.launch {
@@ -306,6 +312,20 @@ class ScreenOcrService : Service() {
     }
 
     private var totalFramesScanned: Long = 0L
+
+    private val framePollRunnable = object : Runnable {
+        override fun run() {
+            if (!isServiceRunning) return
+            val handler = backgroundHandler ?: return
+            try {
+                imageReader?.let { handleIncomingImage(it) }
+            } finally {
+                if (isServiceRunning) {
+                    handler.postDelayed(this, FRAME_POLL_INTERVAL_MS)
+                }
+            }
+        }
+    }
 
     private fun handleIncomingImage(reader: ImageReader) {
         val now = SystemClock.uptimeMillis()
@@ -526,22 +546,6 @@ class ScreenOcrService : Service() {
                     bitmap.recycle()
                     isProcessingFrame = false
                     frameProcessingStartTime = 0L
-                    val completionNow = SystemClock.uptimeMillis()
-                    if (throttlePolicy.isImmediateRequested) {
-                        backgroundHandler?.post {
-                            imageReader?.let { reader ->
-                                handleIncomingImage(reader)
-                            }
-                        }
-                    } else if (throttlePolicy.isBurstActive(completionNow) && !throttlePolicy.isOfferActive) {
-                        backgroundHandler?.postDelayed({
-                            if (isServiceRunning && !isProcessingFrame && throttlePolicy.isBurstActive(SystemClock.uptimeMillis()) && !throttlePolicy.isOfferActive) {
-                                imageReader?.let { reader ->
-                                    handleIncomingImage(reader)
-                                }
-                            }
-                        }, SCAN_INTERVAL_BURST_MS)
-                    }
                 }
         } catch (t: Throwable) {
             Log.e(TAG, "Error procesando frame de pantalla: ${t.message}")
@@ -552,13 +556,15 @@ class ScreenOcrService : Service() {
         }
     }
 
-    private fun hasPendingScreenshotCallbacks(): Boolean =
-        synchronized(screenshotCaptureLock) { pendingScreenshotCallbacks.isNotEmpty() }
+    private fun hasPendingScreenshotCallbacks(): Boolean = pendingScreenshotCallbackCount > 0
 
     private fun drainPendingScreenshotCallbacks(): List<(ByteArray?) -> Unit> =
         synchronized(screenshotCaptureLock) {
             if (pendingScreenshotCallbacks.isEmpty()) emptyList()
-            else ArrayList(pendingScreenshotCallbacks).also { pendingScreenshotCallbacks.clear() }
+            else ArrayList(pendingScreenshotCallbacks).also {
+                pendingScreenshotCallbacks.clear()
+                pendingScreenshotCallbackCount = 0
+            }
         }
 
     private fun deliverPendingScreenshotFallback() {
@@ -577,7 +583,10 @@ class ScreenOcrService : Service() {
                 callback(bytes)
             }
         }
-        synchronized(screenshotCaptureLock) { pendingScreenshotCallbacks.add(once) }
+        synchronized(screenshotCaptureLock) {
+            pendingScreenshotCallbacks.add(once)
+            pendingScreenshotCallbackCount = pendingScreenshotCallbacks.size
+        }
         throttlePolicy.requestImmediate()
         val handler = backgroundHandler
         if (handler == null || imageReader == null) {
@@ -637,7 +646,10 @@ class ScreenOcrService : Service() {
     }
 
     private fun analyzeScreenText(text: String) {
-        if (text == lastProcessedText && overlayManager.isOfferActive) return
+        if (text == lastProcessedText) {
+            if (overlayManager.isOfferActive) return
+            if (!lastProcessedWasOffer) return
+        }
 
         serviceScope.launch(Dispatchers.Default) {
             try {
@@ -646,6 +658,7 @@ class ScreenOcrService : Service() {
                     handleNonOfferScreen(text, classification)
                     return@launch
                 }
+                lastProcessedWasOffer = true
                 val costConfig = MainActivity.getCostConfig(this@ScreenOcrService)
                 val safetyGuard = MainActivity.getSafetyGuard(this@ScreenOcrService)
                 val rawEvaluation = calculator.evaluateOfferText(text, costConfig, safetyGuard)
@@ -710,6 +723,8 @@ class ScreenOcrService : Service() {
                 val snippet = if (text.length > 100) text.take(100) + "..." else text
                 AppLogger.w(TAG, "Tarjeta de oferta sin números interpretables: '$snippet'")
                 handleNonOfferScreen(text, screenTextClassifier.classify(text))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 AppLogger.e(TAG, "Error seguro procesando texto OCR de pantalla: ${e.message}")
             }
@@ -723,6 +738,7 @@ class ScreenOcrService : Service() {
      */
     private fun handleNonOfferScreen(text: String, classification: OcrScreenClassification) {
         lastProcessedText = text
+        lastProcessedWasOffer = false
         val logSignature = classification.statusDescription
         if (logSignature != lastNonOfferLogSignature) {
             lastNonOfferLogSignature = logSignature
@@ -822,6 +838,7 @@ class ScreenOcrService : Service() {
         offerStabilizer.clear()
         serviceScope.cancel()
 
+        backgroundHandler?.removeCallbacks(framePollRunnable)
         try {
             virtualDisplay?.release()
             imageReader?.close()
@@ -896,7 +913,7 @@ class ScreenOcrService : Service() {
         } catch (_: Exception) {}
     }
 
-    private fun flushPendingCompletedTrips(context: Context, client: SupabaseClient) {
+    private suspend fun flushPendingCompletedTrips(context: Context, client: SupabaseClient) {
         try {
             val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
             val existingJson = prefs.getString("pending_completed_trips_queue", null) ?: return
@@ -908,7 +925,7 @@ class ScreenOcrService : Service() {
             val iterator = list.iterator()
             while (iterator.hasNext()) {
                 val item = iterator.next()
-                val res = kotlinx.coroutines.runBlocking { client.recordCompletedTrip(item) }
+                val res = client.recordCompletedTrip(item)
                 if (res.isSuccess) {
                     iterator.remove()
                     AppLogger.i(TAG, "🏆 Viaje completado pendiente sincronizado exitosamente desde cola offline")
@@ -917,6 +934,8 @@ class ScreenOcrService : Service() {
                 }
             }
             prefs.edit().putString("pending_completed_trips_queue", gson.toJson(list)).apply()
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {}
     }
 
@@ -940,6 +959,7 @@ class ScreenOcrService : Service() {
         private const val SCAN_INTERVAL_BURST_MS = 300L
         private const val SCAN_INTERVAL_BACKGROUND_MS = 3000L
         private const val DISMISS_GRACE_PERIOD_MS = 1500L
+        private const val FRAME_POLL_INTERVAL_MS = 150L
 
         @Volatile
         var isServiceRunning: Boolean = false
@@ -1027,16 +1047,16 @@ class ScreenOcrService : Service() {
             service.enqueueScreenshotCapture(callback)
         }
 
-        fun triggerBurstMode(durationMs: Long = 3500L) {
-            activeInstance?.let { service ->
-                val now = SystemClock.uptimeMillis()
-                service.throttlePolicy.triggerBurst(now, durationMs)
-                service.backgroundHandler?.post {
-                    service.imageReader?.let { reader ->
-                        service.handleIncomingImage(reader)
-                    }
+        fun triggerBurstMode(durationMs: Long = 3500L): Boolean {
+            val service = activeInstance ?: return false
+            val now = SystemClock.uptimeMillis()
+            if (!service.throttlePolicy.triggerBurst(now, durationMs)) return false
+            service.backgroundHandler?.post {
+                service.imageReader?.let { reader ->
+                    service.handleIncomingImage(reader)
                 }
             }
+            return true
         }
 
         @Volatile

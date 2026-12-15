@@ -93,38 +93,8 @@ class UberAccessibilityService : AccessibilityService() {
 
         val hasOfferHint = if (isUber) eventContainsOfferHint(event) else false
 
-        // Auto-dismiss anti-screenshot warning dialogs from Uber
-        if (isUber) {
-            val probeNode = event.source ?: try { rootInActiveWindow } catch (_: Exception) { null }
-            if (probeNode != null) {
-                val dismissed = tryDismissUberScreenshotWarning(probeNode)
-                if (probeNode != event.source) {
-                    try { probeNode.recycle() } catch (_: Exception) {}
-                }
-                if (dismissed) return
-            }
-        }
-
-        // Fast-path: Trigger OCR burst on window state changes OR when event hints at an offer popup
-        if (isUber) {
-            val isWindowState = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-            if (isWindowState || hasOfferHint) {
-                val reason = if (isWindowState && hasOfferHint) "Ventana + Tarjeta de oferta" else if (isWindowState) "Cambio de ventana" else "Indicio de oferta en pantalla"
-                com.uberprofit.calculator.util.AppLogger.i("DISPARO_OCR", "📱 [EVENTO UBER] $reason -> Activando ráfaga OCR")
-                ScreenOcrService.triggerBurstMode(durationMs = if (hasOfferHint) 2500L else 2000L)
-            }
-        }
-
-        // Fast-path 0ms: Immediate direct status classification from event payload!
-        if (isUber) {
-            wasUberInForeground = true
-            tryDirectStatusUpdate(event)
-            ScreenOcrService.setUberAppActive(true)
-            overlayManager.setUberForeground(true)
-        }
-
-        // 2. Strict Throttling: Ignore rapid events (e.g. map animations, pulsars)
-        // Never throttle user clicks, window state changes, or offer hints!
+        // Strict Throttling BEFORE node inspection: ignore rapid non-priority events (map
+        // animations, timer ticks). User clicks, window state changes and offer hints remain 0ms.
         val isPriorityEvent = hasOfferHint ||
                               event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                               event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
@@ -135,6 +105,34 @@ class UberAccessibilityService : AccessibilityService() {
             return
         }
         lastEventTimestamp = now
+
+        if (isUber) {
+            // Auto-dismiss anti-screenshot warning dialogs from Uber
+            val probeNode = event.source ?: try { rootInActiveWindow } catch (_: Exception) { null }
+            if (probeNode != null) {
+                val dismissed = tryDismissUberScreenshotWarning(probeNode)
+                if (probeNode != event.source) {
+                    try { probeNode.recycle() } catch (_: Exception) {}
+                }
+                if (dismissed) return
+            }
+
+            // Fast-path: Trigger OCR burst on window state changes OR when event hints at an offer popup
+            val isWindowState = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            if (isWindowState || hasOfferHint) {
+                val reason = if (isWindowState && hasOfferHint) "Ventana + Tarjeta de oferta" else if (isWindowState) "Cambio de ventana" else "Indicio de oferta en pantalla"
+                val burstAccepted = ScreenOcrService.triggerBurstMode(durationMs = if (hasOfferHint) 2500L else 2000L)
+                if (burstAccepted) {
+                    com.uberprofit.calculator.util.AppLogger.i("DISPARO_OCR", "📱 [EVENTO UBER] $reason -> Activando ráfaga OCR")
+                }
+            }
+
+            // Fast-path: Immediate direct status classification from event payload!
+            wasUberInForeground = true
+            tryDirectStatusUpdate(event)
+            ScreenOcrService.setUberAppActive(true)
+            overlayManager.setUberForeground(true)
+        }
 
         // 3. Locate the single best Uber node (prioritizing offer cards and floating widgets)
         val targetInfo = findBestUberTargetNode(event)
@@ -1411,7 +1409,7 @@ class UberAccessibilityService : AccessibilityService() {
             RegexOption.IGNORE_CASE
         )
 
-        private const val MIN_EVENT_INTERVAL_MS = 120L // Maximum ~8 inspections per second for high-speed offer detection
+        private const val MIN_EVENT_INTERVAL_MS = 250L // Maximum ~4 non-priority inspections per second; priority events stay 0ms
         private const val MAX_HIERARCHY_DEPTH = 35     // Deep inspection for Compose & BottomSheet views
         private const val MAX_NODES_TO_VISIT = 450     // Expanded node cap to ensure full offer card is read
         private const val DISMISS_GRACE_PERIOD_MS = 1_500L
