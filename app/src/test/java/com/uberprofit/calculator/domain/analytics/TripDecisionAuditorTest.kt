@@ -12,6 +12,32 @@ class TripDecisionAuditorTest {
     private val config = CostConfiguration()
 
     @Test
+    fun `empty audit reports zero score instead of a fake hundred percent`() {
+        val result = auditor.auditTrips(emptyList(), config)
+        assertEquals(0, result.totalCompleted)
+        assertEquals(0, result.efficiencyScorePercent)
+        assertEquals(0.0, result.estimatedMoneyLostToTraps, 0.0001)
+    }
+
+    @Test
+    fun `custom hourly target changes the lost-money baseline`() {
+        val trip = listOf(
+            CompletedTripSample(
+                id = "t1",
+                estimatedPay = 3.0,
+                actualPay = 3.0,
+                estimatedDistanceKm = 6.0,
+                estimatedDurationMin = 30,
+                actualDurationMin = 30
+            )
+        )
+        val lowTarget = auditor.auditTrips(trip, config.copy(targetHourlyRate = 5.0))
+        val highTarget = auditor.auditTrips(trip, config.copy(targetHourlyRate = 12.0))
+
+        assertTrue(highTarget.estimatedMoneyLostToTraps > lowTarget.estimatedMoneyLostToTraps)
+    }
+
+    @Test
     fun `auditTrips correctly flags traps and calculates efficiency score`() {
         val completed = listOf(
             // Good trip: $6.00 for 4 km in 12 min ($30/h gross, high net)

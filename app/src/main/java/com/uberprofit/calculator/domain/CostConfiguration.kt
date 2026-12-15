@@ -15,7 +15,8 @@ data class CostConfiguration(
     val maxPickupMinutesNight: Int = DEFAULT_MAX_PICKUP_MINUTES_NIGHT,   // Tiempo máx. recogida de noche (14 min)
     val maxPickupDistanceKm: Double = DEFAULT_MAX_PICKUP_KM,             // Distancia máx. recogida base (2.5 km)
     val activeOperationMode: OperationMode = OperationMode.RENDIMIENTO,   // Modo operativo activo (RENDIMIENTO, DESTINO)
-    val maxTripDurationMinutes: Int = 0                                  // Duración máx. total en minutos (0 = sin límite)
+    val maxTripDurationMinutes: Int = 0,                                 // Duración máx. total en minutos (0 = sin límite)
+    val rendimientoMinSpeedKmH: Double = DEFAULT_MIN_SPEED_KMH            // Umbral de trancón del Modo Rendimiento
 ) {
     companion object {
         const val LITERS_PER_GALLON = 3.785411784
@@ -29,6 +30,7 @@ data class CostConfiguration(
         const val DEFAULT_MIN_ACCEPTABLE_RATE = 0.35
         const val DEFAULT_GREEN_RATE = 0.60
         const val DEFAULT_ORANGE_RATE = 0.45
+        const val DEFAULT_MIN_SPEED_KMH = 16.0
         const val DEFAULT_MAX_PICKUP_MINUTES_DAY = 10
         const val DEFAULT_MAX_PICKUP_MINUTES_NIGHT = 14
         const val DEFAULT_MAX_PICKUP_KM = 2.5

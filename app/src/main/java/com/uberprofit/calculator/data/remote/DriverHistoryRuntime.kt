@@ -231,6 +231,15 @@ class DriverHistoryRuntime(
         )
     }
 
+    /** Loads the signed-in owner's analytics inputs; returns [AnalyticsHistoryResult.SignedOut] when no client/session exists. */
+    suspend fun loadAnalyticsHistory(
+        offerLimit: Int = 250,
+        completedLimit: Int = 100
+    ): AnalyticsHistoryResult {
+        val historyClient = client ?: return AnalyticsHistoryResult.SignedOut
+        return AnalyticsHistoryLoader(historyClient, sessions).load(offerLimit, completedLimit)
+    }
+
     /** Resume / reconnected / retry kick; never blocks the caller. */
     fun requestDrain(): Job = scope.launch(ioContext) { drainAndReport() }
 

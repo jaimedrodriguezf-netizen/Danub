@@ -173,6 +173,16 @@ class MetricsEngineTest {
     }
 
     @Test
+    fun testCustomTrafficSpeedThresholdChangesSevereTrafficFlag() {
+        val offer = OfferData(pay = 10.0, estimatedDurationMinutes = 30, distanceKm = 10.0) // 20 km/h
+        val normal = engine.computeMetrics(offer, costConfig)
+        val strict = engine.computeMetrics(offer, costConfig.copy(rendimientoMinSpeedKmH = 22.0))
+
+        org.junit.Assert.assertFalse(normal.isSevereTraffic)
+        assertTrue(strict.isSevereTraffic)
+    }
+
+    @Test
     fun testComputeMetricsCustomPickupLimitsRespected() {
         // Driver customized strict limits: max 6 min pickup and max 1.5 km
         val strictConfig = costConfig.copy(

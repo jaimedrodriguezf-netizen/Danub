@@ -71,7 +71,8 @@ class MetricsEngine {
         }
 
         val estimatedSpeed = if (totalMinutes > 0) (totalDistance / (totalMinutes / 60.0)) else 0.0
-        val isSevereTraffic = estimatedSpeed in 0.1..15.99
+        val severeTrafficCeiling = (costConfig.rendimientoMinSpeedKmH - 0.01).coerceAtLeast(0.11)
+        val isSevereTraffic = estimatedSpeed in 0.1..severeTrafficCeiling
         val isShortGoldTrip = totalDistance in 0.1..3.5 && pickupMin <= 4 && netRatePerKm >= 0.50 && netProfit > 0.0
 
         return CalculationMetrics(

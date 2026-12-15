@@ -47,6 +47,8 @@ import com.uberprofit.calculator.UberProfitApplication
 import com.uberprofit.calculator.data.export.DriverHistoryDownload
 import com.uberprofit.calculator.data.export.DriverHistoryDownloadException
 import com.uberprofit.calculator.data.export.PreparedDriverHistoryDownload
+import com.uberprofit.calculator.data.remote.AnalyticsHistoryResult
+import com.uberprofit.calculator.data.remote.DriverHistoryRuntimeHolder
 import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseFeedbackPayload
@@ -57,6 +59,7 @@ import com.uberprofit.calculator.domain.OperationMode
 import com.uberprofit.calculator.domain.OperationModeConfig
 import com.uberprofit.calculator.domain.SafetySecurityGuard
 import com.uberprofit.calculator.domain.analytics.CalibratedRecommendation
+import com.uberprofit.calculator.domain.analytics.CompletedTripSample
 import com.uberprofit.calculator.domain.analytics.DecisionAuditResult
 import com.uberprofit.calculator.domain.analytics.RealisticParametersCalibrator
 import com.uberprofit.calculator.domain.analytics.TripDecisionAuditor
@@ -2120,12 +2123,49 @@ class MainActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             try {
-                val supabase = getSupabaseClient()
-                val offers = withContext(Dispatchers.IO) { supabase.fetchTrips(limit = 250).getOrDefault(emptyList()) }
-                val completed = withContext(Dispatchers.IO) { supabase.fetchCompletedTrips(limit = 100).getOrDefault(emptyList()) }
+                val runtime = DriverHistoryRuntimeHolder.current()
+                val privateResult = if (runtime != null) {
+                    withContext(Dispatchers.IO) { runtime.loadAnalyticsHistory(offerLimit = 250, completedLimit = 100) }
+                } else {
+                    null
+                }
+                val offers: List<TripOfferSample>
+                val completed: List<CompletedTripSample>
+                when (privateResult) {
+                    is AnalyticsHistoryResult.Loaded -> {
+                        offers = privateResult.offers
+                        completed = privateResult.completedTrips
+                    }
+                    is AnalyticsHistoryResult.Failure -> {
+                        AppLogger.w("ANALYTICS", "Error cargando historial privado: ${privateResult.reason}")
+                        Toast.makeText(
+                            this@MainActivity,
+                            "No se pudo cargar el análisis: ${privateResult.reason}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@launch
+                    }
+                    AnalyticsHistoryResult.SignedOut, null -> {
+                        val supabase = getSupabaseClient()
+                        val offersRes = withContext(Dispatchers.IO) { supabase.fetchTrips(limit = 250) }
+                        val completedRes = withContext(Dispatchers.IO) { supabase.fetchCompletedTrips(limit = 100) }
+                        val offersData = offersRes.getOrElse { failure ->
+                            AppLogger.w("ANALYTICS", "Error cargando ofertas legacy: ${failure.message}")
+                            Toast.makeText(this@MainActivity, "No se pudo cargar el análisis de ofertas", Toast.LENGTH_LONG).show()
+                            return@launch
+                        }
+                        val completedData = completedRes.getOrElse { failure ->
+                            AppLogger.w("ANALYTICS", "Error cargando viajes completados legacy: ${failure.message}")
+                            Toast.makeText(this@MainActivity, "No se pudo cargar el análisis de viajes completados", Toast.LENGTH_LONG).show()
+                            return@launch
+                        }
+                        offers = offersData
+                        completed = completedData
+                    }
+                }
 
                 if (offers.isNotEmpty()) {
-                    val analyticsEngine = ZoneProfitAnalytics(dangerZones = SafetySecurityGuard.DEFAULT_QUITO_DANGER_ZONES)
+                    val analyticsEngine = ZoneProfitAnalytics(dangerZones = getSafetyGuard(this@MainActivity).dangerZones)
                     val zoneMetrics = analyticsEngine.analyzeOffers(offers)
                     val calibratorEngine = RealisticParametersCalibrator()
                     val recommendation = calibratorEngine.calibrate(offers)
@@ -2141,6 +2181,7 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 AppLogger.e("ANALYTICS", "Error cargando métricas: ${e.message}")
+                Toast.makeText(this@MainActivity, "Error cargando el análisis", Toast.LENGTH_LONG).show()
             } finally {
                 isAnalyticsLoading = false
                 btnRefreshAnalytics.isEnabled = true
@@ -2157,8 +2198,12 @@ class MainActivity : AppCompatActivity() {
     ) {
         // 1. Header KPIs
         tvAnalyticsOffersCount.text = "${offers.size}"
-        tvAnalyticsAvgRate.text = "$%.2f/k".format(Locale.US, recommendation.recommendedTargetPricePerKm)
-        tvAnalyticsEfficiencyScore.text = "${auditResult.efficiencyScorePercent}%"
+        tvAnalyticsAvgRate.text = "$%.2f/k".format(Locale.US, recommendation.marketMedianRatePerKm)
+        tvAnalyticsEfficiencyScore.text = if (auditResult.totalCompleted > 0) {
+            "${auditResult.efficiencyScorePercent}%"
+        } else {
+            "--"
+        }
 
         // 2. Calibrador Card
         tvCalibratorRationale.text = recommendation.rationale
@@ -2167,22 +2212,36 @@ class MainActivity : AppCompatActivity() {
         tvCalibratorSpeed.text = "%.0f km/h".format(Locale.US, recommendation.recommendedMinSpeedKmH)
 
         // 3. Auditoría Card
-        val badgeColor = if (auditResult.efficiencyScorePercent >= 70) "#10B981" else "#EF4444"
-        tvAuditScoreBadge.background.mutate().setTint(android.graphics.Color.parseColor(badgeColor))
-        tvAuditScoreBadge.text = "Efectividad: ${auditResult.efficiencyScorePercent}%"
-        tvAuditSummaryText.text = "${auditResult.goodDecisionsCount} aciertos · ${auditResult.badDecisionsCount} carreras trampa. Fuga estimada: -$${String.format(Locale.US, "%.2f", auditResult.estimatedMoneyLostToTraps)}."
-
         layoutAuditedTripsContainer.removeAllViews()
-        val tripsToShow = auditResult.auditedTrips.take(6)
-        for (trip in tripsToShow) {
-            val tripView = TextView(this).apply {
-                val icon = if (trip.isGoodDecision) "✅" else "⚠️"
-                text = "$icon $${String.format(Locale.US, "%.2f", trip.pay)} · %.1f km (%dm) -> ${trip.reason}".format(Locale.US, trip.distanceKm, trip.durationMin)
-                setTextColor(if (trip.isGoodDecision) android.graphics.Color.parseColor("#E2E8F0") else android.graphics.Color.parseColor("#FCA5A5"))
-                textSize = 12f
-                setPadding(0, 8, 0, 8)
+        if (auditResult.totalCompleted == 0) {
+            tvAuditScoreBadge.background.mutate().setTint(android.graphics.Color.parseColor("#64748B"))
+            tvAuditScoreBadge.text = "Efectividad: --"
+            tvAuditSummaryText.text = "Todavía no hay viajes completados para auditar."
+        } else { // auditResult has data
+            val badgeColor = if (auditResult.efficiencyScorePercent >= 70) "#10B981" else "#EF4444"
+            tvAuditScoreBadge.background.mutate().setTint(android.graphics.Color.parseColor(badgeColor))
+            tvAuditScoreBadge.text = "Efectividad: ${auditResult.efficiencyScorePercent}%"
+            tvAuditSummaryText.text = "${auditResult.goodDecisionsCount} aciertos · ${auditResult.badDecisionsCount} carreras trampa. Fuga estimada: -$${String.format(Locale.US, "%.2f", auditResult.estimatedMoneyLostToTraps)}."
+
+            val tripsToShow = auditResult.auditedTrips.take(6)
+            for (trip in tripsToShow) {
+                val tripView = TextView(this).apply {
+                    val icon = if (trip.isGoodDecision) "✅" else "⚠️"
+                    text = String.format(
+                        Locale.US,
+                        "%s $%.2f · %.1f km (%dm) -> %s",
+                        icon,
+                        trip.pay,
+                        trip.distanceKm,
+                        trip.durationMin,
+                        trip.reason
+                    )
+                    setTextColor(if (trip.isGoodDecision) android.graphics.Color.parseColor("#E2E8F0") else android.graphics.Color.parseColor("#FCA5A5"))
+                    textSize = 12f
+                    setPadding(0, 8, 0, 8)
+                }
+                layoutAuditedTripsContainer.addView(tripView)
             }
-            layoutAuditedTripsContainer.addView(tripView)
         }
 
         // 4. Top Zonas Card
@@ -2232,10 +2291,12 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val price = rec.recommendedTargetPricePerKm.toFloat()
         val pickup = rec.recommendedMaxPickupKm.toFloat()
+        val minSpeed = rec.recommendedMinSpeedKmH.toFloat()
 
         prefs.edit()
             .putFloat(KEY_RENDIMIENTO_PRICE_OBJECTIVE, price)
             .putFloat(KEY_RENDIMIENTO_MAX_PICKUP, pickup)
+            .putFloat(KEY_RENDIMIENTO_MIN_SPEED, minSpeed)
             .putBoolean(KEY_RENDIMIENTO_LIMIT_PICKUP, true)
             .apply()
 
@@ -2279,6 +2340,7 @@ class MainActivity : AppCompatActivity() {
         const val KEY_RENDIMIENTO_PICKUP_GREEN_TIME = "rendimiento_pickup_green_time"
         const val KEY_RENDIMIENTO_MAX_PICKUP_TIME = "rendimiento_max_pickup_time"
         const val KEY_RENDIMIENTO_MAX_TRIP = "rendimiento_max_trip"
+        const val KEY_RENDIMIENTO_MIN_SPEED = "rendimiento_min_speed"
         const val DEFAULT_RENDIMIENTO_PRICE_MIN = 0.38f
         const val DEFAULT_RENDIMIENTO_PRICE = 0.50f
         const val DEFAULT_RENDIMIENTO_HOURLY_MIN = 5.50f
@@ -2289,6 +2351,7 @@ class MainActivity : AppCompatActivity() {
         const val DEFAULT_RENDIMIENTO_PICKUP_GREEN_TIME = 5.0f
         const val DEFAULT_RENDIMIENTO_MAX_PICKUP_TIME = 10.0f
         const val DEFAULT_RENDIMIENTO_MAX_TRIP = 0f
+        const val DEFAULT_RENDIMIENTO_MIN_SPEED = 16.0f
 
         const val PREFS_NAME = "UberProfitPrefs"
         const val KEY_FUEL_PRICE = "fuel_price"
@@ -2406,7 +2469,11 @@ class MainActivity : AppCompatActivity() {
                 maxPickupMinutesNight = maxPickupNight,
                 maxPickupDistanceKm = maxPickup,
                 activeOperationMode = currentMode,
-                maxTripDurationMinutes = maxTotalMinutes
+                maxTripDurationMinutes = maxTotalMinutes,
+                rendimientoMinSpeedKmH = prefs.getFloat(
+                    KEY_RENDIMIENTO_MIN_SPEED,
+                    DEFAULT_RENDIMIENTO_MIN_SPEED
+                ).toDouble()
             )
             cachedCostConfig = config
             return config

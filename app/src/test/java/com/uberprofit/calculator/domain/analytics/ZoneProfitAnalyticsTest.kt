@@ -20,6 +20,39 @@ class ZoneProfitAnalyticsTest {
     }
 
     @Test
+    fun `extractZone uses only the destination segment and stops at the action button`() {
+        val raw = """
+            La Carolina Quicentro
+            A 6 min (2.8 km) de distancia
+            Av. República, La Carolina
+            Viaje: 22 min (6.8 km)
+            S51, Solanda
+            Me interesa
+            Cementerio Jardines, La Carolina
+        """.trimIndent()
+        assertEquals("Solanda", analytics.extractZone(raw))
+    }
+
+    @Test
+    fun `danger zones match despite accents or the canonical zone being shorter`() {
+        val local = ZoneProfitAnalytics(dangerZones = setOf("comite del pueblo", "carcelen bajo", "la marin"))
+
+        assertEquals("Comité del Pueblo", local.extractZone("Viaje: 20 min (5 km)\nComité del Pueblo\nMe interesa"))
+        assertEquals("Carcelén", local.extractZone("Viaje: 20 min (5 km)\nCarcelén\nMe interesa"))
+        assertEquals("Centro / La Marín", local.extractZone("Viaje: 20 min (5 km)\nCentro Histórico\nMe interesa"))
+
+        val samples = listOf(
+            TripOfferSample(fare = 8.0, totalDistanceKm = 8.0, totalDurationMin = 20, rawText = "Viaje: 20 min (5 km)\nComité del Pueblo\nMe interesa"),
+            TripOfferSample(fare = 8.0, totalDistanceKm = 8.0, totalDurationMin = 20, rawText = "Viaje: 20 min (5 km)\nCarcelén\nMe interesa"),
+            TripOfferSample(fare = 8.0, totalDistanceKm = 8.0, totalDurationMin = 20, rawText = "Viaje: 20 min (5 km)\nCentro Histórico\nMe interesa")
+        )
+        val byZone = local.analyzeOffers(samples).associateBy { it.zoneName }
+        assertEquals(ZoneProfitTier.DANGER, byZone["Comité del Pueblo"]?.tier)
+        assertEquals(ZoneProfitTier.DANGER, byZone["Carcelén"]?.tier)
+        assertEquals(ZoneProfitTier.DANGER, byZone["Centro / La Marín"]?.tier)
+    }
+
+    @Test
     fun `analyzeOffers aggregates zones and assigns proper tiers`() {
         val samples = listOf(
             TripOfferSample(fare = 5.0, totalDistanceKm = 8.0, totalDurationMin = 20, rawText = "Destino La Carolina"),

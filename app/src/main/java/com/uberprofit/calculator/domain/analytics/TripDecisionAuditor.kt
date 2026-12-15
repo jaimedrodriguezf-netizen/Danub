@@ -49,7 +49,7 @@ class TripDecisionAuditor {
                 totalCompleted = 0,
                 goodDecisionsCount = 0,
                 badDecisionsCount = 0,
-                efficiencyScorePercent = 100,
+                efficiencyScorePercent = 0,
                 totalGrossEarned = 0.0,
                 totalNetProfit = 0.0,
                 estimatedMoneyLostToTraps = 0.0,
@@ -69,18 +69,19 @@ class TripDecisionAuditor {
             val netHourly = if (actualDur > 0) (netProfit / actualDur) * 60.0 else 0.0
             val grossPerKm = if (dist > 0) pay / dist else 0.0
 
-            val isLowHourly = netHourly < 6.50
+            val minGoodHourly = costConfig.targetHourlyRate * 0.8
+            val isLowHourly = netHourly < minGoodHourly
             val isSevereTrafficTrap = trafficDelay >= 10
-            val isMiserableRate = grossPerKm < 0.32
+            val isMiserableRate = grossPerKm < costConfig.minAcceptableRatePerKm
 
-            val isBad = isLowHourly || (isSevereTrafficTrap && netHourly < 7.50) || (isMiserableRate && netProfit < 1.0)
+            val isBad = isLowHourly || (isSevereTrafficTrap && netHourly < costConfig.targetHourlyRate) || (isMiserableRate && netProfit < 1.0)
             val isGood = !isBad
 
             val reason = when {
                 isSevereTrafficTrap && isLowHourly -> "Trancón severo (+%d min de retraso). Rindió $%.2f/h.".format(Locale.US, trafficDelay, netHourly)
-                isMiserableRate -> "Tarifa muy baja ($%.2f/km). Poco margen neto tras nafta.".format(Locale.US, grossPerKm)
+                isMiserableRate -> "Tarifa muy baja ($%.2f/km). Poco margen neto tras combustible.".format(Locale.US, grossPerKm)
                 isLowHourly -> "Tiempo excesivo (%d min) para $%.2f. Rindió $%.2f/h.".format(Locale.US, actualDur, pay, netHourly)
-                netHourly >= 10.0 -> "Excelente elección ($%.2f/h en mano). Alta velocidad.".format(Locale.US, netHourly)
+                netHourly >= costConfig.targetHourlyRate * 1.25 -> "Excelente elección ($%.2f/h en mano). Alta velocidad.".format(Locale.US, netHourly)
                 else -> "Buena carrera. Cumplió con los costos y meta horaria."
             }
 
@@ -105,9 +106,9 @@ class TripDecisionAuditor {
 
         val totalGross = audited.sumOf { it.pay }
         val totalNet = audited.sumOf { it.netProfit }
-        // Money lost is calculated by comparing poor trips to what they should have yielded at baseline ($7.50/h)
+        // Money lost compares poor trips against the driver's configured hourly target.
         val lostMoney = audited.filter { !it.isGoodDecision }.sumOf { trip ->
-            val expectedMinProfit = (trip.durationMin / 60.0) * 7.50
+            val expectedMinProfit = (trip.durationMin / 60.0) * costConfig.targetHourlyRate
             (expectedMinProfit - trip.netProfit).coerceAtLeast(0.0)
         }
 

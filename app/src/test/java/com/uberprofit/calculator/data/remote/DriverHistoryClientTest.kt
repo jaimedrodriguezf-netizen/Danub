@@ -415,6 +415,44 @@ class DriverHistoryClientTest {
     }
 
     @Test
+    fun `recent private analytics reads use created_at desc with a bounded limit`() = runBlocking {
+        transport.reply = { request ->
+            if (request.url.encodedPath.endsWith("driver_offers")) {
+                FakeTransport.Reply(200, "[${offerJson("offer-1")}]")
+            } else {
+                FakeTransport.Reply(200, "[${completedTripJson("trip-1")}]")
+            }
+        }
+
+        val client = client()
+        val offers = client.fetchRecentOffers(session(), limit = 25).getOrThrow()
+        val trips = client.fetchRecentCompletedTrips(session(), limit = 10).getOrThrow()
+
+        assertEquals(2, transport.recorded.size)
+        val offerRequest = transport.recorded[0]
+        assertEquals("/rest/v1/driver_offers", offerRequest.url.encodedPath)
+        assertEquals("created_at.desc", offerRequest.url.queryParameter("order"))
+        assertEquals("25", offerRequest.url.queryParameter("limit"))
+        assertEquals("offer-1", offers.single().id)
+        val tripRequest = transport.recorded[1]
+        assertEquals("/rest/v1/driver_completed_trips", tripRequest.url.encodedPath)
+        assertEquals("10", tripRequest.url.queryParameter("limit"))
+        assertEquals("trip-1", trips.single().id)
+    }
+
+    @Test
+    fun `recent private reads reject rows owned by another account`() = runBlocking {
+        transport.reply = {
+            FakeTransport.Reply(200, "[${offerJson("offer-1").replace("\"user-1\"", "\"other-user\"")}]")
+        }
+
+        val failure = client().fetchRecentOffers(session(), limit = 5).exceptionOrNull()
+
+        assertTrue(failure is IllegalStateException)
+        assertTrue(failure!!.message.orEmpty().contains("another account"))
+    }
+
+    @Test
     fun `snapshot head returns the newest row id used to bound an export`() = runBlocking {
         transport.reply = { FakeTransport.Reply(200, """[{"id":"offer-42"}]""") }
 

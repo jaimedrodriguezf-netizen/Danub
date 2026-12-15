@@ -250,6 +250,52 @@ class DriverHistoryClient(
         }
     }
 
+    /** Most recent private offers for the signed-in owner, newest first, bounded by [limit]. */
+    suspend fun fetchRecentOffers(
+        session: DriverHistorySession,
+        limit: Int
+    ): Result<List<DriverOfferRow>> = withContext(Dispatchers.IO) {
+        resultOf {
+            fetchRecentRows(session, DriverHistoryTable.OFFERS, limit, DriverOfferRow::ownerId) { body ->
+                parseRows<DriverOfferRow>(body)
+            }
+        }
+    }
+
+    /** Most recent private completed trips for the signed-in owner, newest first, bounded by [limit]. */
+    suspend fun fetchRecentCompletedTrips(
+        session: DriverHistorySession,
+        limit: Int
+    ): Result<List<DriverCompletedTripRow>> = withContext(Dispatchers.IO) {
+        resultOf {
+            fetchRecentRows(session, DriverHistoryTable.COMPLETED_TRIPS, limit, DriverCompletedTripRow::ownerId) { body ->
+                parseRows<DriverCompletedTripRow>(body)
+            }
+        }
+    }
+
+    private fun <T> fetchRecentRows(
+        session: DriverHistorySession,
+        table: DriverHistoryTable,
+        limit: Int,
+        ownerOf: (T) -> String?,
+        parse: (String) -> List<T>
+    ): List<T> {
+        require(limit in 1..MAX_PAGE_SIZE) { "limit must be between 1 and $MAX_PAGE_SIZE" }
+        val baseUrl = requireAuthenticatedEndpoint(session)
+        val url = restUrl(baseUrl, table).newBuilder()
+            .addQueryParameter("select", table.selectColumns)
+            .addQueryParameter("order", "created_at.desc")
+            .addQueryParameter("limit", limit.toString())
+            .build()
+        val body = execute(authenticatedGet(url, session.accessToken), readOperation(table))
+        val rows = parse(body)
+        if (rows.any { ownerOf(it) != session.userId }) {
+            throw IllegalStateException("Supabase ${table.restPath} returned a row owned by another account")
+        }
+        return rows
+    }
+
     /**
      * Newest row id in [table], used to pin a bounded snapshot before paging an
      * export so rows written during the export cannot shift the pages.
