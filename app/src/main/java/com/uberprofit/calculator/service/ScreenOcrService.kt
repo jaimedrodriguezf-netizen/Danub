@@ -97,6 +97,8 @@ class ScreenOcrService : Service() {
     private var lastNonOfferLogSignature = ""
     private var clearOfferJob: Job? = null
     private val offerStabilizer = OfferStabilizer(offerWindowMs = 12_000L)
+    private val screenshotCaptureLock = Any()
+    private val pendingScreenshotCallbacks = ArrayList<(ByteArray?) -> Unit>()
 
     private val stateMachine = UberTripStateMachine(
         onStateChanged = { oldState, newState ->
@@ -320,15 +322,17 @@ class ScreenOcrService : Service() {
             }
         }
 
-        val isImmediate = throttlePolicy.isImmediateRequested
+        val hasPendingScreenshot = hasPendingScreenshotCallbacks()
+        val isImmediate = throttlePolicy.isImmediateRequested || hasPendingScreenshot
         throttlePolicy.isAccessibilityActive = UberAccessibilityService.isAccessibilityRunning
 
         // Fast evaluate without acquiring heavy JNI buffers if throttled
-        val shouldScan = throttlePolicy.shouldProcess(
+        val policyShouldScan = throttlePolicy.shouldProcess(
             currentTimeMs = now,
             lastScanTimeMs = lastScanTimestamp,
             isProcessing = isProcessingFrame
         )
+        val shouldScan = hasPendingScreenshot || policyShouldScan
 
         if (!shouldScan) {
             try { reader.acquireLatestImage()?.close() } catch (_: Exception) {}
@@ -339,13 +343,41 @@ class ScreenOcrService : Service() {
             reader.acquireLatestImage()
         } catch (e: Exception) {
             null
-        } ?: return
+        }
+        if (image == null) {
+            // No queued frame right now; keep the capture request pending so the next frame
+            // emitted by MediaProjection delivers a fresh screenshot.
+            return
+        }
 
         isProcessingFrame = true
         frameProcessingStartTime = now
         lastScanTimestamp = now
 
         try {
+            val captureCallbacks = drainPendingScreenshotCallbacks()
+            if (captureCallbacks.isNotEmpty()) {
+                var bytes: ByteArray? = latestScreenshotJpeg
+                try {
+                    val full = imageToBitmap(image, cropToOfferRoi = false)
+                    if (full != null) {
+                        try {
+                            val out = java.io.ByteArrayOutputStream()
+                            full.compress(Bitmap.CompressFormat.JPEG, 70, out)
+                            bytes = out.toByteArray()
+                            latestScreenshotJpeg = bytes
+                        } finally {
+                            full.recycle()
+                        }
+                    }
+                } catch (_: Throwable) {
+                    // Fall back to the previous screenshot when the frame cannot be encoded.
+                }
+                captureCallbacks.forEach { callback ->
+                    try { callback(bytes) } catch (_: Throwable) {}
+                }
+            }
+
             val bitmap = imageToBitmap(image)
             image.close()
 
@@ -520,28 +552,46 @@ class ScreenOcrService : Service() {
         }
     }
 
-    /** Captures the latest full screen frame on demand as a JPEG for feedback reports. */
-    private fun captureCurrentFrameJpeg(): ByteArray? {
-        val reader = imageReader ?: return null
-        val image = try {
-            reader.acquireLatestImage()
-        } catch (_: Exception) {
-            null
-        } ?: return null
-        return try {
-            val bitmap = imageToBitmap(image, cropToOfferRoi = false) ?: return null
-            try {
-                val out = java.io.ByteArrayOutputStream()
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 70, out)
-                out.toByteArray()
-            } finally {
-                bitmap.recycle()
+    private fun hasPendingScreenshotCallbacks(): Boolean =
+        synchronized(screenshotCaptureLock) { pendingScreenshotCallbacks.isNotEmpty() }
+
+    private fun drainPendingScreenshotCallbacks(): List<(ByteArray?) -> Unit> =
+        synchronized(screenshotCaptureLock) {
+            if (pendingScreenshotCallbacks.isEmpty()) emptyList()
+            else ArrayList(pendingScreenshotCallbacks).also { pendingScreenshotCallbacks.clear() }
+        }
+
+    private fun deliverPendingScreenshotFallback() {
+        val callbacks = drainPendingScreenshotCallbacks()
+        val bytes = latestScreenshotJpeg
+        callbacks.forEach { callback ->
+            try { callback(bytes) } catch (_: Throwable) {}
+        }
+    }
+
+    private fun enqueueScreenshotCapture(callback: (ByteArray?) -> Unit) {
+        val delivered = java.util.concurrent.atomic.AtomicBoolean(false)
+        val once = { bytes: ByteArray? ->
+            if (delivered.compareAndSet(false, true)) {
+                if (bytes != null) latestScreenshotJpeg = bytes
+                callback(bytes)
+            }
+        }
+        synchronized(screenshotCaptureLock) { pendingScreenshotCallbacks.add(once) }
+        throttlePolicy.requestImmediate()
+        val handler = backgroundHandler
+        if (handler == null || imageReader == null) {
+            deliverPendingScreenshotFallback()
+            return
+        }
+        val posted = try {
+            handler.post {
+                imageReader?.let { reader -> handleIncomingImage(reader) }
             }
         } catch (_: Throwable) {
-            null
-        } finally {
-            try { image.close() } catch (_: Throwable) {}
+            false
         }
+        if (!posted) deliverPendingScreenshotFallback()
     }
 
     private fun imageToBitmap(image: Image, cropToOfferRoi: Boolean = true): Bitmap? {
@@ -970,29 +1020,11 @@ class ScreenOcrService : Service() {
          */
         fun captureCurrentScreenshot(callback: (ByteArray?) -> Unit) {
             val service = activeInstance
-            val handler = service?.backgroundHandler
-            if (service == null || handler == null) {
+            if (service == null || service.backgroundHandler == null) {
                 callback(latestScreenshotJpeg)
                 return
             }
-            val delivered = java.util.concurrent.atomic.AtomicBoolean(false)
-            val deliver = { bytes: ByteArray? ->
-                if (delivered.compareAndSet(false, true)) callback(bytes)
-            }
-            val posted = try {
-                handler.post {
-                    try {
-                        val fresh = service.captureCurrentFrameJpeg()
-                        if (fresh != null) latestScreenshotJpeg = fresh
-                        deliver(fresh ?: latestScreenshotJpeg)
-                    } catch (_: Throwable) {
-                        deliver(latestScreenshotJpeg)
-                    }
-                }
-            } catch (_: Throwable) {
-                false
-            }
-            if (!posted) deliver(latestScreenshotJpeg)
+            service.enqueueScreenshotCapture(callback)
         }
 
         fun triggerBurstMode(durationMs: Long = 3500L) {

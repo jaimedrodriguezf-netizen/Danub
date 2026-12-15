@@ -29,6 +29,7 @@ import com.uberprofit.calculator.domain.SafetyFlag
 import com.uberprofit.calculator.domain.TripEvaluation
 import com.uberprofit.calculator.domain.ZoneTier
 import com.uberprofit.calculator.service.ScreenOcrService
+import com.uberprofit.calculator.service.UberAccessibilityService
 import com.uberprofit.calculator.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,7 +49,12 @@ import kotlin.coroutines.resume
 class OverlayManager(context: Context) {
 
     private val appContext = context.applicationContext
-    private val windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private var activeWindowManager: WindowManager? = null
+    private var hudWindowType: Int = 0
+    private val windowManager: WindowManager
+        get() = activeWindowManager
+            ?: (UberAccessibilityService.overlayHostContext() ?: appContext)
+                .getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private val overlayScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -84,8 +90,19 @@ class OverlayManager(context: Context) {
         }
     }
 
+    /** Recreates overlay windows with the current host (accessibility overlay or app overlay). */
+    fun onOverlayHostChanged() {
+        mainHandler.post {
+            if (hudView != null) {
+                ensureHudAttached()
+            }
+            cardBorderOverlay.onOverlayHostChanged()
+        }
+    }
+
     fun ensureHudAttached() {
-        if (!Settings.canDrawOverlays(appContext)) {
+        val host = UberAccessibilityService.overlayHostContext()
+        if (host == null && !Settings.canDrawOverlays(appContext)) {
             com.uberprofit.calculator.util.AppLogger.w("HUD", "No se puede mostrar la ventana flotante: Permiso de Ventana Flotante NO concedido (Paso 1)")
             return
         }
@@ -95,11 +112,29 @@ class OverlayManager(context: Context) {
             return
         }
 
-        // Si ya está adjunta a la ventana, aseguramos visibilidad permanente
+        val desiredType = if (host != null) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        }
+
+        // Si ya está adjunta con el tipo correcto, aseguramos visibilidad permanente
         if (hudView != null && (isHudAttached || hudView?.isAttachedToWindow == true)) {
-            hudView?.visibility = View.VISIBLE
-            isHudAttached = true
-            return
+            if (hudWindowType == desiredType) {
+                hudView?.visibility = View.VISIBLE
+                isHudAttached = true
+                return
+            }
+            // Accessibility service connected/disconnected: recreate the window with the new
+            // host so it stays trusted and touchable (or falls back to the application overlay).
+            try {
+                (activeWindowManager ?: windowManager).removeViewImmediate(hudView)
+            } catch (e: Exception) {
+                AppLogger.w("HUD", "No se pudo cambiar el tipo de ventana del HUD: ${e.javaClass.simpleName} - ${e.message}")
+            }
+            hudView = null
+            isHudAttached = false
+            activeWindowManager = null
         }
 
         // Si había una vista previa en memoria, removerla limpiamente de WindowManager antes de inflar
@@ -143,7 +178,7 @@ class OverlayManager(context: Context) {
         val params = WindowManager.LayoutParams(
             hudWidthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            desiredType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -152,6 +187,8 @@ class OverlayManager(context: Context) {
             y = initialPos.y
         }
         hudLayoutParams = params
+        activeWindowManager = (host ?: appContext).getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        hudWindowType = desiredType
 
         try {
             windowManager.addView(hudView, params)

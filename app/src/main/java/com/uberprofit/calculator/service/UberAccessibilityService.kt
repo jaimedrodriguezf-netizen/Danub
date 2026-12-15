@@ -59,6 +59,7 @@ class UberAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         isAccessibilityRunning = true
         activeInstance = this
+        overlayManager.onOverlayHostChanged()
     }
 
 
@@ -1280,6 +1281,7 @@ class UberAccessibilityService : AccessibilityService() {
         clearOfferJob?.cancel()
         releaseOfferOverlay("onDestroy")
         overlayManager.setUberForeground(false)
+        overlayManager.onOverlayHostChanged()
         serviceScope.cancel()
     }
 
@@ -1373,6 +1375,13 @@ class UberAccessibilityService : AccessibilityService() {
         @Volatile
         var activeInstance: UberAccessibilityService? = null
             internal set
+
+        /**
+         * Context used to add trusted TYPE_ACCESSIBILITY_OVERLAY windows while the service is
+         * running. Trusted accessibility overlays stay touchable over apps that hide or block
+         * non-system application overlays (for example Uber's offer screen).
+         */
+        fun overlayHostContext(): Context? = activeInstance
 
         fun requestCardWatchdog() {
             activeInstance?.startCardWatchdog()

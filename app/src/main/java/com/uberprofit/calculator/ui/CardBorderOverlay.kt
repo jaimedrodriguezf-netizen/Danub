@@ -18,6 +18,7 @@ import com.uberprofit.calculator.domain.Category
 import com.uberprofit.calculator.domain.SafetySecurityGuard
 import com.uberprofit.calculator.domain.TripEvaluation
 import com.uberprofit.calculator.domain.ZoneTier
+import com.uberprofit.calculator.service.UberAccessibilityService
 import com.uberprofit.calculator.util.AppLogger
 import java.util.Locale
 
@@ -29,11 +30,28 @@ import java.util.Locale
  */
 class CardBorderOverlay(private val context: Context) {
 
-    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val appContext = context.applicationContext
+    private var attachedWindowManager: WindowManager? = null
+    private var attachedType: Int = 0
+    private val windowManager: WindowManager
+        get() = attachedWindowManager
+            ?: (UberAccessibilityService.overlayHostContext() ?: appContext)
+                .getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private var canvasView: BorderCanvasView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isAttached = false
+
+    private fun desiredOverlayType(): Int {
+        return if (UberAccessibilityService.overlayHostContext() != null) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+    }
 
     data class MetricChip(
         val text: String,
@@ -41,7 +59,7 @@ class CardBorderOverlay(private val context: Context) {
     )
 
     fun showCardBorder(bounds: Rect, evaluation: TripEvaluation, requestStackRefresh: Boolean = false) {
-        if (!Settings.canDrawOverlays(context)) return
+        if (UberAccessibilityService.overlayHostContext() == null && !Settings.canDrawOverlays(context)) return
 
         mainHandler.post {
             if (requestStackRefresh) {
@@ -160,7 +178,17 @@ class CardBorderOverlay(private val context: Context) {
 
     fun hideCardBorder() {
         mainHandler.post {
-            canvasView?.clear()
+            canvasView?.let { view ->
+                if (isAttached) {
+                    try {
+                        (attachedWindowManager ?: windowManager).removeViewImmediate(view)
+                    } catch (_: Exception) {}
+                    isAttached = false
+                }
+            }
+            canvasView = null
+            attachedWindowManager = null
+            attachedType = 0
         }
     }
 
@@ -169,33 +197,52 @@ class CardBorderOverlay(private val context: Context) {
             canvasView?.let { view ->
                 if (isAttached) {
                     try {
-                        windowManager.removeView(view)
+                        (attachedWindowManager ?: windowManager).removeView(view)
                     } catch (_: Exception) {}
                     isAttached = false
                 }
             }
             canvasView = null
+            attachedWindowManager = null
+            attachedType = 0
+        }
+    }
+
+    /** Recreates the overlay window when the accessibility host becomes available or goes away. */
+    fun onOverlayHostChanged() {
+        mainHandler.post {
+            if (canvasView == null || !isAttached) return@post
+            val oldView = canvasView
+            try {
+                (attachedWindowManager ?: windowManager).removeViewImmediate(oldView)
+            } catch (_: Exception) {}
+            isAttached = false
+            canvasView = null
+            attachedWindowManager = null
+            attachedType = 0
+            ensureViewAttached()
         }
     }
 
     private fun refreshOverlayStacking() {
         val view = canvasView
         val params = layoutParams
-        if (view == null || params == null || !isAttached) {
+        if (view == null || params == null || !isAttached || attachedType != desiredOverlayType()) {
             ensureViewAttached()
             return
         }
+        val wm = attachedWindowManager ?: windowManager
         try {
             if (view.isAttachedToWindow) {
-                windowManager.removeViewImmediate(view)
+                wm.removeViewImmediate(view)
             }
-            windowManager.addView(view, params)
+            wm.addView(view, params)
             isAttached = true
         } catch (e: Exception) {
             AppLogger.w("CARD", "No se pudo refrescar el apilado del marco: ${e.javaClass.simpleName} - ${e.message}")
             try {
                 if (!view.isAttachedToWindow) {
-                    windowManager.addView(view, params)
+                    wm.addView(view, params)
                     isAttached = true
                 }
             } catch (e2: Exception) {
@@ -205,17 +252,23 @@ class CardBorderOverlay(private val context: Context) {
     }
 
     private fun ensureViewAttached() {
-        if (canvasView != null && isAttached) return
+        val host = UberAccessibilityService.overlayHostContext()
+        if (host == null && !Settings.canDrawOverlays(context)) return
+        val layoutParamsType = desiredOverlayType()
+        if (canvasView != null && isAttached && attachedType == layoutParamsType) return
+
+        if (canvasView != null && isAttached) {
+            val oldView = canvasView
+            try {
+                (attachedWindowManager ?: windowManager).removeViewImmediate(oldView)
+            } catch (_: Exception) {}
+            isAttached = false
+            canvasView = null
+            attachedWindowManager = null
+        }
 
         val view = BorderCanvasView(context)
         canvasView = view
-
-        val layoutParamsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
 
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -243,8 +296,11 @@ class CardBorderOverlay(private val context: Context) {
         }
         layoutParams = params
 
+        val wm = (host ?: appContext).getSystemService(Context.WINDOW_SERVICE) as WindowManager
         try {
-            windowManager.addView(view, params)
+            wm.addView(view, params)
+            attachedWindowManager = wm
+            attachedType = layoutParamsType
             isAttached = true
         } catch (_: Exception) {
             isAttached = false

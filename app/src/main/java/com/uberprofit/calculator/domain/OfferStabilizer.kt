@@ -75,6 +75,30 @@ class OfferStabilizer(
     }
 
     /**
+     * True when both frames contain enough route/address words and their overlap is too low to
+     * be the same offer card. Ignores common UI wording so stacked offers can be told apart even
+     * when their pay/duration values look close.
+     */
+    private fun isDistinctOfferRoute(current: TripEvaluation, incoming: TripEvaluation): Boolean {
+        val currentTokens = routeTokens(current.offer.rawText)
+        val incomingTokens = routeTokens(incoming.offer.rawText)
+        if (currentTokens.size < 3 || incomingTokens.size < 3) return false
+        val intersection = currentTokens.count { it in incomingTokens }
+        val union = (currentTokens + incomingTokens).size
+        if (union == 0) return false
+        return intersection.toDouble() / union < DISTINCT_ROUTE_MAX_SIMILARITY
+    }
+
+    private fun routeTokens(rawText: String): Set<String> {
+        if (rawText.isBlank()) return emptySet()
+        return rawText.lowercase()
+            .split(Regex("[^a-záéíóúüñ]+"))
+            .asSequence()
+            .filter { it.length >= 4 && it !in ROUTE_UI_WORDS }
+            .toSet()
+    }
+
+    /**
      * Processes an incoming frame evaluation and determines whether the HUD should publish,
      * retain the stable reading, or record a discrepancy.
      */
@@ -96,6 +120,18 @@ class OfferStabilizer(
         // OR inter-frame gap > MAX_INTER_FRAME_GAP_MS (previous offer no longer active on screen)
         val timeSinceLastSeen = nowMs - currentOfferLastSeenMs
         if (current == null || (timeSinceLastSeen > offerWindowMs) || (timeSinceLastSeen > MAX_INTER_FRAME_GAP_MS && !isSameOfferCard(current, evaluation))) {
+            currentBestEvaluation = evaluation
+            currentOfferFirstSeenMs = nowMs
+            currentOfferLastSeenMs = nowMs
+            consecutiveDiscrepancyCount = 0
+            pendingCandidate = null
+            return StabilizationResult.Publish(evaluation, isUpgrade = false)
+        }
+
+        // A stacked Uber offer can replace the current card without a frame gap and with very
+        // similar pay/distance values; if its route/address text is different it is a new offer,
+        // not OCR jitter, so publish it immediately.
+        if (isDistinctOfferRoute(current, evaluation)) {
             currentBestEvaluation = evaluation
             currentOfferFirstSeenMs = nowMs
             currentOfferLastSeenMs = nowMs
@@ -173,6 +209,17 @@ class OfferStabilizer(
     }
 
     companion object {
+        private const val DISTINCT_ROUTE_MAX_SIMILARITY = 0.35
+
+        private val ROUTE_UI_WORDS = setOf(
+            "uber", "uberx", "exclusivo", "exclusiva", "priority", "prioritario",
+            "comfort", "flash", "black", "moto", "promo", "viaje", "viajes",
+            "minuto", "minutos", "distancia", "estimado", "incluido", "inicio",
+            "destino", "cerca", "interesa", "aceptar", "verificado", "turbo",
+            "google", "recogida", "llega", "hacia", "para", "con", "del", "las",
+            "los", "una", "por", "que", "sin"
+        )
+
         private val dismissalEpochCounter = java.util.concurrent.atomic.AtomicLong(0L)
 
         /**

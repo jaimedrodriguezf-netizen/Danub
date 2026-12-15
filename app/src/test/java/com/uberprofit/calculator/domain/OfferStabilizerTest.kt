@@ -16,7 +16,8 @@ class OfferStabilizerTest {
         tripDist: Double = 4.0,
         pickupDur: Int = 4,
         tripDur: Int = 11,
-        category: Category = Category.GOOD
+        category: Category = Category.GOOD,
+        rawText: String = "Offer for $$pay"
     ): TripEvaluation {
         val offer = OfferData(
             pay = pay,
@@ -26,7 +27,7 @@ class OfferStabilizerTest {
             tripDistanceKm = tripDist,
             pickupDurationMinutes = pickupDur,
             tripDurationMinutes = tripDur,
-            rawText = "Offer for $$pay"
+            rawText = rawText
         )
         val metrics = CalculationMetrics(
             pay = pay,
@@ -169,6 +170,60 @@ class OfferStabilizerTest {
         val publish = result as StabilizationResult.Publish
         assertFalse(publish.isUpgrade)
         assertEquals(9.00, publish.evaluation.offer.pay, 0.001)
+    }
+
+    @Test
+    fun testStackedOfferWithSimilarValuesButDifferentRoutePublishesImmediately() {
+        val firstCard = createEvaluation(
+            pay = 3.49,
+            totalDist = 8.6,
+            totalDur = 23,
+            rawText = "Uber Priority \$3.49 \$0.41/km est. A 8 min (2.9 km) de distancia " +
+                "Fray Jodoco Ricke, Itchimbia Viaje: 15 min (5.7 km) " +
+                "Gral. Alberto Enriquez S8-78, La Magdalena Me interesa"
+        )
+        val secondCard = createEvaluation(
+            pay = 3.37,
+            totalDist = 7.4,
+            totalDur = 18,
+            rawText = "\$3.37 \$0.46/km est. Verificado A 7 min (2.6 km) de distancia " +
+                "Mariana de Jesus, Iñaquito Viaje: 18 min (4.8 km) " +
+                "Fernandez de Recalde 187, Belisario Quevedo Me interesa"
+        )
+        stabilizer.process(firstCard, nowMs = 1000L)
+
+        val result = stabilizer.process(secondCard, nowMs = 2500L)
+
+        assertTrue("A stacked card with a different route must publish immediately, not wait for a second frame", result is StabilizationResult.Publish)
+        val publish = result as StabilizationResult.Publish
+        assertEquals(secondCard, publish.evaluation)
+        assertEquals(secondCard, stabilizer.currentBestEvaluation)
+    }
+
+    @Test
+    fun testStackedOfferWithNearlyIdenticalValuesButDifferentRouteDoesNotGetMerged() {
+        val firstCard = createEvaluation(
+            pay = 3.50,
+            totalDist = 8.0,
+            totalDur = 20,
+            rawText = "UberX \$3.50 \$0.44/km est. A 6 min (2.4 km) de distancia " +
+                "Francisco de Caldas, Centro Historico Viaje: 14 min (5.6 km) " +
+                "Gral. Melchor Aymerich, Centro Historico Me interesa"
+        )
+        val secondCard = createEvaluation(
+            pay = 3.42,
+            totalDist = 8.1,
+            totalDur = 21,
+            rawText = "UberX \$3.42 \$0.42/km est. A 7 min (2.6 km) de distancia " +
+                "Av. Mariana de Jesus, San Gabriel Viaje: 14 min (5.5 km) " +
+                "Panama 157, San Juan Me interesa"
+        )
+        stabilizer.process(firstCard, nowMs = 1000L)
+
+        val result = stabilizer.process(secondCard, nowMs = 2500L)
+
+        assertTrue("Similar-looking stacked cards from different routes must not be merged as OCR jitter", result is StabilizationResult.Publish)
+        assertEquals(3.42, (result as StabilizationResult.Publish).evaluation.offer.pay, 0.001)
     }
 
     @Test
