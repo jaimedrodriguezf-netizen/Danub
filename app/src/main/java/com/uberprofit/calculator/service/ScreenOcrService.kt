@@ -706,6 +706,16 @@ class ScreenOcrService : Service() {
                         // Keep HUD stable with current best reading, do not flicker!
                         clearOfferJob?.cancel()
                         throttlePolicy.isOfferActive = true
+                        if (!overlayManager.isOfferActive) {
+                            // The overlay auto-dismissed (or was dismissed externally) while the
+                            // same offer card is still visible: republish it instead of staying hidden.
+                            val isNotif = anchorValidator.isNotificationOffer(text) || !throttlePolicy.isUberForeground
+                            overlayManager.showOfferEvaluation(
+                                stabilization.currentEvaluation,
+                                if (isNotif) "OCR (NOTIF)" else "OCR",
+                                autoDismissMs = if (isNotif) 12_000L else null
+                            )
+                        }
                     }
                     is StabilizationResult.Discrepancy -> {
                         // Reset lastProcessedText so confirming frame with identical text is not dropped!
