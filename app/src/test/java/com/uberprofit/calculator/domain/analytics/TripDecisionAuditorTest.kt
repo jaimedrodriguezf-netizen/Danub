@@ -12,6 +12,25 @@ class TripDecisionAuditorTest {
     private val config = CostConfiguration()
 
     @Test
+    fun `filters completed trips to the current local day`() {
+        val zone = java.util.TimeZone.getTimeZone("UTC")
+        fun ms(day: Int, hour: Int) = java.util.Calendar.getInstance(zone).apply {
+            set(2026, 11, day, hour, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val trips = listOf(
+            CompletedTripSample("old", 5.0, 5.0, 5.0, 15, 15, completedAtMillis = ms(14, 23)),
+            CompletedTripSample("today-early", 5.0, 5.0, 5.0, 15, 15, completedAtMillis = ms(15, 1)),
+            CompletedTripSample("today-late", 5.0, 5.0, 5.0, 15, 15, completedAtMillis = ms(15, 23)),
+            CompletedTripSample("tomorrow", 5.0, 5.0, 5.0, 15, 15, completedAtMillis = ms(16, 0))
+        )
+
+        val filtered = auditor.filterForLocalDay(trips, nowMillis = ms(15, 15), timeZone = zone)
+        assertEquals(listOf("today-early", "today-late"), filtered.map { it.id })
+    }
+
+    @Test
     fun `empty audit reports zero score instead of a fake hundred percent`() {
         val result = auditor.auditTrips(emptyList(), config)
         assertEquals(0, result.totalCompleted)

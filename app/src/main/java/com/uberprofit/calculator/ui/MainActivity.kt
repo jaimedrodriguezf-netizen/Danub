@@ -58,10 +58,11 @@ import com.uberprofit.calculator.domain.CostConfiguration
 import com.uberprofit.calculator.domain.OperationMode
 import com.uberprofit.calculator.domain.OperationModeConfig
 import com.uberprofit.calculator.domain.SafetySecurityGuard
-import com.uberprofit.calculator.domain.analytics.CalibratedRecommendation
 import com.uberprofit.calculator.domain.analytics.CompletedTripSample
 import com.uberprofit.calculator.domain.analytics.DecisionAuditResult
-import com.uberprofit.calculator.domain.analytics.RealisticParametersCalibrator
+import com.uberprofit.calculator.domain.analytics.OfferAddressParser
+import com.uberprofit.calculator.domain.analytics.OfferHistoryPolicy
+import com.uberprofit.calculator.domain.analytics.ParsedOfferAddress
 import com.uberprofit.calculator.domain.analytics.TripDecisionAuditor
 import com.uberprofit.calculator.domain.analytics.TripOfferSample
 import com.uberprofit.calculator.domain.analytics.ZoneProfitAnalytics
@@ -189,17 +190,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvAnalyticsAvgRate: TextView
     private lateinit var tvAnalyticsEfficiencyScore: TextView
     private lateinit var btnRefreshAnalytics: Button
-    private lateinit var tvCalibratorRationale: TextView
-    private lateinit var tvCalibratorPrice: TextView
-    private lateinit var tvCalibratorPickup: TextView
-    private lateinit var tvCalibratorSpeed: TextView
-    private lateinit var btnApplyCalibratedSettings: Button
     private lateinit var tvAuditScoreBadge: TextView
     private lateinit var tvAuditSummaryText: TextView
     private lateinit var layoutAuditedTripsContainer: LinearLayout
     private lateinit var layoutTopZonesContainer: LinearLayout
+    private lateinit var tvHistoryCount: TextView
+    private lateinit var tvHistoryEmpty: TextView
+    private lateinit var layoutHistoryContainer: LinearLayout
     private lateinit var tvTopZonesCount: TextView
-    private var latestCalibratedRecommendation: CalibratedRecommendation? = null
 
     private var currentOperationMode: OperationMode = OperationMode.DEFAULT
 
@@ -369,23 +367,17 @@ class MainActivity : AppCompatActivity() {
         tvAnalyticsAvgRate = findViewById(R.id.tvAnalyticsAvgRate)
         tvAnalyticsEfficiencyScore = findViewById(R.id.tvAnalyticsEfficiencyScore)
         btnRefreshAnalytics = findViewById(R.id.btnRefreshAnalytics)
-        tvCalibratorRationale = findViewById(R.id.tvCalibratorRationale)
-        tvCalibratorPrice = findViewById(R.id.tvCalibratorPrice)
-        tvCalibratorPickup = findViewById(R.id.tvCalibratorPickup)
-        tvCalibratorSpeed = findViewById(R.id.tvCalibratorSpeed)
-        btnApplyCalibratedSettings = findViewById(R.id.btnApplyCalibratedSettings)
         tvAuditScoreBadge = findViewById(R.id.tvAuditScoreBadge)
         tvAuditSummaryText = findViewById(R.id.tvAuditSummaryText)
         layoutAuditedTripsContainer = findViewById(R.id.layoutAuditedTripsContainer)
         layoutTopZonesContainer = findViewById(R.id.layoutTopZonesContainer)
         tvTopZonesCount = findViewById(R.id.tvTopZonesCount)
+        tvHistoryCount = findViewById(R.id.tvHistoryCount)
+        tvHistoryEmpty = findViewById(R.id.tvHistoryEmpty)
+        layoutHistoryContainer = findViewById(R.id.layoutHistoryContainer)
 
         btnRefreshAnalytics.setOnClickListener {
             loadAnalyticsDashboard()
-        }
-
-        btnApplyCalibratedSettings.setOnClickListener {
-            applyCalibratedRecommendation()
         }
 
         bottomNavigation.setOnItemSelectedListener { item ->
@@ -2125,7 +2117,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 val runtime = DriverHistoryRuntimeHolder.current()
                 val privateResult = if (runtime != null) {
-                    withContext(Dispatchers.IO) { runtime.loadAnalyticsHistory(offerLimit = 250, completedLimit = 100) }
+                    withContext(Dispatchers.IO) { runtime.loadAnalyticsHistory() }
                 } else {
                     null
                 }
@@ -2147,8 +2139,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     AnalyticsHistoryResult.SignedOut, null -> {
                         val supabase = getSupabaseClient()
-                        val offersRes = withContext(Dispatchers.IO) { supabase.fetchTrips(limit = 250) }
-                        val completedRes = withContext(Dispatchers.IO) { supabase.fetchCompletedTrips(limit = 100) }
+                        val offersRes = withContext(Dispatchers.IO) { supabase.fetchTrips(limit = 1000) }
+                        val completedRes = withContext(Dispatchers.IO) { supabase.fetchCompletedTrips(limit = 1000) }
                         val offersData = offersRes.getOrElse { failure ->
                             AppLogger.w("ANALYTICS", "Error cargando ofertas legacy: ${failure.message}")
                             Toast.makeText(this@MainActivity, "No se pudo cargar el análisis de ofertas", Toast.LENGTH_LONG).show()
@@ -2167,15 +2159,13 @@ class MainActivity : AppCompatActivity() {
                 if (offers.isNotEmpty()) {
                     val analyticsEngine = ZoneProfitAnalytics(dangerZones = getSafetyGuard(this@MainActivity).dangerZones)
                     val zoneMetrics = analyticsEngine.analyzeOffers(offers)
-                    val calibratorEngine = RealisticParametersCalibrator()
-                    val recommendation = calibratorEngine.calibrate(offers)
-                    latestCalibratedRecommendation = recommendation
 
                     val auditorEngine = TripDecisionAuditor()
                     val costConfig = getCostConfig(this@MainActivity)
-                    val auditResult = auditorEngine.auditTrips(completed, costConfig)
+                    val todayCompleted = auditorEngine.filterForLocalDay(completed)
+                    val auditResult = auditorEngine.auditTrips(todayCompleted, costConfig)
 
-                    renderAnalyticsUi(offers, zoneMetrics, auditResult, recommendation)
+                    renderAnalyticsUi(offers, zoneMetrics, auditResult)
                 } else {
                     Toast.makeText(this@MainActivity, "Sin viajes disponibles para analizar", Toast.LENGTH_SHORT).show()
                 }
@@ -2193,38 +2183,30 @@ class MainActivity : AppCompatActivity() {
     private fun renderAnalyticsUi(
         offers: List<TripOfferSample>,
         zoneMetrics: List<ZoneProfitMetric>,
-        auditResult: DecisionAuditResult,
-        recommendation: CalibratedRecommendation
+        auditResult: DecisionAuditResult
     ) {
         // 1. Header KPIs
         tvAnalyticsOffersCount.text = "${offers.size}"
-        tvAnalyticsAvgRate.text = "$%.2f/k".format(Locale.US, recommendation.marketMedianRatePerKm)
+        tvAnalyticsAvgRate.text = "$%.2f/k".format(Locale.US, OfferHistoryPolicy.medianGrossRatePerKm(offers))
         tvAnalyticsEfficiencyScore.text = if (auditResult.totalCompleted > 0) {
             "${auditResult.efficiencyScorePercent}%"
         } else {
             "--"
         }
 
-        // 2. Calibrador Card
-        tvCalibratorRationale.text = recommendation.rationale
-        tvCalibratorPrice.text = "$%.2f/k".format(Locale.US, recommendation.recommendedTargetPricePerKm)
-        tvCalibratorPickup.text = "%.1f km".format(Locale.US, recommendation.recommendedMaxPickupKm)
-        tvCalibratorSpeed.text = "%.0f km/h".format(Locale.US, recommendation.recommendedMinSpeedKmH)
-
-        // 3. Auditoría Card
+        // 2. Auditoría diaria Card
         layoutAuditedTripsContainer.removeAllViews()
         if (auditResult.totalCompleted == 0) {
             tvAuditScoreBadge.background.mutate().setTint(android.graphics.Color.parseColor("#64748B"))
             tvAuditScoreBadge.text = "Efectividad: --"
-            tvAuditSummaryText.text = "Todavía no hay viajes completados para auditar."
+            tvAuditSummaryText.text = "Todavía no hay viajes completados hoy para auditar."
         } else { // auditResult has data
             val badgeColor = if (auditResult.efficiencyScorePercent >= 70) "#10B981" else "#EF4444"
             tvAuditScoreBadge.background.mutate().setTint(android.graphics.Color.parseColor(badgeColor))
             tvAuditScoreBadge.text = "Efectividad: ${auditResult.efficiencyScorePercent}%"
-            tvAuditSummaryText.text = "${auditResult.goodDecisionsCount} aciertos · ${auditResult.badDecisionsCount} carreras trampa. Fuga estimada: -$${String.format(Locale.US, "%.2f", auditResult.estimatedMoneyLostToTraps)}."
+            tvAuditSummaryText.text = "${auditResult.totalCompleted} viajes hoy · ${auditResult.goodDecisionsCount} aciertos · ${auditResult.badDecisionsCount} carreras trampa. Fuga estimada: -$${String.format(Locale.US, "%.2f", auditResult.estimatedMoneyLostToTraps)}."
 
-            val tripsToShow = auditResult.auditedTrips.take(6)
-            for (trip in tripsToShow) {
+            for (trip in auditResult.auditedTrips) {
                 val tripView = TextView(this).apply {
                     val icon = if (trip.isGoodDecision) "✅" else "⚠️"
                     text = String.format(
@@ -2280,29 +2262,84 @@ class MainActivity : AppCompatActivity() {
             }
             layoutTopZonesContainer.addView(rowView)
         }
+
+        renderOfferHistory(offers)
     }
 
-    private fun applyCalibratedRecommendation() {
-        val rec = latestCalibratedRecommendation
-        if (rec == null) {
-            Toast.makeText(this, "Primero carga el análisis presionando 'Analizar'", Toast.LENGTH_SHORT).show()
-            return
+    private fun renderOfferHistory(offers: List<TripOfferSample>) {
+        tvHistoryCount.text = "${offers.size} viajes"
+        tvHistoryEmpty.visibility = if (offers.isEmpty()) View.VISIBLE else View.GONE
+        layoutHistoryContainer.removeAllViews()
+        if (offers.isEmpty()) return
+
+        val density = resources.displayMetrics.density
+        for (group in OfferHistoryPolicy.groupByDayBestFirst(offers)) {
+            val header = TextView(this).apply {
+                text = "📅 ${OfferHistoryPolicy.formatDayHeader(group.dayStartMillis)} · ${group.offers.size} viajes"
+                setTextColor(android.graphics.Color.parseColor("#38BDF8"))
+                textSize = 13f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(0, (14 * density).toInt(), 0, (4 * density).toInt())
+            }
+            layoutHistoryContainer.addView(header)
+
+            for (offer in group.offers) {
+                val addresses = OfferAddressParser.parse(offer.rawText)
+                val originText = formatParsedAddress(addresses.origin)
+                val destinationText = formatParsedAddress(addresses.destination)
+                val rate = OfferHistoryPolicy.grossRatePerKm(offer)
+                val hourly = OfferHistoryPolicy.grossHourlyRate(offer)
+                val icon = OfferHistoryPolicy.categoryIcon(offer.category)
+                val time = OfferHistoryPolicy.formatTime(offer.timestampMillis)
+                val category = OfferHistoryPolicy.categoryLabel(offer.category)
+                val row = TextView(this).apply {
+                    text = String.format(
+                        Locale.US,
+                        "%s %s · $%.2f · %.1f km · %d min · $%.2f/km · $%.2f/h\n   Origen: %s\n   Destino: %s\n   Recogida %.1f km/%d min · Viaje %.1f km/%d min · %s",
+                        icon,
+                        time,
+                        offer.fare,
+                        offer.totalDistanceKm,
+                        offer.totalDurationMin,
+                        rate,
+                        hourly,
+                        originText,
+                        destinationText,
+                        offer.pickupDistanceKm,
+                        offer.pickupDurationMin,
+                        offer.tripDistanceKm,
+                        offer.tripDurationMin,
+                        category
+                    )
+                    setTextColor(
+                        when (offer.category?.uppercase(Locale.US)) {
+                            "GREAT" -> android.graphics.Color.parseColor("#A7F3D0")
+                            "GOOD" -> android.graphics.Color.parseColor("#BAE6FD")
+                            "ACCEPTABLE" -> android.graphics.Color.parseColor("#FDE68A")
+                            "POOR" -> android.graphics.Color.parseColor("#FCA5A5")
+                            else -> android.graphics.Color.parseColor("#E2E8F0")
+                        }
+                    )
+                    textSize = 12f
+                    setLineSpacing(0f, 1.12f)
+                    setPadding(0, (6 * density).toInt(), 0, (6 * density).toInt())
+                }
+                layoutHistoryContainer.addView(row)
+            }
         }
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val price = rec.recommendedTargetPricePerKm.toFloat()
-        val pickup = rec.recommendedMaxPickupKm.toFloat()
-        val minSpeed = rec.recommendedMinSpeedKmH.toFloat()
+    }
 
-        prefs.edit()
-            .putFloat(KEY_RENDIMIENTO_PRICE_OBJECTIVE, price)
-            .putFloat(KEY_RENDIMIENTO_MAX_PICKUP, pickup)
-            .putFloat(KEY_RENDIMIENTO_MIN_SPEED, minSpeed)
-            .putBoolean(KEY_RENDIMIENTO_LIMIT_PICKUP, true)
-            .apply()
-
-        invalidateConfigCache()
-        setupRendimientoSeekBars()
-        Toast.makeText(this, "🚀 Parámetros calibrados aplicados a Modo Rendimiento: $%.2f/km · %.1f km rec".format(Locale.US, price, pickup), Toast.LENGTH_LONG).show()
+    private fun formatParsedAddress(address: ParsedOfferAddress?): String {
+        if (address == null) return "—"
+        val parts = ArrayList<String>(5)
+        address.primaryStreet?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+        address.secondaryStreet?.takeIf { it.isNotBlank() }?.let { parts.add("esq. $it") }
+        address.houseNumber?.takeIf { it.isNotBlank() }?.let { parts.add("#$it") }
+        address.sector?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+        address.zone?.takeIf { it.isNotBlank() && it != "Otras Zonas" && it != address.sector }?.let {
+            parts.add("Zona $it")
+        }
+        return if (parts.isEmpty()) address.rawBlock else parts.joinToString(" · ")
     }
 
     companion object {

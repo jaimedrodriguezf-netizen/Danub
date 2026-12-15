@@ -203,7 +203,7 @@ class SupabaseClient(
 
     suspend fun fetchTrips(limit: Int = 200): Result<List<TripOfferSample>> = withContext(Dispatchers.IO) {
         if (!config.isConfigured) return@withContext Result.failure(IllegalStateException("Supabase not configured"))
-        val endpoint = "${config.supabaseUrl.trimEnd('/')}/rest/v1/trips?select=id,fare,pickup_distance_km,pickup_duration_min,trip_distance_km,trip_duration_min,total_distance_km,total_duration_min,raw_text,category&order=id.desc&limit=$limit"
+        val endpoint = "${config.supabaseUrl.trimEnd('/')}/rest/v1/trips?select=id,timestamp,fare,pickup_distance_km,pickup_duration_min,trip_distance_km,trip_duration_min,total_distance_km,total_duration_min,raw_text,category&order=id.desc&limit=$limit"
         val request = Request.Builder()
             .url(endpoint)
             .addHeader("apikey", config.supabaseAnonKey)
@@ -227,7 +227,7 @@ class SupabaseClient(
 
     suspend fun fetchCompletedTrips(limit: Int = 100): Result<List<CompletedTripSample>> = withContext(Dispatchers.IO) {
         if (!config.isConfigured) return@withContext Result.failure(IllegalStateException("Supabase not configured"))
-        val endpoint = "${config.supabaseUrl.trimEnd('/')}/rest/v1/completed_trips?select=id,estimated_pay,actual_pay,estimated_distance_km,estimated_duration_min,actual_duration_min,profit_category,offer_raw_text&order=created_at.desc&limit=$limit"
+        val endpoint = "${config.supabaseUrl.trimEnd('/')}/rest/v1/completed_trips?select=id,started_at,completed_at,estimated_pay,actual_pay,estimated_distance_km,estimated_duration_min,actual_duration_min,profit_category,offer_raw_text&order=created_at.desc&limit=$limit"
         val request = Request.Builder()
             .url(endpoint)
             .addHeader("apikey", config.supabaseAnonKey)
@@ -251,6 +251,7 @@ class SupabaseClient(
 
     data class SupabaseTripDto(
         val id: Long = 0L,
+        val timestamp: Long? = null,
         val fare: Double = 0.0,
         val pickup_distance_km: Double = 0.0,
         val pickup_duration_min: Int = 0,
@@ -271,12 +272,15 @@ class SupabaseClient(
             totalDistanceKm = total_distance_km,
             totalDurationMin = total_duration_min,
             rawText = raw_text,
-            category = category
+            category = category,
+            timestampMillis = timestamp ?: 0L
         )
     }
 
     data class SupabaseCompletedTripDto(
         val id: String = "",
+        val started_at: String? = null,
+        val completed_at: String? = null,
         val estimated_pay: Double? = null,
         val actual_pay: Double? = null,
         val estimated_distance_km: Double? = null,
@@ -293,8 +297,18 @@ class SupabaseClient(
             estimatedDurationMin = estimated_duration_min ?: 0,
             actualDurationMin = actual_duration_min ?: estimated_duration_min ?: 0,
             profitCategory = profit_category,
-            rawText = offer_raw_text
+            rawText = offer_raw_text,
+            completedAtMillis = parseIsoMillis(completed_at) ?: parseIsoMillis(started_at) ?: 0L
         )
     }
+}
+
+private fun parseIsoMillis(raw: String?): Long? {
+    if (raw.isNullOrBlank()) return null
+    val normalized = raw.trim().replace(' ', 'T')
+    val withOffset = if (Regex(""".*[+-]\d{2}$""").matches(normalized)) "$normalized:00" else normalized
+    return runCatching { java.time.OffsetDateTime.parse(withOffset).toInstant().toEpochMilli() }
+        .recoverCatching { java.time.Instant.parse(normalized).toEpochMilli() }
+        .getOrNull()
 }
 

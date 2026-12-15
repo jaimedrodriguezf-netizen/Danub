@@ -1,7 +1,9 @@
 package com.uberprofit.calculator.domain.analytics
 
 import com.uberprofit.calculator.domain.CostConfiguration
+import java.util.Calendar
 import java.util.Locale
+import java.util.TimeZone
 
 data class CompletedTripSample(
     val id: String,
@@ -11,7 +13,8 @@ data class CompletedTripSample(
     val estimatedDurationMin: Int,
     val actualDurationMin: Int,
     val profitCategory: String? = null,
-    val rawText: String? = null
+    val rawText: String? = null,
+    val completedAtMillis: Long = 0L
 )
 
 data class AuditedTrip(
@@ -39,6 +42,23 @@ data class DecisionAuditResult(
 )
 
 class TripDecisionAuditor {
+
+    fun filterForLocalDay(
+        completedTrips: List<CompletedTripSample>,
+        nowMillis: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): List<CompletedTripSample> {
+        val calendar = Calendar.getInstance(timeZone)
+        calendar.timeInMillis = nowMillis
+        calendar.set(Calendar.HOUR_OF_DAY, 0)
+        calendar.set(Calendar.MINUTE, 0)
+        calendar.set(Calendar.SECOND, 0)
+        calendar.set(Calendar.MILLISECOND, 0)
+        val dayStart = calendar.timeInMillis
+        calendar.add(Calendar.DAY_OF_YEAR, 1)
+        val dayEnd = calendar.timeInMillis
+        return completedTrips.filter { it.completedAtMillis in dayStart until dayEnd }
+    }
 
     fun auditTrips(
         completedTrips: List<CompletedTripSample>,
