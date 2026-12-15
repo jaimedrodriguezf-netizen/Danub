@@ -841,6 +841,7 @@ class ScreenOcrService : Service() {
         super.onDestroy()
         isServiceRunning = false
         overlayManager.setBotActive(false)
+        UberAccessibilityService.onSessionStopped()
         clearOfferJob?.cancel()
         ocrWatchdogJob?.cancel()
         clearActiveCardBounds()

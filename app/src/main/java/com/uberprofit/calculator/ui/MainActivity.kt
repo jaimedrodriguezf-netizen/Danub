@@ -118,6 +118,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnOverlayPermission: Button
     private lateinit var btnAccessibilityPermission: Button
     private lateinit var btnOcrPermission: Button
+    private lateinit var btnCloseEverything: Button
     private lateinit var btnTestOcrScan: Button
     private lateinit var btnRecenterHud: Button
     private lateinit var btnTestDebugBanner: Button
@@ -310,6 +311,7 @@ class MainActivity : AppCompatActivity() {
         btnOverlayPermission = findViewById(R.id.btnOverlayPermission)
         btnAccessibilityPermission = findViewById(R.id.btnAccessibilityPermission)
         btnOcrPermission = findViewById(R.id.btnOcrPermission)
+        btnCloseEverything = findViewById(R.id.btnCloseEverything)
         btnTestOcrScan = findViewById(R.id.btnTestOcrScan)
         btnRecenterHud = findViewById(R.id.btnRecenterHud)
         btnTestDebugBanner = findViewById(R.id.btnTestDebugBanner)
@@ -570,6 +572,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        btnCloseEverything.setOnClickListener {
+            showCloseEverythingDialog()
+        }
+
         btnOcrPermission.setOnClickListener {
             if (ScreenOcrService.isServiceRunning) {
                 val stopIntent = Intent(this, ScreenOcrService::class.java).apply {
@@ -633,8 +639,12 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Primero autorizá la Ventana Flotante (Paso 1)", Toast.LENGTH_LONG).show()
             } else {
                 val overlayMgr = OverlayManager.getInstance(this)
-                overlayMgr.recenterHud()
-                Toast.makeText(this, "Ventana flotante recentrada en pantalla ✅", Toast.LENGTH_SHORT).show()
+                if (!overlayMgr.isBotActive) {
+                    Toast.makeText(this, "El botón flotante está oculto. Activá el bot primero.", Toast.LENGTH_SHORT).show()
+                } else {
+                    overlayMgr.recenterHud()
+                    Toast.makeText(this, "Ventana flotante recentrada en pantalla ✅", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 
@@ -644,6 +654,10 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Primero autorizá la Ventana Flotante (Paso 1)", Toast.LENGTH_LONG).show()
             } else {
                 val overlayMgr = OverlayManager.getInstance(this)
+                if (!overlayMgr.isBotActive) {
+                    Toast.makeText(this, "El asistente está apagado. Activá el bot para mostrarlo.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
                 overlayMgr.ensureHudAttached()
                 if (overlayMgr.isHudAttached) {
                     overlayMgr.updateStatus(
@@ -1150,7 +1164,7 @@ class MainActivity : AppCompatActivity() {
         updateShiftInfoDisplay()
         checkAndRetryPendingShiftSync()
         ScreenOcrService.flushOfflineTrips(this)
-        if (Settings.canDrawOverlays(this)) {
+        if (Settings.canDrawOverlays(this) && ScreenOcrService.isServiceRunning) {
             OverlayManager.getInstance(this).ensureHudAttached()
         }
     }
@@ -1259,6 +1273,37 @@ class MainActivity : AppCompatActivity() {
         updateDialog?.let { if (it.isShowing) it.dismiss() }; updateDialog = null
     }
 
+    private fun showCloseEverythingDialog() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.close_everything_title)
+            .setMessage(R.string.close_everything_message)
+            .setPositiveButton(R.string.close_everything_confirm) { _, _ -> closeEverythingCompletely() }
+            .setNegativeButton(R.string.close_everything_cancel, null)
+            .show()
+    }
+
+    private fun closeEverythingCompletely() {
+        // 1. Stop the OCR reader so its teardown cannot reactivate the HUD.
+        if (ScreenOcrService.isServiceRunning) {
+            try {
+                startService(Intent(this, ScreenOcrService::class.java).apply {
+                    action = ScreenOcrService.ACTION_STOP
+                })
+            } catch (e: Exception) {
+                AppLogger.w("OCR", "No se pudo detener el lector OCR: ${e.javaClass.simpleName} - ${e.message}")
+            }
+        }
+        // 2. Remove the floating HUD and any offer overlay immediately.
+        val overlayManager = OverlayManager.getInstance(this)
+        overlayManager.setBotActive(false)
+        overlayManager.clearOfferEvaluation()
+        overlayManager.detachHud()
+        // 3. Disable the system accessibility service so nothing keeps monitoring.
+        UberAccessibilityService.shutdown()
+        Toast.makeText(this, R.string.close_everything_done, Toast.LENGTH_SHORT).show()
+        finishAndRemoveTask()
+    }
+
     private fun updatePermissionStatus() {
         val hasOverlay = Settings.canDrawOverlays(this)
         if (hasOverlay) {
@@ -1277,6 +1322,9 @@ class MainActivity : AppCompatActivity() {
             tvAccessibilityStatus.text = "Servicio Accesibilidad: Desactivado ❌"
             tvAccessibilityStatus.setTextColor(COLOR_HEX_INACTIVE)
         }
+
+        btnCloseEverything.visibility =
+            if (ScreenOcrService.isServiceRunning || hasAccessibility) View.VISIBLE else View.GONE
 
         if (ScreenOcrService.isServiceRunning) {
             tvOcrStatus.text = "Lector OCR: Activo y Escaneando ✅"
@@ -1319,8 +1367,13 @@ class MainActivity : AppCompatActivity() {
             tvBotStatusBadge.setTextColor(COLOR_HEX_DANGER)
             tvBotStatusTitle.text = getString(R.string.bot_title_permissions_pending)
             tvBotStatusSubtitle.text = "Concedé ventana flotante y accesibilidad para continuar."
-            btnOcrPermission.text = getString(R.string.btn_activate_bot)
-            btnOcrPermission.backgroundTintList = STATE_LIST_START
+            btnOcrPermission.text = if (ScreenOcrService.isServiceRunning) {
+                getString(R.string.btn_stop_bot)
+            } else {
+                getString(R.string.btn_activate_bot)
+            }
+            btnOcrPermission.backgroundTintList =
+                if (ScreenOcrService.isServiceRunning) STATE_LIST_STOP else STATE_LIST_START
         }
     }
 

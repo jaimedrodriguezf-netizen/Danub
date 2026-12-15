@@ -70,7 +70,7 @@ class UberAccessibilityService : AccessibilityService() {
     }
 
     private fun refreshActiveWindowAfterReconnect() {
-        if (!isAccessibilityRunning) return
+        if (!isAccessibilityRunning || !ScreenOcrService.isServiceRunning) return
         val root = try { rootInActiveWindow } catch (_: Exception) { null } ?: return
         try {
             val pkg = root.packageName?.toString().orEmpty()
@@ -112,6 +112,9 @@ class UberAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        // The floating HUD and all monitoring belong to the active bot session: pressing
+        // "Detener bot" must stop OCR, accessibility processing, overlays and notifications.
+        if (!ScreenOcrService.isServiceRunning) return
 
         // 1. Notification Events: Intercept notifications posted by Uber Driver / Uber / SystemUI
         if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
@@ -579,10 +582,11 @@ class UberAccessibilityService : AccessibilityService() {
     private var missingCardConsecutiveChecks = 0
 
     private fun startCardWatchdog() {
+        if (!ScreenOcrService.isServiceRunning) return
         if (cardWatchdogJob?.isActive == true) return
         missingCardConsecutiveChecks = 0
         cardWatchdogJob = serviceScope.launch(Dispatchers.Main) {
-            while (isActive && overlayManager.isOfferActive) {
+            while (isActive && overlayManager.isOfferActive && ScreenOcrService.isServiceRunning) {
                 delay(400L)
                 // Check all visible windows via exhaustive presence policy so a floating
                 // Uber card over Maps/WhatsApp is not mistaken for absence. See S1 fix.
@@ -727,6 +731,7 @@ class UberAccessibilityService : AccessibilityService() {
 
         serviceScope.launch(Dispatchers.Default) {
             try {
+                if (!ScreenOcrService.isServiceRunning) return@launch
                 if (!anchorValidator.isOfferCardPresent(text)) {
                     return@launch
                 }
@@ -1319,6 +1324,23 @@ class UberAccessibilityService : AccessibilityService() {
         releaseOfferOverlay("onInterrupt")
     }
 
+    /** Releases offer/watchdog work when the bot session stops; the service itself stays registered. */
+    private fun onSessionStopped() {
+        clearOfferJob?.cancel()
+        releaseOfferOverlay("Sesión detenida")
+        overlayManager.setUberForeground(false)
+    }
+
+    /** Hides every overlay and asks the system to disable this accessibility service. */
+    internal fun shutdownSelf() {
+        clearOfferJob?.cancel()
+        overlayManager.setUberForeground(false)
+        overlayManager.setBotActive(false)
+        overlayManager.clearOfferEvaluation()
+        overlayManager.detachHud()
+        disableSelf()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         isAccessibilityRunning = false
@@ -1427,6 +1449,16 @@ class UberAccessibilityService : AccessibilityService() {
          * non-system application overlays (for example Uber's offer screen).
          */
         fun overlayHostContext(): Context? = activeInstance
+
+        /** Stops monitoring work when the bot is deactivated, keeping the permission registered. */
+        fun onSessionStopped() {
+            activeInstance?.onSessionStopped()
+        }
+
+        /** Full shutdown used by "Cerrar todo": stops events, removes the HUD and disables the service. */
+        fun shutdown() {
+            activeInstance?.shutdownSelf()
+        }
 
         fun requestCardWatchdog() {
             activeInstance?.startCardWatchdog()

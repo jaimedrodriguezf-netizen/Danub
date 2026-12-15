@@ -20,6 +20,12 @@
     <string name="bot_title_permissions_pending">PERMISOS PENDIENTES</string>
     <string name="btn_activate_bot">Activar bot</string>
     <string name="btn_stop_bot">Detener bot</string>
+    <string name="btn_close_everything">🧹 Cerrar todo (quitar botón)</string>
+    <string name="close_everything_title">Cerrar todo por completo</string>
+    <string name="close_everything_message">Se detendrá el lector OCR, se eliminará el botón flotante, se desactivará el servicio de accesibilidad y se cerrará Danub. Para volver a usar el asistente tendrás que activar la accesibilidad otra vez.</string>
+    <string name="close_everything_confirm">Cerrar todo</string>
+    <string name="close_everything_cancel">Cancelar</string>
+    <string name="close_everything_done">Todo cerrado por completo ✅</string>
 
     <!-- Operation Modes -->
     <string name="mode_title_rendimiento">Rendimiento</string>

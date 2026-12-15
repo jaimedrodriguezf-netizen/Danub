@@ -86,7 +86,9 @@ class OverlayManager(context: Context) {
 
     init {
         mainHandler.post {
-            ensureHudAttached()
+            if (HudVisibilityPolicy.canShowHud(isBotActive)) {
+                ensureHudAttached()
+            }
         }
     }
 
@@ -118,10 +120,11 @@ class OverlayManager(context: Context) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         }
 
-        // Si ya está adjunta con el tipo correcto, aseguramos visibilidad permanente
+        // Si ya está adjunta con el tipo correcto, solo la mostramos si el bot está activo:
+        // reanudar la app o reconectar la accesibilidad no debe resucitar el botón flotante.
         if (hudView != null && (isHudAttached || hudView?.isAttachedToWindow == true)) {
             if (hudWindowType == desiredType) {
-                hudView?.visibility = View.VISIBLE
+                hudView?.visibility = hudVisibility()
                 isHudAttached = true
                 return
             }
@@ -192,10 +195,10 @@ class OverlayManager(context: Context) {
 
         try {
             windowManager.addView(hudView, params)
-            hudView?.visibility = if (isBotActive) View.VISIBLE else View.GONE
+            hudView?.visibility = hudVisibility()
             hudView?.alpha = 1.0f
             isHudAttached = true
-            if (isBotActive && !isOfferActive) {
+            if (HudVisibilityPolicy.canShowHud(isBotActive) && !isOfferActive) {
                 btnHudDrag?.text = HudStatusBubbleIcon.dragHandleIcon()
                 if (btnVoteNegative?.isEnabled != false) {
                     btnVoteNegative?.text = HudStatusBubbleIcon.reportIcon()
@@ -225,8 +228,12 @@ class OverlayManager(context: Context) {
         }
     }
 
+    private fun hudVisibility(): Int =
+        if (HudVisibilityPolicy.canShowHud(isBotActive)) View.VISIBLE else View.GONE
+
     fun recenterHud() {
         mainHandler.post {
+            if (!HudVisibilityPolicy.canShowHud(isBotActive)) return@post
             ensureHudAttached()
             val density = appContext.resources.displayMetrics.density
             val recenterPos = OverlayCoordinateCalculator.calculateRecenterPosition(density)
@@ -234,7 +241,7 @@ class OverlayManager(context: Context) {
                 params.x = recenterPos.x
                 params.y = recenterPos.y
                 saveHudPosition(params.x, params.y)
-                hudView?.visibility = View.VISIBLE
+                hudView?.visibility = hudVisibility()
                 hudView?.alpha = 1.0f
                 try {
                     if (isHudAttached && hudView != null) {
@@ -378,8 +385,10 @@ class OverlayManager(context: Context) {
                 mainHandler.removeCallbacks(it)
                 hideHudRunnable = null
             }
-            ensureHudAttached()
-            hudView?.visibility = View.VISIBLE
+            if (HudVisibilityPolicy.canShowHud(isBotActive)) {
+                ensureHudAttached()
+                hudView?.visibility = View.VISIBLE
+            }
         }
     }
 
@@ -440,15 +449,18 @@ class OverlayManager(context: Context) {
                 mainHandler.removeCallbacks(it)
                 hideHudRunnable = null
             }
-            if (isBotActive && !isOfferActive) {
+            if (HudVisibilityPolicy.canShowHud(isBotActive) && !isOfferActive) {
                 showFloatingBubble()
-            } else if (!isBotActive) {
+            } else if (!HudVisibilityPolicy.canShowHud(isBotActive)) {
                 hudView?.visibility = View.GONE
             }
         }
     }
 
     fun showOfferEvaluation(evaluation: TripEvaluation, source: String = "PANTALLA", autoDismissMs: Long? = null) {
+        // Accessibility can detect an offer while the OCR bot is stopped; a stopped bot must
+        // never bring the offer overlay (or its border) back onto the screen.
+        if (!HudVisibilityPolicy.canShowHud(isBotActive)) return
         com.uberprofit.calculator.util.AppLogger.d("HUD", "[$source] showOfferEvaluation: $${evaluation.offer.pay}")
 
         val metrics = appContext.resources.displayMetrics
@@ -582,7 +594,7 @@ class OverlayManager(context: Context) {
         offerDismissRunnable?.let { mainHandler.removeCallbacks(it) }
         offerDismissRunnable = null
         mainHandler.post {
-            if (isBotActive) {
+            if (HudVisibilityPolicy.canShowHud(isBotActive)) {
                 showFloatingBubble()
             } else {
                 hudView?.visibility = View.GONE
@@ -594,7 +606,7 @@ class OverlayManager(context: Context) {
     fun setBotActive(active: Boolean) {
         isBotActive = active
         mainHandler.post {
-            if (active) {
+            if (HudVisibilityPolicy.canShowHud(isBotActive)) {
                 ensureHudAttached()
                 if (!isOfferActive) {
                     showFloatingBubble()
@@ -602,16 +614,21 @@ class OverlayManager(context: Context) {
             } else {
                 offerSequence++
                 isOfferActive = false
+                isAlertActive = false
                 activeCardBounds = null
+                currentPendingIntent = null
+                offerDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+                offerDismissRunnable = null
+                hideHudRunnable?.let { mainHandler.removeCallbacks(it) }
+                hideHudRunnable = null
                 cardBorderOverlay.hideCardBorder()
-                hudView?.visibility = View.GONE
-                btnVoteNegative?.visibility = View.GONE
+                detachHudNow()
             }
         }
     }
 
     fun showFloatingBubble() {
-        if (!isBotActive) return
+        if (!HudVisibilityPolicy.canShowHud(isBotActive)) return
         mainHandler.post {
             ensureHudAttached()
             val density = appContext.resources.displayMetrics.density
@@ -863,18 +880,24 @@ class OverlayManager(context: Context) {
             mainHandler.removeCallbacks(it)
             hideHudRunnable = null
         }
-        mainHandler.post {
-            try {
-                hudView?.let { view ->
-                    if (view.isAttachedToWindow) {
-                        windowManager.removeViewImmediate(view)
-                    }
+        mainHandler.post { detachHudNow() }
+    }
+
+    /** Removes the HUD window. Caller must run on the main thread. */
+    private fun detachHudNow() {
+        try {
+            hudView?.let { view ->
+                if (view.isAttachedToWindow || isHudAttached) {
+                    windowManager.removeViewImmediate(view)
                 }
-            } catch (e: Exception) {
-                AppLogger.w("HUD", "No se pudo quitar la burbuja de la pantalla: ${e.javaClass.simpleName} - ${e.message}")
             }
+        } catch (e: Exception) {
+            AppLogger.w("HUD", "No se pudo quitar la burbuja de la pantalla: ${e.javaClass.simpleName} - ${e.message}")
+        } finally {
             isHudAttached = false
             hudView = null
+            activeWindowManager = null
+            hudWindowType = 0
         }
     }
 
@@ -883,9 +906,10 @@ class OverlayManager(context: Context) {
     }
 
     fun showDebugBanner(source: String, text: String, status: String, isOffer: Boolean) {
+        if (!HudVisibilityPolicy.canShowHud(isBotActive)) return
         mainHandler.post {
             ensureHudAttached()
-            hudView?.visibility = View.VISIBLE
+            hudView?.visibility = hudVisibility()
             val color = if (isOffer) COLOR_EMERALD else COLOR_PRIMARY_BLUE
             updateStatus(if (isOffer) "🚗 OFERTA DETECTADA" else status, color, source, text)
         }

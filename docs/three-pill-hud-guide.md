@@ -72,3 +72,9 @@ Evaluates real take-home earnings:
 - Each sent report carries the fresh screenshot, the stabilized OCR evaluation and the raw OCR text to Supabase for analysis.
 
 > Conflicting double readings inside the OCR service are stabilized locally and are **not** filed to Supabase: `feedback_reports` contains human reports only.
+
+## 4. Stopping and Closing Everything (Cerrar todo)
+
+- The floating HUD only exists while the OCR bot is active. Pressing **Detener bot** stops the OCR reader and removes the bubble; accessibility reconnects, Uber foreground changes, or reopening Danub never bring it back on their own.
+- The main card shows **🧹 Cerrar todo (quitar botón)** whenever OCR or accessibility is active. After a confirmation it stops the OCR reader, removes the HUD and offer overlays, disables the Danub accessibility service, and closes the app task.
+- After a full close, reactivating the assistant requires enabling accessibility again through the permission prompt.
