@@ -53,6 +53,7 @@ import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseFeedbackPayload
 import com.uberprofit.calculator.data.remote.SupabaseDriverShiftPayload
+import com.uberprofit.calculator.data.TripDayCountStore
 import com.uberprofit.calculator.data.remote.TripRatingSync
 import com.uberprofit.calculator.domain.CostConfiguration
 import com.uberprofit.calculator.domain.OperationMode
@@ -1154,7 +1155,14 @@ class MainActivity : AppCompatActivity() {
         updateShiftInfoDisplay()
         checkAndRetryPendingShiftSync()
         ScreenOcrService.flushOfflineTrips(this)
-        lifecycleScope.launch(Dispatchers.IO) { TripRatingSync.flush(applicationContext) }
+        lifecycleScope.launch(Dispatchers.IO) {
+            TripRatingSync.flush(applicationContext)
+            val runtime = DriverHistoryRuntimeHolder.current()
+            val count = runtime?.countTodayCompletedTrips()
+                ?: getSupabaseClient().fetchCompletedTrips(limit = 200).getOrNull()
+                    ?.let { trips -> TripDecisionAuditor().filterForLocalDay(trips).size }
+            if (count != null) TripDayCountStore.seed(applicationContext, count)
+        }
         if (::updateController.isInitialized && updateController.state.value is UpdateUiState.Idle) {
             updateController.startAutomaticCheck()
         }

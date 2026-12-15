@@ -44,8 +44,8 @@ class TripRatingOverlay(context: Context) {
 
     fun getScreenBounds(): Rect? = lastBounds
 
-    fun show(record: CompletedTripRecord, onRated: (TripRating) -> Unit) {
-        mainHandler.post { showInternal(record, onRated) }
+    fun show(record: CompletedTripRecord, tripCountToday: Int, onRated: (TripRating) -> Unit) {
+        mainHandler.post { showInternal(record, tripCountToday, onRated) }
     }
 
     fun hide() {
@@ -56,7 +56,7 @@ class TripRatingOverlay(context: Context) {
         mainHandler.post { removeOverlay() }
     }
 
-    private fun showInternal(record: CompletedTripRecord, onRated: (TripRating) -> Unit) {
+    private fun showInternal(record: CompletedTripRecord, tripCountToday: Int, onRated: (TripRating) -> Unit) {
         val type = desiredOverlayType() ?: return
         removeOverlay()
 
@@ -85,8 +85,21 @@ class TripRatingOverlay(context: Context) {
             textSize = 15f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
+        val tripCountText = TextView(appContext).apply {
+            text = "Viaje #$tripCountToday de hoy"
+            setTextColor(Color.parseColor("#38BDF8"))
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(3, density), 0, 0)
+        }
+        val payUnknown = record.actualPay <= 0.0 && record.estimatedPay <= 0.0
+        val shownPay = if (record.actualPay > 0.0) record.actualPay else record.estimatedPay
         val payText = TextView(appContext).apply {
-            text = "Tu viaje fue por ${TripRatingPolicy.formatPay(record.actualPay)}"
+            text = if (shownPay > 0.0) {
+                "Tu viaje fue por ${TripRatingPolicy.formatPay(shownPay)}"
+            } else {
+                "Pago no detectado"
+            }
             setTextColor(Color.parseColor("#FDE68A"))
             textSize = 20f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -104,6 +117,17 @@ class TripRatingOverlay(context: Context) {
             )
             textSize = 12.5f
             setPadding(0, dp(2, density), 0, 0)
+        }
+        val payInputField = EditText(appContext).apply {
+            hint = "¿Cuánto te pagaron? (opcional)"
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.WHITE)
+            textSize = 12.5f
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            maxLines = 1
+            visibility = if (payUnknown) View.VISIBLE else View.GONE
+            setPadding(dp(10, density), dp(8, density), dp(10, density), dp(8, density))
+            background = roundedBackground("#1E293B", "#475569", 10f * density, 1f)
         }
 
         val starsRow = LinearLayout(appContext).apply {
@@ -129,11 +153,7 @@ class TripRatingOverlay(context: Context) {
                             if (active) Color.parseColor("#FBBF24") else Color.parseColor("#475569")
                         )
                     }
-                    if (selectedStars == 5) {
-                        finish()
-                    } else {
-                        renderFormVisibility()
-                    }
+                    renderFormVisibility()
                 }
             }
             starViews.add(star)
@@ -198,6 +218,9 @@ class TripRatingOverlay(context: Context) {
             setPadding(dp(10, density), dp(8, density), dp(10, density), dp(8, density))
             background = roundedBackground("#1E293B", "#475569", 10f * density, 1f)
         }
+        val detailsContainer = LinearLayout(appContext).apply {
+            orientation = LinearLayout.VERTICAL
+        }
         val buttons = LinearLayout(appContext).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
@@ -226,19 +249,24 @@ class TripRatingOverlay(context: Context) {
         buttons.addView(laterButton)
         buttons.addView(saveButton)
 
-        form.addView(reasonLabel)
-        form.addView(reasonScroll)
-        form.addView(commentField)
+        detailsContainer.addView(reasonLabel)
+        detailsContainer.addView(reasonScroll)
+        detailsContainer.addView(commentField)
+        form.addView(detailsContainer)
         form.addView(buttons)
 
         root.addView(title)
+        root.addView(tripCountText)
         root.addView(payText)
         root.addView(compareText)
+        root.addView(payInputField)
         root.addView(starsRow)
         root.addView(form)
 
         renderFormVisibility = {
-            form.visibility = if (selectedStars in 1..4) View.VISIBLE else View.GONE
+            form.visibility = if (selectedStars in 1..5) View.VISIBLE else View.GONE
+            detailsContainer.visibility = if (selectedStars in 1..4) View.VISIBLE else View.GONE
+            saveButton.text = if (selectedStars == 5) "Guardar 5★" else "Guardar"
             saveButton.isEnabled = TripRatingPolicy.canSubmit(selectedStars, selectedReason)
             saveButton.alpha = if (saveButton.isEnabled) 1f else 0.45f
         }
@@ -246,11 +274,17 @@ class TripRatingOverlay(context: Context) {
         finish = {
             if (!completed) {
                 completed = true
+                val reportedPay = if (payUnknown) {
+                    payInputField.text?.toString()?.trim()?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it > 0.0 }
+                } else {
+                    null
+                }
                 val rating = TripRating(
                     stars = selectedStars,
                     reasonCode = if (selectedStars == 5) null else selectedReason,
                     comment = if (selectedStars == 5) null else TripRatingPolicy.normalizeComment(commentField.text?.toString()),
-                    paymentMatch = paymentMatch
+                    paymentMatch = paymentMatch,
+                    reportedActualPay = reportedPay
                 )
                 removeOverlay()
                 Toast.makeText(appContext, "⭐ Calificación guardada", Toast.LENGTH_SHORT).show()

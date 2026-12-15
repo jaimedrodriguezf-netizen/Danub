@@ -106,12 +106,13 @@ class SupabaseClient(
         rating: Int,
         reason: String?,
         comment: String?,
-        paymentMatch: String
+        paymentMatch: String,
+        actualPay: Double? = null
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         if (!config.isConfigured) {
             return@withContext Result.failure(IllegalStateException("Supabase URL or Anon Key is missing"))
         }
-        val endpoint = "${config.supabaseUrl.trimEnd('/')}/rest/v1/rpc/rate_completed_trip"
+        val endpoint = "${config.supabaseUrl.trimEnd('/')}/rest/v1/rpc/rate_completed_trip_with_pay"
         val jsonBody = JsonObject().apply {
             addProperty("p_started_at", startedAtIso)
             addProperty("p_completed_at", completedAtIso)
@@ -119,6 +120,7 @@ class SupabaseClient(
             if (reason == null) add("p_reason", JsonNull.INSTANCE) else addProperty("p_reason", reason)
             if (comment == null) add("p_comment", JsonNull.INSTANCE) else addProperty("p_comment", comment)
             addProperty("p_payment_match", paymentMatch)
+            if (actualPay == null) add("p_actual_pay", JsonNull.INSTANCE) else addProperty("p_actual_pay", actualPay)
         }.toString()
         val request = Request.Builder()
             .url(endpoint)

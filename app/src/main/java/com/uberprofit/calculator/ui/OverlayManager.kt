@@ -365,9 +365,13 @@ class OverlayManager(context: Context) {
         return result
     }
 
-    fun showTripRating(record: com.uberprofit.calculator.domain.CompletedTripRecord, onRated: (com.uberprofit.calculator.domain.TripRating) -> Unit) {
+    fun showTripRating(
+        record: com.uberprofit.calculator.domain.CompletedTripRecord,
+        tripCountToday: Int,
+        onRated: (com.uberprofit.calculator.domain.TripRating) -> Unit
+    ) {
         if (!HudVisibilityPolicy.canShowHud(isBotActive)) return
-        tripRatingOverlay.show(record, onRated)
+        tripRatingOverlay.show(record, tripCountToday, onRated)
     }
 
     fun hideTripRating() {

@@ -2,6 +2,8 @@ package com.uberprofit.calculator.data.remote
 
 import com.uberprofit.calculator.domain.analytics.CompletedTripSample
 import com.uberprofit.calculator.domain.analytics.TripOfferSample
+import java.util.Calendar
+import java.util.TimeZone
 
 sealed interface AnalyticsHistoryResult {
     data class Loaded(
@@ -67,6 +69,30 @@ class AnalyticsHistoryLoader(
                 )
             }
         )
+    }
+
+    /** Counts the signed-in driver's trips completed on the current local day, or null when unavailable. */
+    suspend fun countCompletedOnLocalDay(
+        nowMillis: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Int? {
+        if (!sessions.state().isSignedIn) return null
+        val session = sessions.authenticatedSession().getOrNull() ?: return null
+        val rows = client.fetchRecentCompletedTrips(session, 200).getOrNull() ?: return null
+        val calendar = Calendar.getInstance(timeZone)
+        calendar.timeInMillis = nowMillis
+        calendar.set(Calendar.HOUR_OF_DAY, 0)
+        calendar.set(Calendar.MINUTE, 0)
+        calendar.set(Calendar.SECOND, 0)
+        calendar.set(Calendar.MILLISECOND, 0)
+        val dayStart = calendar.timeInMillis
+        calendar.add(Calendar.DAY_OF_YEAR, 1)
+        val dayEnd = calendar.timeInMillis
+        return rows.count { row ->
+            val completedAt = parseEpochMillis(row.completedAt).takeIf { it > 0L }
+                ?: parseEpochMillis(row.startedAt)
+            completedAt in dayStart until dayEnd
+        }
     }
 
     private suspend fun loadAllOffers(

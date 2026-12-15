@@ -36,8 +36,10 @@ import com.uberprofit.calculator.data.remote.DriverHistoryRuntimeHolder
 import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseCompletedTripPayload
+import com.uberprofit.calculator.data.TripDayCountStore
 import com.uberprofit.calculator.data.remote.TripRatingSync
 import com.uberprofit.calculator.domain.CompletedTripRecord
+import com.uberprofit.calculator.domain.CompletionPayParser
 import com.uberprofit.calculator.domain.OfferCardAnchorValidator
 import com.uberprofit.calculator.domain.OfferStabilizer
 import com.uberprofit.calculator.domain.StabilizationResult
@@ -126,7 +128,8 @@ class ScreenOcrService : Service() {
             } else {
                 runtime.onTripCompleted(record) { syncCompletedTripToSupabase(record) }
             }
-            overlayManager.showTripRating(record) { rating ->
+            val tripCountToday = TripDayCountStore.incrementAndGet(applicationContext)
+            overlayManager.showTripRating(record, tripCountToday) { rating ->
                 TripRatingSync.submitAndFlush(applicationContext, record, rating, serviceScope)
             }
         }
@@ -760,7 +763,7 @@ class ScreenOcrService : Service() {
         if (classification.isCompletedScreen) {
             // A summary/rating/cash-collection screen completes the trip even when it still shows
             // "UberX", metrics and offer wording such as "aceptar" (D4).
-            stateMachine.onTripCompletedDetected()
+            stateMachine.onTripCompletedDetected(actualPay = CompletionPayParser.parse(text))
         } else if (classification.hasTripMarker) {
             val snippet = if (text.length > 100) text.take(100) + "..." else text
             AppLogger.w(TAG, "Posible oferta en pantalla leída por OCR sin números completos: '$snippet'")

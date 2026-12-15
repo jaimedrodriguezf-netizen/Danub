@@ -14,7 +14,8 @@ data class TripRating(
     val stars: Int,
     val reasonCode: String? = null,
     val comment: String? = null,
-    val paymentMatch: PaymentMatch = PaymentMatch.UNKNOWN
+    val paymentMatch: PaymentMatch = PaymentMatch.UNKNOWN,
+    val reportedActualPay: Double? = null
 )
 
 data class RatingReasonOption(
@@ -29,6 +30,9 @@ object TripRatingPolicy {
     val REASONS: List<RatingReasonOption> = listOf(
         RatingReasonOption("ZONA_SEGURA", "Zona segura"),
         RatingReasonOption("ZONA_INSEGURA", "Zona insegura"),
+        RatingReasonOption("FUERA_DE_ZONA", "Fuera de zona"),
+        RatingReasonOption("SIN_RETORNO", "Sin retorno"),
+        RatingReasonOption("RETORNO_CON_TRAFICO", "Retorno con tráfico"),
         RatingReasonOption("PAGO_NO_COINCIDE", "Pago no coincidió"),
         RatingReasonOption("APP_FALLO", "App falló al leer"),
         RatingReasonOption("APP_BIEN", "App calculó bien"),

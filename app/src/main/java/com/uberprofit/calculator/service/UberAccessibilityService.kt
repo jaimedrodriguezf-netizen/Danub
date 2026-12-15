@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.uberprofit.calculator.data.remote.DriverHistoryRuntimeHolder
+import com.uberprofit.calculator.domain.CompletionPayParser
 import com.uberprofit.calculator.domain.OfferCardAnchorValidator
 import com.uberprofit.calculator.domain.OfferStabilizer
 import com.uberprofit.calculator.domain.TripEvaluation
@@ -90,7 +91,7 @@ class UberAccessibilityService : AccessibilityService() {
             if (fullText.isBlank()) return
             val classification = screenTextClassifier.classify(fullText)
             if (classification.isCompletedScreen) {
-                ScreenOcrService.notifyTripCompletedDetected()
+                ScreenOcrService.notifyTripCompletedDetected(actualPay = CompletionPayParser.parse(fullText))
                 overlayManager.updateStatus(
                     status = "🏁 VIAJE COMPLETADO",
                     pillColor = OverlayManager.COLOR_GREEN_LIGHT,
@@ -272,7 +273,7 @@ class UberAccessibilityService : AccessibilityService() {
                                 // category and the metrics, so the completion marker decides
                                 // first (D1/D4): otherwise the finished trip is treated as an offer.
                                 if (isCompletedTrip) {
-                                    ScreenOcrService.notifyTripCompletedDetected()
+                                    ScreenOcrService.notifyTripCompletedDetected(actualPay = CompletionPayParser.parse(fullText))
                                     overlayManager.updateStatus(
                                         status = "🏁 VIAJE COMPLETADO",
                                         pillColor = OverlayManager.COLOR_GREEN_LIGHT,
@@ -839,7 +840,7 @@ class UberAccessibilityService : AccessibilityService() {
         // completion marker is evaluated first (D1/D4) instead of after the offer fast-path.
         val classification = screenTextClassifier.classify(combined)
         if (classification.isCompletedScreen) {
-            ScreenOcrService.notifyTripCompletedDetected()
+            ScreenOcrService.notifyTripCompletedDetected(actualPay = CompletionPayParser.parse(combined))
             overlayManager.updateStatus(
                 status = "🏁 VIAJE COMPLETADO",
                 pillColor = OverlayManager.COLOR_GREEN_LIGHT,

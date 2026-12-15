@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 
 /**
@@ -216,7 +217,8 @@ class DriverHistoryRuntime(
         rating: Int,
         reason: String?,
         comment: String?,
-        paymentMatch: String
+        paymentMatch: String,
+        actualPay: Double? = null
     ): Result<Boolean> {
         val historyClient = client ?: return Result.success(false)
         val session = sessions.authenticatedSession().getOrNull() ?: return Result.success(false)
@@ -227,7 +229,8 @@ class DriverHistoryRuntime(
             rating = rating,
             reason = reason,
             comment = comment,
-            paymentMatch = paymentMatch
+            paymentMatch = paymentMatch,
+            actualPay = actualPay
         )
     }
 
@@ -238,6 +241,14 @@ class DriverHistoryRuntime(
     ): AnalyticsHistoryResult {
         val historyClient = client ?: return AnalyticsHistoryResult.SignedOut
         return AnalyticsHistoryLoader(historyClient, sessions).load(offerLimit, completedLimit)
+    }
+
+    suspend fun countTodayCompletedTrips(
+        nowMillis: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Int? {
+        val historyClient = client ?: return null
+        return AnalyticsHistoryLoader(historyClient, sessions).countCompletedOnLocalDay(nowMillis, timeZone)
     }
 
     /** Resume / reconnected / retry kick; never blocks the caller. */

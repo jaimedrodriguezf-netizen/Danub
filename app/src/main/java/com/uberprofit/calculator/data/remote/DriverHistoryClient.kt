@@ -359,7 +359,8 @@ class DriverHistoryClient(
         rating: Int,
         reason: String?,
         comment: String?,
-        paymentMatch: String
+        paymentMatch: String,
+        actualPay: Double? = null
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         resultOf {
             require(rating in 1..5) { "rating must be between 1 and 5" }
@@ -372,12 +373,14 @@ class DriverHistoryClient(
                 .addQueryParameter("completed_at", "eq.$completedAtIso")
                 .addQueryParameter("select", "id")
                 .build()
-            val payload = mapOf(
+            val payload = mutableMapOf<String, Any?>(
                 "driver_rating" to rating,
                 "rating_reason" to reason,
                 "rating_comment" to comment,
                 "payment_match" to paymentMatch
-            )
+            ).apply {
+                if (actualPay != null) put("actual_pay", actualPay)
+            }
             val request = Request.Builder()
                 .url(url)
                 .addHeader("apikey", config.supabaseAnonKey)

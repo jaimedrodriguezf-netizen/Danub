@@ -25,7 +25,8 @@ data class PendingTripRating(
     val rating: Int,
     val reasonCode: String? = null,
     val comment: String? = null,
-    val paymentMatch: String = "UNKNOWN"
+    val paymentMatch: String = "UNKNOWN",
+    val actualPayOverride: Double? = null
 )
 
 object TripRatingSync {
@@ -48,7 +49,8 @@ object TripRatingSync {
                 rating = rating.stars,
                 reasonCode = rating.reasonCode,
                 comment = rating.comment,
-                paymentMatch = rating.paymentMatch.name
+                paymentMatch = rating.paymentMatch.name,
+                actualPayOverride = rating.reportedActualPay
             )
         )
         scope.launch(Dispatchers.IO) {
@@ -109,7 +111,8 @@ object TripRatingSync {
                 rating = pending.rating,
                 reason = pending.reasonCode,
                 comment = pending.comment,
-                paymentMatch = pending.paymentMatch
+                paymentMatch = pending.paymentMatch,
+                actualPay = pending.actualPayOverride
             )
             if (res.getOrNull() == true) {
                 AppLogger.i(TAG, "Calificación guardada en historial privado (${pending.rating}★)")
@@ -132,7 +135,8 @@ object TripRatingSync {
             rating = pending.rating,
             reason = pending.reasonCode,
             comment = pending.comment,
-            paymentMatch = pending.paymentMatch
+            paymentMatch = pending.paymentMatch,
+            actualPay = pending.actualPayOverride
         )
         if (publicRes.getOrNull() == true) {
             AppLogger.i(TAG, "Calificación guardada en viaje público (${pending.rating}★)")
