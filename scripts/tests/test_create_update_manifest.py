@@ -34,7 +34,7 @@ class CreateUpdateManifestCliTest(unittest.TestCase):
     def test_help_documents_cli_options(self) -> None:
         res = run_cli("--help")
         self.assertEqual(res.returncode, 0, res.stderr)
-        for flag in ("--apk", "--version-properties", "--notes-file", "--output"):
+        for flag in ("--apk", "--version-properties", "--notes-file", "--output", "--tag", "--asset-name"):
             self.assertIn(flag, res.stdout)
 
     def test_valid_manifest_deterministic_output(self) -> None:
@@ -66,6 +66,46 @@ class CreateUpdateManifestCliTest(unittest.TestCase):
                     "releaseNotes": "Fix <tag> & café\nLine 2\tOK",
                 },
             )
+
+    def test_supports_prerelease_tag_and_asset_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            apk, props, notes, apk_bytes = self._write_valid_inputs(root)
+            out = root / "update-prerelease.json"
+
+            res = run_cli(
+                "--apk", str(apk), "--version-properties", str(props), "--notes-file", str(notes),
+                "--output", str(out), "--tag", "v1.0.197-test.1", "--asset-name", "danub-v1.0.197-test.1.apk",
+            )
+
+            self.assertEqual(res.returncode, 0, res.stderr)
+            payload = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(
+                "https://github.com/jaimedrodriguezf-netizen/Danub/releases/download/v1.0.197-test.1/danub-v1.0.197-test.1.apk",
+                payload["apkUrl"],
+            )
+            self.assertEqual(hashlib.sha256(apk_bytes).hexdigest(), payload["sha256"])
+
+    def test_rejects_unsafe_tag_and_asset_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            apk, props, notes, _ = self._write_valid_inputs(root)
+            bad_args = (
+                (("--tag", "../v1.0.197"), "Invalid tag"),
+                (("--tag", "v1.0.197/evil"), "Invalid tag"),
+                (("--asset-name", "../danub.apk"), "Invalid asset name"),
+                (("--asset-name", "danub.zip"), "Invalid asset name"),
+            )
+            for index, (extra, err_substr) in enumerate(bad_args):
+                with self.subTest(extra=extra):
+                    out = root / f"bad-{index}.json"
+                    res = run_cli(
+                        "--apk", str(apk), "--version-properties", str(props), "--notes-file", str(notes),
+                        "--output", str(out), *extra,
+                    )
+                    self.assertNotEqual(res.returncode, 0)
+                    self.assertIn(err_substr, res.stderr)
+                    self.assertFalse(out.exists())
 
     def test_rejects_missing_input_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

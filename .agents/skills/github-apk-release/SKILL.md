@@ -47,19 +47,40 @@ git push origin main --tags
 ```
 
 ### 5. Publish to GitHub Releases
-Upload ONLY `danub-$TAG.apk` as a single, clean asset clearly showing the version:
+Upload ONLY `danub-$TAG.apk` as a single, clean asset clearly showing the version. Test builds use `--prerelease` (for example tag `v1.0.207-test.1`); stable releases omit it.
 ```bash
 cp dist/danub.apk "dist/danub-${TAG}.apk"
 
 gh release create "$TAG" \
   "dist/danub-${TAG}.apk" \
+  --prerelease \
   --title "Danub $TAG (Build $VERSION_CODE) - <Summary>" \
   --notes "<Changelog bullet points in Spanish>"
 
 rm "dist/danub-${TAG}.apk"
 ```
 
-### 6. Deliver Direct Links
+### 6. Publish update.json to the rolling metadata channel
+Generate `update.json` for this exact tag/asset and update the prerelease `update-latest` asset so the "Buscar actualizaciones" button finds this version:
+```bash
+write_notes_file=/tmp/danub-release-notes.txt
+printf '%s\n' "<Changelog bullet points in Spanish>" > "$write_notes_file"
+python3 scripts/create_update_manifest.py \
+  --apk dist/danub.apk \
+  --version-properties version.properties \
+  --notes-file "$write_notes_file" \
+  --tag "$TAG" \
+  --asset-name "danub-${TAG}.apk" \
+  --output /tmp/update.json
+
+gh release view update-latest --repo jaimedrodriguezf-netizen/Danub >/dev/null 2>&1 \
+  || gh release create update-latest --repo jaimedrodriguezf-netizen/Danub --prerelease \
+       --title "Danub update-latest (canal de actualizaciones)" --notes "Metadatos de actualización en vivo."
+gh release upload update-latest /tmp/update.json --repo jaimedrodriguezf-netizen/Danub --clobber
+```
+For older bootstrap installs that still read `/releases/latest/download/update.json`, also upload the same `update.json` (or a manifest pointing to this release) to the current latest stable release. Do not mark `update-latest` as latest stable.
+
+### 7. Deliver Direct Links
 Always provide:
 - Latest release page: `https://github.com/jaimedrodriguezf-netizen/Danub/releases/latest`
 - Direct APK download URL: `https://github.com/jaimedrodriguezf-netizen/Danub/releases/download/$TAG/danub-$TAG.apk`

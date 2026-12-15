@@ -15,7 +15,14 @@ object UpdateUrlPolicy {
     const val ALLOWED_HOST = "github.com"
     const val ALLOWED_OWNER = "jaimedrodriguezf-netizen"
     const val ALLOWED_REPO = "Danub"
-    const val METADATA_URL = "https://$ALLOWED_HOST/$ALLOWED_OWNER/$ALLOWED_REPO/releases/latest/download/update.json"
+
+    /**
+     * Dedicated prerelease release tag that only hosts the rolling update.json asset. Keeping
+     * the metadata on a fixed tag lets both stable and test builds discover the newest version,
+     * while /releases/latest keeps pointing at the newest stable release.
+     */
+    const val METADATA_RELEASE_TAG = "update-latest"
+    const val METADATA_URL = "https://$ALLOWED_HOST/$ALLOWED_OWNER/$ALLOWED_REPO/releases/download/$METADATA_RELEASE_TAG/update.json"
 
     fun validateApkUrl(rawUrl: String): UrlValidationResult {
         val (uri, rawPath) = parseTrustedBase(rawUrl) ?: return UrlValidationResult.Invalid("Invalid HTTPS Danub GitHub URL")
@@ -40,7 +47,7 @@ object UpdateUrlPolicy {
 
     fun validateMetadataUrl(rawUrl: String): UrlValidationResult {
         val (uri, rawPath) = parseTrustedBase(rawUrl) ?: return UrlValidationResult.Invalid("Invalid HTTPS Danub metadata URL")
-        val expectedPath = "/$ALLOWED_OWNER/$ALLOWED_REPO/releases/latest/download/update.json"
+        val expectedPath = "/$ALLOWED_OWNER/$ALLOWED_REPO/releases/download/$METADATA_RELEASE_TAG/update.json"
         return if (rawPath == expectedPath) UrlValidationResult.Valid("https://${uri.host.lowercase()}$rawPath")
         else UrlValidationResult.Invalid("Metadata URL path must match $expectedPath")
     }

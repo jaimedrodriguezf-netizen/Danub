@@ -18,6 +18,20 @@ class UpdateUrlPolicyTest {
     }
 
     @Test
+    fun metadataUsesTheStableUpdateLatestChannelInsteadOfLatestStableRelease() {
+        assertTrue(
+            "Metadata must come from the dedicated update-latest channel so prerelease builds can update too",
+            UpdateUrlPolicy.METADATA_URL.endsWith("/releases/download/update-latest/update.json")
+        )
+        assertTrue(
+            "The /releases/latest route is reserved for the latest stable release and is not the metadata channel",
+            UpdateUrlPolicy.validateMetadataUrl(
+                "https://github.com/jaimedrodriguezf-netizen/Danub/releases/latest/download/update.json"
+            ) is UrlValidationResult.Invalid
+        )
+    }
+
+    @Test
     fun rejectsNonHttpsAndForeignHostsOwnersRepos() {
         val badUrls = listOf(
             "http://github.com/jaimedrodriguezf-netizen/Danub/releases/download/v1.0/danub.apk",

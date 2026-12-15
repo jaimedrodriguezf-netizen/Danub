@@ -8,6 +8,8 @@ GITHUB_OWNER, GITHUB_REPO = "jaimedrodriguezf-netizen", "Danub"
 MAX_APK_BYTES, MAX_METADATA_BYTES, MAX_LONG = 150 * 1024 * 1024, 64 * 1024, (1 << 63) - 1
 STRICT_INT_RE = re.compile(r"^(?:0|[1-9][0-9]*)$")
 REQUIRED_PROPS = ("MAJOR", "MINOR", "PATCH", "VERSION_CODE")
+_TAG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_ASSET_RE = re.compile(r"^[A-Za-z0-9._-]+\.apk$")
 
 
 class ManifestError(Exception):
@@ -94,15 +96,34 @@ def read_release_notes(path: Path) -> str:
     return text
 
 
-def build_manifest_bytes(apk: Path, version_props: Path, notes_file: Path) -> tuple[bytes, str, int]:
+def _validate_tag(tag: str) -> str:
+    if not _TAG_RE.fullmatch(tag) or tag in (".", "..") or ".." in tag:
+        raise ManifestError(f"Invalid tag: {tag!r}")
+    return tag
+
+
+def _validate_asset_name(asset_name: str) -> str:
+    if not _ASSET_RE.fullmatch(asset_name) or asset_name in (".apk", "..apk") or ".." in asset_name:
+        raise ManifestError(f"Invalid asset name: {asset_name!r}")
+    return asset_name
+
+
+def build_manifest_bytes(
+    apk: Path,
+    version_props: Path,
+    notes_file: Path,
+    tag: str | None = None,
+    asset_name: str | None = None,
+) -> tuple[bytes, str, int]:
     major, minor, patch, version_code = parse_version_properties(version_props)
     version_name = f"{major}.{minor}.{patch}"
-    tag = f"v{version_name}"
+    resolved_tag = _validate_tag(tag) if tag is not None else f"v{version_name}"
+    resolved_asset = _validate_asset_name(asset_name) if asset_name is not None else f"danub-{resolved_tag}.apk"
     sha256, size_bytes = hash_apk(apk)
     payload = {
         "versionCode": version_code,
         "versionName": version_name,
-        "apkUrl": f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/download/{tag}/danub-{tag}.apk",
+        "apkUrl": f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/download/{resolved_tag}/{resolved_asset}",
         "sha256": sha256,
         "sizeBytes": size_bytes,
         "releaseNotes": read_release_notes(notes_file),
@@ -141,11 +162,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version-properties", required=True, type=Path, help="Path to post-build version.properties.")
     parser.add_argument("--notes-file", required=True, type=Path, help="Path to UTF-8 plain-text release notes file.")
     parser.add_argument("--output", required=True, type=Path, help="Destination path for update.json (must not exist).")
+    parser.add_argument("--tag", default=None, help="Optional GitHub release tag (default: v<MAJOR>.<MINOR>.<PATCH>); use for prerelease tags.")
+    parser.add_argument("--asset-name", default=None, help="Optional APK asset filename (default: danub-<tag>.apk).")
     args = parser.parse_args(argv)
     try:
         if os.path.lexists(args.output):
             raise ManifestError(f"Output file already exists (refusing to overwrite): {args.output}")
-        encoded, version_name, version_code = build_manifest_bytes(args.apk, args.version_properties, args.notes_file)
+        encoded, version_name, version_code = build_manifest_bytes(
+            args.apk, args.version_properties, args.notes_file, tag=args.tag, asset_name=args.asset_name
+        )
         write_new_file_atomic(args.output, encoded)
     except (ManifestError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

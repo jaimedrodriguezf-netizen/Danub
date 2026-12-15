@@ -1,7 +1,7 @@
 # Danub In-App Updates (T2 Policy & Manifest Contract)
 
 ## Sources & URL Trust
-- Planned metadata URL constant: `UpdateUrlPolicy.METADATA_URL` (`https://github.com/jaimedrodriguezf-netizen/Danub/releases/latest/download/update.json`).
+- Metadata URL constant: `UpdateUrlPolicy.METADATA_URL` (`https://github.com/jaimedrodriguezf-netizen/Danub/releases/download/update-latest/update.json`). The rolling `update-latest` prerelease tag only hosts `update.json`, so both stable and test builds discover the newest published version without changing `/releases/latest`; the release process updates that asset on every publish (HTTP `404` is handled as unavailable until the channel exists).
 - `UpdateUrlPolicy.validateApkUrl(rawUrl)` / `validateMetadataUrl(rawUrl)` return `UrlValidationResult.Valid(normalizedUrl)` or `UrlValidationResult.Invalid(reason)`.
 - APK initial URLs must be `https://github.com/jaimedrodriguezf-netizen/Danub/releases/download/<tag>/<apkasset>.apk` with no credentials, explicit/non-default ports, queries, fragments, backslashes, or dot/encoded traversal segments.
 - **T3 redirect obligation**: Initial URL validation does NOT validate HTTP redirects. The T3 HTTP fetcher (`UpdateRedirectPolicy` + `UpdateDownloader`) separately enforces HTTPS-only redirects (`followRedirects=false`, `followSslRedirects=false`, max 5 hops, loop detection, pre-request hop validation) allowing `github.com` exact Danub release routes (metadata `latest` -> `download/<tag>/update.json`; APK pinned release route) and `release-assets.githubusercontent.com` (signed query permitted on CDN only). CDN hostname alone does NOT authenticate file contents; exact size + SHA-256 and T3b package/version/signer checks are mandatory.
