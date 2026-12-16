@@ -62,6 +62,7 @@ import com.uberprofit.calculator.domain.SafetySecurityGuard
 import com.uberprofit.calculator.domain.analytics.CompletedTripSample
 import com.uberprofit.calculator.domain.analytics.DecisionAuditResult
 import com.uberprofit.calculator.domain.analytics.OfferAddressParser
+import com.uberprofit.calculator.domain.analytics.OfferExtrasParser
 import com.uberprofit.calculator.domain.analytics.OfferHistoryPolicy
 import com.uberprofit.calculator.domain.analytics.ParsedOfferAddress
 import com.uberprofit.calculator.domain.analytics.TripDecisionAuditor
@@ -2297,8 +2298,10 @@ class MainActivity : AppCompatActivity() {
         val columns = listOf(
             "Hora" to 52,
             "Pago" to 62,
+            "Extras" to 175,
             "Km" to 50,
             "Min" to 44,
+            "Par." to 42,
             "$/km" to 58,
             "$/h" to 58,
             "Recog." to 86,
@@ -2315,13 +2318,14 @@ class MainActivity : AppCompatActivity() {
             widthPx: Int,
             color: Int = android.graphics.Color.parseColor("#E2E8F0"),
             bold: Boolean = false,
-            sizeSp: Float = 11.5f
+            sizeSp: Float = 11.5f,
+            maxLines: Int = 2
         ): TextView = TextView(this).apply {
             text = value
             setTextColor(color)
             textSize = sizeSp
             if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
-            maxLines = 2
+            this.maxLines = maxLines
             ellipsize = TextUtils.TruncateAt.END
             setPadding(px(7), px(5), px(7), px(5))
             layoutParams = LinearLayout.LayoutParams(widthPx, LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -2374,6 +2378,7 @@ class MainActivity : AppCompatActivity() {
                     "POOR" -> android.graphics.Color.parseColor("#FCA5A5")
                     else -> android.graphics.Color.parseColor("#94A3B8")
                 }
+                val extras = OfferExtrasParser.parse(offer.rawText)
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     setBackgroundColor(
@@ -2383,8 +2388,10 @@ class MainActivity : AppCompatActivity() {
                 val values = listOf(
                     OfferHistoryPolicy.formatTime(offer.timestampMillis),
                     String.format(Locale.US, "$%.2f", offer.fare),
+                    OfferExtrasParser.formatCell(extras),
                     String.format(Locale.US, "%.1f", offer.totalDistanceKm),
                     "${offer.totalDurationMin}",
+                    OfferExtrasParser.formatStops(extras),
                     String.format(Locale.US, "$%.2f", OfferHistoryPolicy.grossRatePerKm(offer)),
                     String.format(Locale.US, "$%.2f", OfferHistoryPolicy.grossHourlyRate(offer)),
                     formatLegMetric(offer.pickupDistanceKm, offer.pickupDurationMin),
@@ -2396,7 +2403,16 @@ class MainActivity : AppCompatActivity() {
                 )
                 for (index in columns.indices) {
                     val color = if (index == columns.lastIndex) categoryColor else android.graphics.Color.parseColor("#E2E8F0")
-                    row.addView(tableCell(values[index], px(columns[index].second), color))
+                    val isExtras = columns[index].first == "Extras"
+                    row.addView(
+                        tableCell(
+                            value = values[index],
+                            widthPx = px(columns[index].second),
+                            color = color,
+                            sizeSp = if (isExtras) 10.5f else 11.5f,
+                            maxLines = if (isExtras) 4 else 2
+                        )
+                    )
                 }
                 layoutHistoryContainer.addView(row, LinearLayout.LayoutParams(totalWidthPx, LinearLayout.LayoutParams.WRAP_CONTENT))
                 rowIndex++
