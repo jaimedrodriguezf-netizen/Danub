@@ -86,10 +86,12 @@ class OfferTextParser {
             parseAmount(raw)
         }
 
-        // Text without unit rates, surge bonuses, rating blocks, and addresses for safe pay extraction
+        // Text without unit rates, surge bonuses, ancillary dynamic/priority fees, rating blocks,
+        // and addresses for safe pay extraction.
         val paySearchText = cleanedText
             .replace(unitRateRegex, " ")
             .replace(surgeBonusRegex, " ")
+            .replace(ancillaryFeeRegex, " ")
             .replace(ratingRegex, " ")
             .replace(ratingTripCountRegex, " ")
             .replace(addressRegex, " ")
@@ -373,6 +375,7 @@ class OfferTextParser {
                 .replace(unitRateRegex, " ")
                 .replace(hourlyRateRegex, " ")
                 .replace(surgeBonusRegex, " ")
+                .replace(ancillaryFeeRegex, " ")
                 .replace(ratingRegex, " ")
                 .replace(ratingTripCountRegex, " ")
                 .replace(secondsRegex, " ")
@@ -682,6 +685,14 @@ class OfferTextParser {
             """(?:\+\s*(?:$currencyPrefixPattern\s*)?[0-9]+(?:[.,][0-9]+)?(?:\s*(?:por\s+[^\n·]+|incentivo|tarifa\s+de\s+inicio|extra|incluido))?)|""" +
             """(?:\b[0-9]+(?:[.,][0-9]{1,2})?\s*Turbo\+\s*incluido\b)|""" +
             """(?:\bTurbo\+\s*incluido\b)""",
+            RegexOption.IGNORE_CASE
+        )
+
+        // Dynamic/priority/service fees are not the trip fare: "$0.70 Tarifa dinámica",
+        // "Tarifa de prioridad de Uber $0.50", "Recargo $0.25".
+        private val ancillaryFeeRegex = Regex(
+            """(?:$currencyPrefixPattern\s*[0-9]+(?:[.,][0-9]{1,2})?\s*(?:de\s+)?(?:tarifa\s+din[áa]mica|tarifa\s+de\s+prioridad(?:\s+de\s+uber)?|recargo(?:\s+din[áa]mico)?))|""" +
+            """(?:(?:tarifa\s+din[áa]mica|tarifa\s+de\s+prioridad(?:\s+de\s+uber)?|recargo(?:\s+din[áa]mico)?)\s*:?\s*(?:$currencyPrefixPattern\s*)?[0-9]+(?:[.,][0-9]{1,2})?)""",
             RegexOption.IGNORE_CASE
         )
 

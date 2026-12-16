@@ -471,6 +471,161 @@ class OfferCardAnchorValidatorTest {
     }
 
     @Test
+    fun testRejectsEarningsHistoryRowWithoutHeaderFromReport776b4e20() {
+        val text = """
+            GOMDATA28C
+            Quito
+            PAN
+            Lumbisi
+            Google
+            ${'$'}l.75
+            8:28 p.m.
+            Tarifa de prioridad de Uber - 8 min
+            7 seg-3.39 km
+            PULO
+            FLoRESTA
+            CUMBA
+            Quito
+            Google
+            Map data ©2026 Goo
+            José de Antepara, Quito, Pichincha, Ecuador
+            Pontevedra, Quito, Pichincha, Ecuador
+            ${'$'}2.26
+            8:15 p.m.
+            Tarifa de prioridad de Uber3 min
+            42 seg148 km
+            ${'$'}0.70 Tarifa dinámica
+        """.trimIndent()
+        assertFalse(
+            "Una fila del historial de ganancias no debe detectarse como oferta",
+            validator.isOfferCardPresent(text)
+        )
+        assertFalse(validator.isNotificationOffer(text))
+    }
+
+    @Test
+    fun testRejectsDanubAnalyticsScreensAndAnrDialogFromReportsD6f0322fAnd283270df() {
+        val withAnrDialog = """
+            Danub
+            Actualizar
+            V1.0.220 (Build 221)
+            5 ANALIZAR
+            793 Ofertas
+            Tarifa Mediana
+            Efectividad: 75%
+            Auditoría de Decisiones
+            8 viajes hoy 6 aciertos 2 carreras trampa.
+            V ${'$'}6.41 25.0 km (1m) -> Tarifa muy baja (${'$'}0.26/km).
+            V ${'$'}2.78 7.0 km (1m) -> Tarifa muy baja (${'$'}0.40/km).
+            Danub no responde
+            Esperar
+            Aceptar
+        """.trimIndent()
+        assertFalse(
+            "La pantalla de análisis de Danub con diálogo ANR no debe ser oferta",
+            validator.isOfferCardPresent(withAnrDialog)
+        )
+
+        val analyticsAudit = """
+            8 viajes hoy- 6 aciertos 2 carreras trampa. Fuga
+            estimada: -${'$'}2.90.
+            V ${'$'}1.52 4.2 km (1m) -> Tarifa muy baja (${'$'}0.36/km).
+            V ${'$'}6.41 25.0 km (1m) -> Tarifa muy baja (${'$'}0.26/km).
+            A ${'$'}1.71 2.8 km (12m) -> Tiempo excesivo (12 min) para ${'$'}1.71.
+            Top Zonas Rentables
+            Análisis
+        """.trimIndent()
+        assertFalse(
+            "La auditoría de decisiones de Danub no debe ser oferta",
+            validator.isOfferCardPresent(analyticsAudit)
+        )
+    }
+
+    @Test
+    fun testRejectsNavigationTurnListWithTollFromReportDa86d2ca() {
+        val text = """
+            70 m
+            El Vengador
+            PRÓXIMOS GIROS
+            REPORTES POR DELANTE
+            340 m
+            Av. 6 de Diciembre
+            1.8 km
+            Ingreso Túnel Guayasamín
+            2.3 km
+            Peaje Túnel Guayasamín, 0.40 USD
+            410 m
+            Av. Simón Bolívar > (S)
+            3.7 km
+            Ruta Viva > Aeropuerto
+            6:57 PM
+            38 min 16 km
+        """.trimIndent()
+        assertFalse(
+            "La pantalla de navegación con peaje no debe detectarse como oferta",
+            validator.isOfferCardPresent(text)
+        )
+        assertFalse(validator.isNotificationOffer(text))
+    }
+
+    @Test
+    fun testRejectsChatsRecentAppsAndAiScreensFromRecentReports() {
+        val whatsappSplitScreen = """
+            netos, solo únicamente
+            Todos
+            No leidos 4
+            Favoritos Grupos
+            Entonces el día de mañana
+            tengo que hacer 69 dólares.
+            Archivados
+            5
+            Estableció meta diaria de ingresos brutos.
+            Tu meta para los 13 turnos restantes queda en ${'$'}69 brutos por turno
+            Uber
+            Danub
+            Uber Driver
+            Actualizar
+            ${'$'}85.23
+            BOT ACTIVADO
+            Asistente escaneando ofertas en pantalla
+        """.trimIndent()
+        assertFalse(
+            "La pantalla dividida de WhatsApp/Gemini no debe detectarse como oferta",
+            validator.isOfferCardPresent(whatsappSplitScreen)
+        )
+
+        val aiChat = """
+            pending; 4 Son de la v1.0.211). El problema del recuadro no es uno solo, y sí: conviene atacarlo
+            En 10 de 36 reportes el ocr_raw_text contiene los chips de Danub (1.0k 10m ${'$'}0.41/km,
+            ${'$'}3.34/h, RESID, etc.).
+            d9dc33f8: tarjeta real 2.3+2.3 = 4.6 km/17 min, pero Danub guardó 3.3 km.
+            + Mensaje
+        """.trimIndent()
+        assertFalse(
+            "Un chat de IA con texto de ejemplo no debe detectarse como oferta",
+            validator.isOfferCardPresent(aiChat)
+        )
+
+        val recentApps = """
+            Waze
+            OpenCode
+            PRÓXIMOS GIROS
+            REPORTES POR DELANTE
+            200 m Gaspar Esparza
+            290 m Av. Ajaví
+            17 herramientas utilizadas
+            Trabajando
+            + Mensaje
+            10 min 2.8 km
+        """.trimIndent()
+        assertFalse(
+            "La vista de apps recientes no debe detectarse como oferta",
+            validator.isOfferCardPresent(recentApps)
+        )
+        assertFalse(validator.isNotificationOffer(recentApps))
+    }
+
+    @Test
     fun testIncomingTripBannerVsRadarHeaderWithWhitespace() {
         assertTrue(
             "Debe aceptar notificación entrante explícita de solicitud de viaje",

@@ -840,11 +840,12 @@ class SafetySecurityGuardTest {
         assertTrue("La Magdalena debe ser zona residencial", magdalenaResult.isSafe)
         assertEquals(ZoneTier.RESIDENTIAL, magdalenaResult.zoneTier)
 
-        // Chimbacalle -> Orange / Residential
+        // Chimbacalle -> Red / Danger (vetoed)
         val chimbacalleOffer = "UberX $3.00 · 10 min (3.2 km) ★ 4.89 · Destino: Chimbacalle"
         val chimbacalleResult = guard.evaluate(chimbacalleOffer)
-        assertTrue("Chimbacalle debe ser zona residencial", chimbacalleResult.isSafe)
-        assertEquals(ZoneTier.RESIDENTIAL, chimbacalleResult.zoneTier)
+        assertFalse("Chimbacalle debe ser zona vetada", chimbacalleResult.isSafe)
+        assertTrue(chimbacalleResult.flags.contains(SafetyFlag.DANGER_ZONE))
+        assertEquals(ZoneTier.DANGER, chimbacalleResult.zoneTier)
 
         // La Mena -> Orange / Residential
         val menaOffer = "UberX $3.80 · 14 min (4.5 km) ★ 4.90 · Destino: La Mena"

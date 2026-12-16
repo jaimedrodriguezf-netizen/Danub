@@ -1942,6 +1942,17 @@ class MainActivity : AppCompatActivity() {
                     editor.putFloat(KEY_FUEL_PRICE, DEFAULT_FUEL_PRICE)
                 }
             }
+            if (version < 5) {
+                val savedDangerZones = prefs.getString(KEY_DANGER_ZONES, null)
+                if (!savedDangerZones.isNullOrBlank()) {
+                    val zones = savedDangerZones.split(',', '\n', ';')
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                    if (zones.none { it.equals("chimbacalle", ignoreCase = true) }) {
+                        editor.putString(KEY_DANGER_ZONES, (zones + "chimbacalle").joinToString(", "))
+                    }
+                }
+            }
             editor.putInt(KEY_CONFIG_VERSION, CURRENT_CONFIG_VERSION)
             editor.apply()
         }
@@ -2485,7 +2496,7 @@ class MainActivity : AppCompatActivity() {
         const val DEFAULT_SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imxjdm9oeXpwaGJhdHp6Y29rY3NjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk0MTczMTgsImV4cCI6MjEwNDk5MzMxOH0.2mEyIAJyUPK1SjLtDVqyfXP5AADzsL6AkMuMseuuNuo"
 
         const val KEY_CONFIG_VERSION = "config_version"
-        const val CURRENT_CONFIG_VERSION = 4
+        const val CURRENT_CONFIG_VERSION = 5
 
         const val KEY_FUEL_PRICE_GALLON = "fuel_price_gallon"
         const val KEY_LITERS_PER_100KM = "liters_per_100km"

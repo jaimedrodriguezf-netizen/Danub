@@ -39,6 +39,70 @@ class OfferCardAnchorValidator {
         RegexOption.IGNORE_CASE
     )
 
+    private val clockTimeRegex = Regex(
+        """\b\d{1,2}:\d{2}\s*(?:a\.?\s?m\.?|p\.?\s?m\.?)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val priorityFeeRowRegex = Regex("""\btarifa\s+de\s+prioridad\b""", RegexOption.IGNORE_CASE)
+
+    private val tripStructureRegex = Regex(
+        """(?:\ba\s+\d+\s*(?:min|mins|minutos)\b|\bviaje\s*:|\bde\s+distancia\b|\b(?:recogida|pickup|destino|dropoff)\b|\b\d+\s*(?:min|mins|minutos)\s*\([^)]*\bkm\b)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val perKmRateRegex = Regex(
+        """(?:[${'$'}€£¥]|USD|US${'$'}|S\/\.?|COP|MXN)\s*[0-9]+(?:[.,][0-9]+)?\s*/\s*(?:km|kms|mi|mis)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Screens that are structurally not an Uber offer card: Danub's own analytics/update UI,
+     * Android ANR dialogs, chat/AI apps, Waze-style navigation lists, and earnings history lists
+     * whose header may be scrolled away but still show repeated trip rows with clock times.
+     */
+    private fun isNonOfferScreen(text: String): Boolean {
+        val lower = text.lowercase()
+        if (lower.contains("estás desconectado") || lower.contains("estas desconectado") ||
+            (lower.contains("desconectado") && !actionButtonRegex.containsMatchIn(text))) {
+            return true
+        }
+        if (lower.contains("danub no responde") ||
+            (lower.contains("no responde") && lower.contains("esperar"))) {
+            return true
+        }
+        if (lower.contains("historial de ganancias") || lower.contains("selector de fecha") ||
+            (lower.contains("ganancias") && lower.contains("filtro") && lower.contains("característica")) ||
+            lower.contains("billetera") && !actionButtonRegex.containsMatchIn(text)) {
+            return true
+        }
+        if (lower.contains("auditoría de decisiones") || lower.contains("auditoria de decisiones") ||
+            lower.contains("carreras trampa") ||
+            lower.contains("top zonas rentables") ||
+            lower.contains("tarifa mediana") ||
+            lower.contains("asistente escaneando ofertas") ||
+            lower.contains("bot activado")) {
+            return true
+        }
+        if (lower.contains("próximos giros") || lower.contains("proximos giros") ||
+            lower.contains("reportes por delante") ||
+            lower.contains("ingreso túnel") || lower.contains("ingreso tunel")) {
+            return true
+        }
+        if ((lower.contains("favoritos") && (lower.contains("archivados") || lower.contains("no leídos") || lower.contains("no leidos"))) ||
+            lower.contains("herramientas utilizadas") ||
+            lower.contains("+ mensaje")) {
+            return true
+        }
+        // Earnings history row list without the visible header: several clock times or repeated
+        // "Tarifa de prioridad" rows. A real offer card has one fare and no clock-time list.
+        if (!actionButtonRegex.containsMatchIn(text) &&
+            (clockTimeRegex.findAll(text).count() >= 2 || priorityFeeRowRegex.findAll(text).count() >= 2)) {
+            return true
+        }
+        return false
+    }
+
     // Regex to filter out map surge incentive bubbles (e.g. "+$1", "+$0.60", "+ $0.40")
     private val mapSurgeRegex = Regex(
         """\+\s*[${'$'}€£¥]\s*[0-9]+(?:[.,][0-9]{1,2})?"""
@@ -66,20 +130,8 @@ class OfferCardAnchorValidator {
 
     fun isOfferCardPresent(text: String): Boolean {
         if (text.isBlank()) return false
-
+        if (isNonOfferScreen(text)) return false
         val lower = text.lowercase()
-        // If driver is explicitly offline/disconnected, map surge bubbles or buttons can NEVER be an offer
-        if (lower.contains("estás desconectado") || lower.contains("estas desconectado") ||
-            (lower.contains("desconectado") && !actionButtonRegex.containsMatchIn(text))) {
-            return false
-        }
-
-        // Reject driver earnings/wallet history screens (e.g. "Historial de ganancias", "Selector de fecha")
-        if (lower.contains("historial de ganancias") || lower.contains("selector de fecha") ||
-            (lower.contains("ganancias") && lower.contains("filtro") && lower.contains("característica")) ||
-            lower.contains("billetera") && !actionButtonRegex.containsMatchIn(text)) {
-            return false
-        }
 
         // Reject map quest/challenge cards or idle searching screens without an explicit action button
         val isQuestOrChallenge = lower.contains("desafío") || lower.contains("desafio") ||
@@ -130,13 +182,14 @@ class OfferCardAnchorValidator {
             return true
         }
 
-        // 3. Resilient OCR/Accessibility fallback: currency plus full trip metrics (distance and duration).
-        // Handles real-world cards whose "Aceptar" button, vehicle badge or even the fare's currency
-        // glyph was lost to an OCR crop, a dark theme or low contrast. Trip keywords and multiple legs
-        // are no longer required, but a card with pay and no metrics - or with metrics and no
-        // pay/currency evidence at all - is still rejected by the checks above and the final return.
+        // 3. Resilient OCR/Accessibility fallback: currency plus full trip metrics (distance and
+        // duration) AND at least one piece of trip-card structure (labeled legs, estimated per-km
+        // rate, or multiple legs). This keeps cropped cards working while rejecting unrelated
+        // screens that merely mention a price and a distance/duration pair.
         if (hasCurrency && hasTripMetrics) {
-            return true
+            return tripStructureRegex.containsMatchIn(cleanText) ||
+                perKmRateRegex.containsMatchIn(cleanText) ||
+                hasMultipleLegs
         }
 
         // 4. Incoming trip notification banner / alert:
@@ -149,11 +202,14 @@ class OfferCardAnchorValidator {
     }
 
     fun isNotificationOffer(text: String): Boolean {
-        if (text.isBlank()) return false
+        if (text.isBlank() || isNonOfferScreen(text)) return false
         val hasCurrency = currencyRegex.containsMatchIn(text)
         val hasAnyMetric = distanceRegex.containsMatchIn(text) || durationRegex.containsMatchIn(text)
         val hasIncoming = incomingRequestRegex.containsMatchIn(text.replace(radarPhraseRegex, " "))
         val hasVehicle = vehicleCategoryRegex.containsMatchIn(text) || text.contains("Uber", ignoreCase = true)
-        return (hasIncoming || hasVehicle) && hasCurrency && hasAnyMetric
+        val isCompactBanner = text.trim().length <= 240 &&
+            !actionButtonRegex.containsMatchIn(text) &&
+            !tripStructureRegex.containsMatchIn(text)
+        return hasCurrency && hasAnyMetric && (hasIncoming || (hasVehicle && isCompactBanner))
     }
 }

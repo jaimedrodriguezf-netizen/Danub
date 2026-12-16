@@ -564,7 +564,6 @@ class OverlayManager(context: Context) {
                 return@post
             }
             ensureHudAttached()
-            tripRatingOverlay.hide()
 
             // 1. Dibuja el marco y las dos líneas sobre la tarjeta nativa
             val effectiveRect = Rect(resolvedBounds.left, resolvedBounds.top, resolvedBounds.right, resolvedBounds.bottom)
@@ -727,7 +726,10 @@ class OverlayManager(context: Context) {
         errorCategory: String? = null,
         driverNotes: String? = null
     ) {
-        val eval = lastEvaluation
+        // Only a currently active offer carries its evaluation in the report. After the offer
+        // cleared, lastEvaluation is stale and must not be misattributed to whatever screen is
+        // visible when the driver taps the floating report button.
+        val eval = if (isOfferActive) lastEvaluation else null
         val ocrText = ScreenOcrService.latestOcrText.ifEmpty { eval?.offer?.rawText ?: "Sin texto OCR" }
 
         val currentScreenState = when {

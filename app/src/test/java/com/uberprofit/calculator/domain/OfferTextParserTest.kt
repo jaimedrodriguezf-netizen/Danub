@@ -1683,6 +1683,22 @@ uniñahi
     }
 
     @Test
+    fun testDynamicFareFeeNeverReplacesTheRealTripFare() {
+        val text = """
+            UberX Exclusivo
+            ${'$'}2.26
+            A 3 min (1.48 km) de distancia
+            Viaje: 3 min (1.48 km)
+            ${'$'}0.70 Tarifa dinámica
+            Aceptar
+        """.trimIndent()
+
+        val result = parser.parse(text)
+        assertEquals(2.26, result.pay, 0.01)
+        org.junit.Assert.assertNotEquals(0.70, result.pay, 0.01)
+    }
+
+    @Test
     fun testParseCardWithLostFareGlyphRecoversFareFromCurrencyDistanceAndDuration() {
         // Cause 4 (D4): OCR/crop lost the "$" on the fare, there is no "Aceptar" and no vehicle
         // badge. The fare digits, the estimated-rate currency and both metrics must still parse

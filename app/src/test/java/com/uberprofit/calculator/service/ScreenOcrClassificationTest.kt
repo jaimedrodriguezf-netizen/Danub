@@ -82,6 +82,36 @@ class ScreenOcrClassificationTest {
     }
 
     @Test
+    fun testFullOfferCardOutsideUberForegroundIsNotAnOffer() {
+        val card = """
+            UberX
+            ${'$'}6.99
+            ${'$'}0.22/km (estimado)
+            A 6 min (1.8 km)
+            Viaje: 1 h 4 min (29.5 km)
+            Aceptar
+        """.trimIndent()
+        assertTrue(classifier.classify(card, isUberForeground = true).isOffer)
+        assertFalse(
+            "Un cartel completo fuera de Uber no debe publicarse como oferta",
+            classifier.classify(card, isUberForeground = false).isOffer
+        )
+    }
+
+    @Test
+    fun testHeadsUpNotificationOfferStillDetectedOutsideUberForeground() {
+        val banner = """
+            Uber · Ahora
+            Nueva solicitud: UberX
+            ${'$'}3.75 · 4.2 km · 12 min
+        """.trimIndent()
+        assertTrue(
+            "La notificación heads-up debe seguir detectándose aunque Uber no esté en primer plano",
+            classifier.classify(banner, isUberForeground = false).isOffer
+        )
+    }
+
+    @Test
     fun testGenuineOfferCardIsStillAnOffer() {
         val card = """
             UberX

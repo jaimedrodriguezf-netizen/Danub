@@ -655,7 +655,10 @@ class ScreenOcrService : Service() {
 
         serviceScope.launch(Dispatchers.Default) {
             try {
-                val classification = screenTextClassifier.classify(text)
+                val classification = screenTextClassifier.classify(
+                    text,
+                    isUberForeground = throttlePolicy.isUberForeground
+                )
                 if (!classification.isOffer) {
                     handleNonOfferScreen(text, classification)
                     return@launch
@@ -675,11 +678,6 @@ class ScreenOcrService : Service() {
                         val evaluation = stabilization.evaluation
                         clearOfferJob?.cancel()
                         throttlePolicy.isOfferActive = true
-                        if (!throttlePolicy.isUberForeground) {
-                            throttlePolicy.isUberForeground = true
-                            setUberAppActive(true)
-                            overlayManager.setUberForeground(true)
-                        }
                         stateMachine.onOfferDetected(evaluation)
                         val isNotif = anchorValidator.isNotificationOffer(text) || !throttlePolicy.isUberForeground
                         val sourceBadge = if (isNotif) "OCR (NOTIF)" else "OCR"
@@ -734,7 +732,10 @@ class ScreenOcrService : Service() {
                 // Anchored as a card but its numbers could not be parsed: classify the screen.
                 val snippet = if (text.length > 100) text.take(100) + "..." else text
                 AppLogger.w(TAG, "Tarjeta de oferta sin números interpretables: '$snippet'")
-                handleNonOfferScreen(text, screenTextClassifier.classify(text))
+                handleNonOfferScreen(
+                    text,
+                    screenTextClassifier.classify(text, isUberForeground = throttlePolicy.isUberForeground)
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -1170,7 +1171,7 @@ class OcrScreenClassifier(
     private val anchorValidator: OfferCardAnchorValidator = OfferCardAnchorValidator()
 ) {
 
-    fun classify(text: String): OcrScreenClassification {
+    fun classify(text: String, isUberForeground: Boolean = true): OcrScreenClassification {
         val lower = text.lowercase()
 
         val isConnecting = lower.contains("conectando") ||
@@ -1227,7 +1228,11 @@ class OcrScreenClassifier(
         return OcrScreenClassification(
             // Completed-screen detection takes precedence over offer classification (D4): a summary
             // or rating screen still prints "UberX" plus fare/distance/duration metrics.
-            isOffer = !isCompletedScreen && text.isNotBlank() && anchorValidator.isOfferCardPresent(text),
+            // Outside Uber, only a heads-up notification banner may be an offer; full offer cards
+            // belong to the Uber foreground app, never to chats, analytics or other apps.
+            isOffer = !isCompletedScreen && text.isNotBlank() &&
+                if (isUberForeground) anchorValidator.isOfferCardPresent(text)
+                else anchorValidator.isNotificationOffer(text),
             isCompletedScreen = isCompletedScreen,
             hasTripMarker = hasTripMarker,
             isActiveTrip = isActiveTrip,
