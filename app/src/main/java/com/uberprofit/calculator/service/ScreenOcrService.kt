@@ -760,24 +760,30 @@ class ScreenOcrService : Service() {
             )
         }
 
+        val isUberScreen = throttlePolicy.isUberForeground
         if (classification.isCompletedScreen) {
-            // A summary/rating/cash-collection screen completes the trip even when it still shows
-            // "UberX", metrics and offer wording such as "aceptar" (D4).
-            stateMachine.onTripCompletedDetected(actualPay = CompletionPayParser.parse(text))
+            // A summary/rating screen completes the trip only when Uber is the foreground app.
+            // Other apps, installers or notifications must never end the active trip or open
+            // the rating overlay.
+            if (isUberScreen) {
+                stateMachine.onTripCompletedDetected(actualPay = CompletionPayParser.parse(text))
+            }
         } else if (classification.hasTripMarker) {
             val snippet = if (text.length > 100) text.take(100) + "..." else text
             AppLogger.w(TAG, "Posible oferta en pantalla leída por OCR sin números completos: '$snippet'")
         } else {
-            // Update stateMachine UNCONDITIONALLY regardless of whether Accessibility Service is running
-            if (classification.isActiveTrip) {
-                stateMachine.onInTripDetected()
-            } else if (classification.isOffline) {
-                stateMachine.onOfflineDetected()
-            } else if (classification.isOnline) {
-                stateMachine.onSearchingDetected()
+            // Only Uber's own screen text may drive the trip state machine.
+            if (isUberScreen) {
+                if (classification.isActiveTrip) {
+                    stateMachine.onInTripDetected()
+                } else if (classification.isOffline) {
+                    stateMachine.onOfflineDetected()
+                } else if (classification.isOnline) {
+                    stateMachine.onSearchingDetected()
+                }
             }
 
-            if (!UberAccessibilityService.isAccessibilityRunning) {
+            if (!UberAccessibilityService.isAccessibilityRunning && isUberScreen) {
                 if (classification.isActiveTrip) {
                     overlayManager.updateStatus(
                         status = "🚗 EN VIAJE",
@@ -1241,12 +1247,11 @@ class OcrScreenClassifier(
 
     private fun hasCompletedScreenMarker(lower: String): Boolean =
         lower.contains("calificar al usuario") ||
-        (lower.contains("calificar") && (lower.contains("viaje") || lower.contains("usuario"))) ||
-        lower.contains("recibiste") ||
+        lower.contains("calificar al pasajero") ||
         lower.contains("cómo te fue con") ||
         lower.contains("como te fue con") ||
         lower.contains("cobro al usuario") ||
-        lower.contains("cobro en efectivo") ||
-        lower.contains("completar uberx") ||
-        lower.contains("completar viaje")
+        lower.contains("viaje finalizado") ||
+        lower.contains("viaje completado") ||
+        lower.contains("has completado el viaje")
 }

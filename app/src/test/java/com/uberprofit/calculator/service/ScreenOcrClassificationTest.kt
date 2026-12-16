@@ -98,6 +98,28 @@ class ScreenOcrClassificationTest {
     }
 
     @Test
+    fun testInTripCompleteButtonAndPromoNotificationsDoNotCompleteTheTrip() {
+        val activeTrip = """
+            Llegando al destino
+            Desliza para completar viaje
+            Completar UberX
+        """.trimIndent()
+        assertFalse(
+            "El botón de completar viaje durante el viaje no es la pantalla de resumen",
+            classifier.classify(activeTrip).isCompletedScreen
+        )
+
+        val promo = "Recibiste un extra de ${'$'}2.00!\nToca aquí para ver el recibo"
+        assertFalse(classifier.classify(promo).isCompletedScreen)
+    }
+
+    @Test
+    fun testPostTripRatingScreenIsStillDetectedAsCompleted() {
+        val rating = "Viaje finalizado\nCalificar al usuario\n¿Cómo te fue con el viaje?"
+        assertTrue(classifier.classify(rating).isCompletedScreen)
+    }
+
+    @Test
     fun testIdleSearchingScreenIsNotAnOffer() {
         val classification = classifier.classify(
             "Estás conectado\nBuscando viajes\n+${'$'}0.40\n1-8 min"
