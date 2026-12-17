@@ -49,4 +49,12 @@ class TripRatingPolicyTest {
         assertEquals("ok", TripRatingPolicy.normalizeComment("  ok  "))
         assertNull(TripRatingPolicy.normalizeComment("   "))
     }
+
+    @Test
+    fun quickReasonsKeepFourMostUsedOptions() {
+        assertEquals(4, TripRatingPolicy.QUICK_REASONS.size)
+        val codes = TripRatingPolicy.QUICK_REASONS.map { it.code }
+        assertEquals(listOf("PAGO_NO_COINCIDE", "ZONA_INSEGURA", "FUERA_DE_ZONA", "SIN_RETORNO"), codes)
+        assertTrue(TripRatingPolicy.QUICK_REASONS.all { option -> option.label.isNotBlank() })
+    }
 }

@@ -41,6 +41,14 @@ object TripRatingPolicy {
         RatingReasonOption("OTRO", "Otro")
     )
 
+    /** Four quick negative reasons shown after the thumbs-down tap, ordered by real usage. */
+    val QUICK_REASONS: List<RatingReasonOption> = listOf(
+        RatingReasonOption("PAGO_NO_COINCIDE", "Pago no coincidió"),
+        RatingReasonOption("ZONA_INSEGURA", "Zona insegura"),
+        RatingReasonOption("FUERA_DE_ZONA", "Fuera de zona"),
+        RatingReasonOption("SIN_RETORNO", "Sin retorno")
+    )
+
     fun paymentMatch(estimatedPay: Double, actualPay: Double): PaymentMatch {
         if (estimatedPay <= 0.0 || actualPay <= 0.0) return PaymentMatch.UNKNOWN
         val diff = actualPay - estimatedPay

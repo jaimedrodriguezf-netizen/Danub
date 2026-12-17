@@ -14,9 +14,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.EditText
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -27,9 +25,11 @@ import com.uberprofit.calculator.domain.TripRatingPolicy
 import com.uberprofit.calculator.service.UberAccessibilityService
 
 /**
- * Small clickable overlay shown right after a trip completes. It shows the real trip pay,
- * compares it with the estimate and asks for a 1-5 star rating: 5 stars saves immediately,
- * lower ratings require a quick reason chip and accept an optional comment.
+ * Compact clickable overlay shown right after a trip completes. It shows the real trip pay,
+ * compares it with the estimate and asks for a quick 👍/👎 rating. Thumbs-up saves 5 stars
+ * immediately; thumbs-down reveals four quick reason buttons and saves 1 star in one tap.
+ * While a new offer is on screen the overlay is suppressed (kept alive, not destroyed) so it
+ * never blocks the incoming trip card.
  */
 class TripRatingOverlay(context: Context) {
 
@@ -40,12 +40,33 @@ class TripRatingOverlay(context: Context) {
     private var isAttached = false
 
     @Volatile
+    private var suppressedForOffer = false
+
+    @Volatile
     private var lastBounds: Rect? = null
 
     fun getScreenBounds(): Rect? = lastBounds
 
     fun show(record: CompletedTripRecord, tripCountToday: Int, onRated: (TripRating) -> Unit) {
         mainHandler.post { showInternal(record, tripCountToday, onRated) }
+    }
+
+    /**
+     * Hides the card while an offer card/notification is active without losing the pending
+     * rating state; [setSuppressedForOffer] false restores it.
+     */
+    fun setSuppressedForOffer(suppressed: Boolean) {
+        mainHandler.post {
+            suppressedForOffer = suppressed
+            val view = overlayView
+            if (suppressed) {
+                lastBounds = null
+                view?.visibility = View.GONE
+            } else if (view != null && isAttached) {
+                view.visibility = View.VISIBLE
+                view.post { updateBounds() }
+            }
+        }
     }
 
     fun hide() {
@@ -62,35 +83,26 @@ class TripRatingOverlay(context: Context) {
 
         val density = appContext.resources.displayMetrics.density
         val metrics = appContext.resources.displayMetrics
-        val windowWidth = minOf((metrics.widthPixels * 0.92f).toInt(), (360 * density).toInt())
+        val windowWidth = minOf((metrics.widthPixels * 0.90f).toInt(), (330 * density).toInt())
         val paymentMatch = TripRatingPolicy.paymentMatch(record.estimatedPay, record.actualPay)
 
-        var selectedStars = 0
-        var selectedReason: String? = null
         var completed = false
-        lateinit var saveButton: Button
-        lateinit var renderFormVisibility: () -> Unit
-        lateinit var finish: () -> Unit
+        lateinit var finishWith: (Int, String?) -> Unit
+        lateinit var negativeContainer: LinearLayout
+        lateinit var badButton: TextView
 
         val root = LinearLayout(appContext).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16, density), dp(14, density), dp(16, density), dp(12, density))
-            background = roundedBackground("#0F172A", "#334155", 18f * density, 1.5f * density)
+            setPadding(dp(14, density), dp(10, density), dp(14, density), dp(8, density))
+            background = roundedBackground("#0F172A", "#334155", 16f * density, 1.5f * density)
             isFocusableInTouchMode = true
         }
 
         val title = TextView(appContext).apply {
-            text = "🏁 Viaje finalizado"
+            text = "🏁 Viaje #$tripCountToday de hoy"
             setTextColor(Color.WHITE)
-            textSize = 15f
+            textSize = 14f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-        }
-        val tripCountText = TextView(appContext).apply {
-            text = "Viaje #$tripCountToday de hoy"
-            setTextColor(Color.parseColor("#38BDF8"))
-            textSize = 13f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(0, dp(3, density), 0, 0)
         }
         val payUnknown = record.actualPay <= 0.0 && record.estimatedPay <= 0.0
         val shownPay = if (record.actualPay > 0.0) record.actualPay else record.estimatedPay
@@ -101,9 +113,9 @@ class TripRatingOverlay(context: Context) {
                 "Pago no detectado"
             }
             setTextColor(Color.parseColor("#FDE68A"))
-            textSize = 20f
+            textSize = 18f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(0, dp(4, density), 0, 0)
+            setPadding(0, dp(3, density), 0, 0)
         }
         val compareText = TextView(appContext).apply {
             text = TripRatingPolicy.paymentSummary(record.estimatedPay, record.actualPay, paymentMatch)
@@ -115,163 +127,109 @@ class TripRatingOverlay(context: Context) {
                     PaymentMatch.UNKNOWN -> Color.parseColor("#94A3B8")
                 }
             )
-            textSize = 12.5f
-            setPadding(0, dp(2, density), 0, 0)
+            textSize = 11.5f
+            setPadding(0, dp(1, density), 0, 0)
         }
         val payInputField = EditText(appContext).apply {
             hint = "¿Cuánto te pagaron? (opcional)"
             setHintTextColor(Color.parseColor("#94A3B8"))
             setTextColor(Color.WHITE)
-            textSize = 12.5f
+            textSize = 12f
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             maxLines = 1
             visibility = if (payUnknown) View.VISIBLE else View.GONE
-            setPadding(dp(10, density), dp(8, density), dp(10, density), dp(8, density))
+            setPadding(dp(10, density), dp(7, density), dp(10, density), dp(7, density))
             background = roundedBackground("#1E293B", "#475569", 10f * density, 1f)
         }
 
-        val starsRow = LinearLayout(appContext).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, dp(8, density), 0, dp(4, density))
-        }
-        val starViews = ArrayList<TextView>(5)
-        for (i in 1..5) {
-            val star = TextView(appContext).apply {
-                text = "☆"
-                textSize = 32f
-                setTextColor(Color.parseColor("#FBBF24"))
-                gravity = Gravity.CENTER
-                setPadding(dp(8, density), 0, dp(8, density), 0)
-                setOnClickListener {
-                    if (completed) return@setOnClickListener
-                    selectedStars = i
-                    for (j in starViews.indices) {
-                        val active = j < selectedStars
-                        starViews[j].text = if (active) "★" else "☆"
-                        starViews[j].setTextColor(
-                            if (active) Color.parseColor("#FBBF24") else Color.parseColor("#475569")
-                        )
-                    }
-                    renderFormVisibility()
-                }
-            }
-            starViews.add(star)
-            starsRow.addView(star)
+        fun optionButton(
+            textValue: String,
+            fill: String,
+            textColor: String,
+            textSizeSp: Float,
+            onClick: () -> Unit
+        ): TextView = TextView(appContext).apply {
+            text = textValue
+            textSize = textSizeSp
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor(textColor))
+            gravity = Gravity.CENTER
+            setPadding(dp(8, density), dp(9, density), dp(8, density), dp(9, density))
+            background = roundedBackground(fill, fill, 12f * density, 1f * density)
+            setOnClickListener { onClick() }
         }
 
-        val form = LinearLayout(appContext).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
+        val goodButton = optionButton("👍 Bueno", "#10B981", "#FFFFFF", 14f) {
+            finishWith(5, null)
         }
-        val reasonLabel = TextView(appContext).apply {
-            text = "Elegí un motivo rápido"
-            setTextColor(Color.parseColor("#CBD5E1"))
-            textSize = 12f
-            setPadding(0, dp(6, density), 0, dp(4, density))
-        }
-        val reasonScroll = HorizontalScrollView(appContext).apply {
-            isHorizontalScrollBarEnabled = false
-        }
-        val reasonRow = LinearLayout(appContext).apply { orientation = LinearLayout.HORIZONTAL }
-        val reasonViews = ArrayList<Pair<TextView, String>>()
-        for (option in TripRatingPolicy.REASONS) {
-            val chip = TextView(appContext).apply {
-                text = option.label
-                textSize = 12f
-                setTextColor(Color.WHITE)
-                setPadding(dp(10, density), dp(6, density), dp(10, density), dp(6, density))
-                background = roundedBackground("#334155", "#475569", 14f * density, 1f)
-                setOnClickListener {
-                    if (completed) return@setOnClickListener
-                    selectedReason = option.code
-                    for ((view, code) in reasonViews) {
-                        val active = code == selectedReason
-                        view.background = roundedBackground(
-                            if (active) "#F59E0B" else "#334155",
-                            if (active) "#F59E0B" else "#475569",
-                            14f * density,
-                            1f
-                        )
-                        view.setTextColor(if (active) Color.parseColor("#0F172A") else Color.WHITE)
-                    }
-                    saveButton.isEnabled = TripRatingPolicy.canSubmit(selectedStars, selectedReason)
-                    saveButton.alpha = if (saveButton.isEnabled) 1f else 0.45f
-                }
+        badButton = optionButton("👎 Malo", "#B91C1C", "#FFFFFF", 14f) {
+            if (!completed) {
+                badButton.background = roundedBackground("#EF4444", "#FCA5A5", 12f * density, 1f * density)
+                negativeContainer.visibility = View.VISIBLE
             }
-            reasonViews.add(chip to option.code)
-            reasonRow.addView(chip, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(6, density) })
         }
-        reasonScroll.addView(reasonRow)
-        val commentField = EditText(appContext).apply {
-            hint = "Comentario (opcional)"
-            setHintTextColor(Color.parseColor("#94A3B8"))
-            setTextColor(Color.WHITE)
-            textSize = 12.5f
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            maxLines = 3
-            minLines = 2
-            setPadding(dp(10, density), dp(8, density), dp(10, density), dp(8, density))
-            background = roundedBackground("#1E293B", "#475569", 10f * density, 1f)
-        }
-        val detailsContainer = LinearLayout(appContext).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        val buttons = LinearLayout(appContext).apply {
+        val quickRow = LinearLayout(appContext).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
             setPadding(0, dp(8, density), 0, 0)
         }
-        val laterButton = Button(appContext).apply {
-            text = "Ahora no"
-            textSize = 12f
-            isAllCaps = false
+        quickRow.addView(goodButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = dp(4, density)
+        })
+        quickRow.addView(badButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = dp(4, density)
+        })
+
+        negativeContainer = LinearLayout(appContext).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(6, density), 0, 0)
+        }
+        val negativeLabel = TextView(appContext).apply {
+            text = "¿Por qué fue malo?"
             setTextColor(Color.parseColor("#CBD5E1"))
-            setBackgroundColor(Color.TRANSPARENT)
+            textSize = 11.5f
+            setPadding(0, 0, 0, dp(3, density))
+        }
+        negativeContainer.addView(negativeLabel)
+        for (rowOptions in TripRatingPolicy.QUICK_REASONS.chunked(2)) {
+            val rowView = LinearLayout(appContext).apply { orientation = LinearLayout.HORIZONTAL }
+            for (option in rowOptions) {
+                val chip = optionButton(option.label, "#334155", "#FFFFFF", 11.5f) {
+                    finishWith(1, option.code)
+                }
+                rowView.addView(chip, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(4, density)
+                    marginStart = dp(4, density)
+                    topMargin = dp(3, density)
+                    bottomMargin = dp(3, density)
+                })
+            }
+            negativeContainer.addView(rowView)
+        }
+
+        val laterRow = LinearLayout(appContext).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(4, density), 0, 0)
+        }
+        val laterButton = TextView(appContext).apply {
+            text = "Ahora no"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(dp(8, density), dp(4, density), dp(8, density), dp(4, density))
             setOnClickListener { hide() }
         }
-        saveButton = Button(appContext).apply {
-            text = "Guardar"
-            textSize = 12f
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = roundedBackground("#10B981", "#10B981", 12f * density, 0f)
-            isEnabled = false
-            alpha = 0.45f
-            setOnClickListener {
-                if (!completed && TripRatingPolicy.canSubmit(selectedStars, selectedReason)) finish()
-            }
-        }
-        buttons.addView(laterButton)
-        buttons.addView(saveButton)
-
-        detailsContainer.addView(reasonLabel)
-        detailsContainer.addView(reasonScroll)
-        detailsContainer.addView(commentField)
-        form.addView(detailsContainer)
-        form.addView(buttons)
+        laterRow.addView(laterButton)
 
         root.addView(title)
-        root.addView(tripCountText)
         root.addView(payText)
         root.addView(compareText)
         root.addView(payInputField)
-        root.addView(starsRow)
-        root.addView(form)
+        root.addView(quickRow)
+        root.addView(negativeContainer)
+        root.addView(laterRow)
 
-        renderFormVisibility = {
-            form.visibility = if (selectedStars in 1..5) View.VISIBLE else View.GONE
-            detailsContainer.visibility = if (selectedStars in 1..4) View.VISIBLE else View.GONE
-            saveButton.text = if (selectedStars == 5) "Guardar 5★" else "Guardar"
-            saveButton.isEnabled = TripRatingPolicy.canSubmit(selectedStars, selectedReason)
-            saveButton.alpha = if (saveButton.isEnabled) 1f else 0.45f
-        }
-
-        finish = {
+        finishWith = { stars, reasonCode ->
             if (!completed) {
                 completed = true
                 val reportedPay = if (payUnknown) {
@@ -280,14 +238,18 @@ class TripRatingOverlay(context: Context) {
                     null
                 }
                 val rating = TripRating(
-                    stars = selectedStars,
-                    reasonCode = if (selectedStars == 5) null else selectedReason,
-                    comment = if (selectedStars == 5) null else TripRatingPolicy.normalizeComment(commentField.text?.toString()),
+                    stars = stars,
+                    reasonCode = reasonCode,
+                    comment = null,
                     paymentMatch = paymentMatch,
                     reportedActualPay = reportedPay
                 )
                 removeOverlay()
-                Toast.makeText(appContext, "⭐ Calificación guardada", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    appContext,
+                    if (stars >= 5) "👍 Viaje bueno guardado" else "👎 Viaje malo guardado",
+                    Toast.LENGTH_SHORT
+                ).show()
                 onRated(rating)
             }
         }
@@ -318,13 +280,19 @@ class TripRatingOverlay(context: Context) {
         }
 
         val wm = (UberAccessibilityService.overlayHostContext() ?: appContext)
-            .getSystemService(android.content.Context.WINDOW_SERVICE) as WindowManager
+            .getSystemService(Context.WINDOW_SERVICE) as WindowManager
         try {
+            if (suppressedForOffer) {
+                root.visibility = View.GONE
+                lastBounds = null
+            }
             wm.addView(root, params)
             overlayView = root
             attachedWindowManager = wm
             isAttached = true
-            root.post { updateBounds() }
+            if (!suppressedForOffer) {
+                root.post { updateBounds() }
+            }
         } catch (_: Exception) {
             isAttached = false
         }
@@ -344,6 +312,10 @@ class TripRatingOverlay(context: Context) {
 
     private fun updateBounds() {
         val view = overlayView ?: return
+        if (!isAttached || view.visibility != View.VISIBLE) {
+            lastBounds = null
+            return
+        }
         val location = IntArray(2)
         view.getLocationOnScreen(location)
         val w = view.width.takeIf { it > 0 } ?: return

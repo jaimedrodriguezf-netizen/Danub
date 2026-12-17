@@ -492,6 +492,9 @@ class OverlayManager(context: Context) {
         // Accessibility can detect an offer while the OCR bot is stopped; a stopped bot must
         // never bring the offer overlay (or its border) back onto the screen.
         if (!HudVisibilityPolicy.canShowHud(isBotActive)) return
+        // Suppress the pending end-of-trip rating card while an offer is on screen so it never
+        // blocks the incoming trip card; the rating state is kept and restored when the offer clears.
+        tripRatingOverlay.setSuppressedForOffer(true)
         com.uberprofit.calculator.util.AppLogger.d("HUD", "[$source] showOfferEvaluation: $${evaluation.offer.pay}")
 
         val metrics = appContext.resources.displayMetrics
@@ -621,6 +624,8 @@ class OverlayManager(context: Context) {
         isAlertActive = false
         activeCardBounds = null
         currentPendingIntent = null
+        // Restore the pending rating card after the offer card leaves, if it still exists.
+        tripRatingOverlay.setSuppressedForOffer(false)
         // Retain lastEvaluation so sendQuickFeedback still attaches the trip evaluation if tapped
         cardBorderOverlay.hideCardBorder()
         offerDismissRunnable?.let { mainHandler.removeCallbacks(it) }
