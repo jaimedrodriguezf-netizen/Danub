@@ -10,11 +10,13 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.uberprofit.calculator.data.remote.DriverHistoryRuntimeHolder
+import com.uberprofit.calculator.data.remote.TripLifecycleDiagnostics
 import com.uberprofit.calculator.domain.CompletionPayParser
 import com.uberprofit.calculator.domain.OfferCardAnchorValidator
 import com.uberprofit.calculator.domain.OfferStabilizer
 import com.uberprofit.calculator.domain.TripEvaluation
 import com.uberprofit.calculator.domain.TripProfitabilityCalculator
+import com.uberprofit.calculator.domain.UberDriverState
 import com.uberprofit.calculator.ui.MainActivity
 import com.uberprofit.calculator.ui.OverlayManager
 import kotlinx.coroutines.CoroutineScope
@@ -91,6 +93,7 @@ class UberAccessibilityService : AccessibilityService() {
             if (fullText.isBlank()) return
             val classification = screenTextClassifier.classify(fullText)
             if (classification.isCompletedScreen) {
+                recordCompletionDiagnostic("ACCESSIBILITY_RECONNECT", fullText, "pay=${CompletionPayParser.parse(fullText)}")
                 ScreenOcrService.notifyTripCompletedDetected(actualPay = CompletionPayParser.parse(fullText))
                 overlayManager.updateStatus(
                     status = "🏁 VIAJE COMPLETADO",
@@ -264,6 +267,7 @@ class UberAccessibilityService : AccessibilityService() {
                                 // category and the metrics, so the completion marker decides
                                 // first (D1/D4): otherwise the finished trip is treated as an offer.
                                 if (isCompletedTrip) {
+                                    recordCompletionDiagnostic("ACCESSIBILITY_ROOT", fullText, "pay=${CompletionPayParser.parse(fullText)}")
                                     ScreenOcrService.notifyTripCompletedDetected(actualPay = CompletionPayParser.parse(fullText))
                                     overlayManager.updateStatus(
                                         status = "🏁 VIAJE COMPLETADO",
@@ -319,6 +323,21 @@ class UberAccessibilityService : AccessibilityService() {
                                                    lower.contains("nuevas solicitudes detenidas") ||
                                                    lower.contains("pausar solicitudes") ||
                                                    (lower.contains("pausa") && !lower.contains("sin pausa"))
+
+                                    if (ScreenOcrService.currentTripState() == UberDriverState.IN_TRIP &&
+                                        !hasOffer && !isActiveTrip && !isCompletedTrip &&
+                                        !isConnecting && !isPaused && !isOnline && !isOffline
+                                    ) {
+                                        TripLifecycleDiagnostics.record(
+                                            context = applicationContext,
+                                            scope = serviceScope,
+                                            source = "ACCESSIBILITY_ROOT",
+                                            eventType = "IN_TRIP_UNKNOWN_SCREEN",
+                                            screenText = fullText,
+                                            oldState = UberDriverState.IN_TRIP.name,
+                                            isUberForeground = true
+                                        )
+                                    }
 
                                     // Clear any active offer overlay if screen transitioned to idle map/status
                                     if (overlayManager.isOfferActive || ScreenOcrService.getActiveCardBounds() != null) {
@@ -831,6 +850,7 @@ class UberAccessibilityService : AccessibilityService() {
         // completion marker is evaluated first (D1/D4) instead of after the offer fast-path.
         val classification = screenTextClassifier.classify(combined)
         if (classification.isCompletedScreen) {
+            recordCompletionDiagnostic("ACCESSIBILITY_EVENT", combined, "pay=${CompletionPayParser.parse(combined)}")
             ScreenOcrService.notifyTripCompletedDetected(actualPay = CompletionPayParser.parse(combined))
             overlayManager.updateStatus(
                 status = "🏁 VIAJE COMPLETADO",
@@ -1160,6 +1180,19 @@ class UberAccessibilityService : AccessibilityService() {
                lower == "google"
     }
 
+    private fun recordCompletionDiagnostic(source: String, text: String, extra: String? = null) {
+        TripLifecycleDiagnostics.record(
+            context = applicationContext,
+            scope = serviceScope,
+            source = source,
+            eventType = "COMPLETION_SCREEN",
+            screenText = text,
+            oldState = ScreenOcrService.currentTripState()?.name,
+            isUberForeground = wasUberInForeground,
+            extra = extra
+        )
+    }
+
     private fun handleNotificationAccessibilityEvent(event: AccessibilityEvent) {
         val eventPkg = event.packageName?.toString().orEmpty()
         // Strict exclusion of own package
@@ -1258,6 +1291,7 @@ class UberAccessibilityService : AccessibilityService() {
                 val lower = fullText.lowercase()
 
                 if (screenTextClassifier.classify(fullText).isCompletedScreen) {
+                    recordCompletionDiagnostic("NOTIFICATION", fullText, "pay=${CompletionPayParser.parse(fullText)}")
                     ScreenOcrService.notifyTripCompletedDetected(actualPay = CompletionPayParser.parse(fullText))
                     overlayManager.updateStatus(
                         status = "🏁 VIAJE COMPLETADO",

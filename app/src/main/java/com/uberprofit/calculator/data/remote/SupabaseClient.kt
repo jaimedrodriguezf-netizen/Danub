@@ -100,6 +100,29 @@ class SupabaseClient(
         }
     }
 
+    suspend fun sendTripDiagnostic(payload: SupabaseTripDiagnosticPayload): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) {
+            return@withContext Result.failure(IllegalStateException("Supabase URL or Anon Key is missing"))
+        }
+        val endpoint = "${config.supabaseUrl.trimEnd('/')}/rest/v1/trip_lifecycle_diagnostics"
+        val request = Request.Builder()
+            .url(endpoint)
+            .addHeader("apikey", config.supabaseAnonKey)
+            .addHeader("Authorization", "Bearer ${config.supabaseAnonKey}")
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Prefer", "return=minimal")
+            .post(gson.toJson(payload).toRequestBody(jsonMediaType))
+            .build()
+        try {
+            httpClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful) Result.success(Unit)
+                else Result.failure(IOException("Supabase HTTP Error: ${response.code} - ${response.message}"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun rateCompletedTrip(
         startedAtIso: String,
         completedAtIso: String,

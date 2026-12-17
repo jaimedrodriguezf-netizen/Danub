@@ -38,6 +38,7 @@ import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseCompletedTripPayload
 import com.uberprofit.calculator.data.TripDayCountStore
 import com.uberprofit.calculator.data.remote.TripRatingSync
+import com.uberprofit.calculator.data.remote.TripLifecycleDiagnostics
 import com.uberprofit.calculator.domain.CompletedTripRecord
 import com.uberprofit.calculator.domain.CompletionPayParser
 import com.uberprofit.calculator.domain.OfferCardAnchorValidator
@@ -111,9 +112,39 @@ class ScreenOcrService : Service() {
         onStateChanged = { oldState, newState ->
             throttlePolicy.isInTrip = (newState == UberDriverState.IN_TRIP)
             AppLogger.i(TAG, "🔄 Estado del conductor: $oldState -> $newState")
+            TripLifecycleDiagnostics.record(
+                context = applicationContext,
+                scope = serviceScope,
+                source = "STATE_MACHINE",
+                eventType = "STATE_TRANSITION",
+                screenText = ScreenOcrService.latestOcrText,
+                oldState = oldState.name,
+                newState = newState.name,
+                isUberForeground = throttlePolicy.isUberForeground
+            )
         },
         onTripCompleted = { record ->
             throttlePolicy.isInTrip = false
+            TripLifecycleDiagnostics.record(
+                context = applicationContext,
+                scope = serviceScope,
+                source = "STATE_MACHINE",
+                eventType = "TRIP_COMPLETED",
+                screenText = ScreenOcrService.latestOcrText,
+                oldState = "IN_TRIP_OR_OFFER",
+                newState = "TRIP_COMPLETED",
+                isUberForeground = throttlePolicy.isUberForeground,
+                extra = String.format(
+                    java.util.Locale.US,
+                    "est=%.2f actual=%.2f estKm=%.2f estMin=%d durMin=%d cat=%s",
+                    record.estimatedPay,
+                    record.actualPay,
+                    record.estimatedDistanceKm,
+                    record.estimatedDurationMin,
+                    record.actualDurationMin,
+                    record.profitCategory
+                )
+            )
             // Exclusive destination selection (spec S2/S5). One synchronous claim decides
             // where this trip belongs before anything is dispatched: a completion bound to
             // a signed-in private origin goes only to that owner's private queue, even
@@ -762,6 +793,36 @@ class ScreenOcrService : Service() {
         }
 
         val isUberScreen = throttlePolicy.isUberForeground
+        val stateBefore = stateMachine.snapshotState()
+        if (classification.isCompletedScreen) {
+            TripLifecycleDiagnostics.record(
+                context = applicationContext,
+                scope = serviceScope,
+                source = "OCR",
+                eventType = "COMPLETION_SCREEN",
+                screenText = text,
+                oldState = stateBefore.name,
+                isUberForeground = isUberScreen,
+                extra = "completed=${isUberScreen} pay=${CompletionPayParser.parse(text)}"
+            )
+        } else if (
+            stateBefore == UberDriverState.IN_TRIP &&
+            !classification.isActiveTrip &&
+            !classification.isOnline &&
+            !classification.isOffline &&
+            !classification.hasTripMarker
+        ) {
+            TripLifecycleDiagnostics.record(
+                context = applicationContext,
+                scope = serviceScope,
+                source = "OCR",
+                eventType = "IN_TRIP_UNKNOWN_SCREEN",
+                screenText = text,
+                oldState = stateBefore.name,
+                isUberForeground = isUberScreen,
+                extra = classification.statusDescription
+            )
+        }
         if (classification.isCompletedScreen) {
             // A summary/rating screen completes the trip only when Uber is the foreground app.
             // Other apps, installers or notifications must never end the active trip or open
@@ -818,6 +879,20 @@ class ScreenOcrService : Service() {
         }
 
         scheduleOfferClear()
+        val stateAfter = stateMachine.snapshotState()
+        if (stateBefore != stateAfter) {
+            TripLifecycleDiagnostics.record(
+                context = applicationContext,
+                scope = serviceScope,
+                source = "OCR",
+                eventType = "STATE_SCREEN",
+                screenText = text,
+                oldState = stateBefore.name,
+                newState = stateAfter.name,
+                isUberForeground = isUberScreen,
+                extra = classification.statusDescription
+            )
+        }
     }
 
     private fun scheduleOfferClear() {
@@ -994,6 +1069,9 @@ class ScreenOcrService : Service() {
 
         @Volatile
         private var activeInstance: ScreenOcrService? = null
+
+        fun currentTripState(): UberDriverState? =
+            activeInstance?.stateMachine?.snapshotState()
 
         fun notifyInTripDetected() {
             activeInstance?.let { service ->
