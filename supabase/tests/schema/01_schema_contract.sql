@@ -40,8 +40,8 @@ SELECT is(
 SELECT is(
     (SELECT count(*) FROM pg_indexes
      WHERE schemaname = 'public' AND tablename = 'driver_completed_trips'),
-    4::bigint,
-    'driver_completed_trips has PK + owner_event unique + two owner indexes'
+    5::bigint,
+    'driver_completed_trips has PK + owner_event unique + owner_created + owner_started_completed + natural key'
 );
 SELECT is(
     (SELECT count(*) FROM pg_indexes

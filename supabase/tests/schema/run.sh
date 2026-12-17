@@ -49,6 +49,11 @@ run_sql "supabase/tests/schema/00_bootstrap.sql"
 echo "== production schema snapshot =="
 run_sql "supabase/tests/schema/10_prod_schema_snapshot.sql"
 
+echo "== pending hardening migrations =="
+for migration in 20261217090000_db_hardening_v1.sql; do
+    run_sql "supabase/migrations/$migration"
+done
+
 OVERALL=0
 for testfile in 01_schema_contract.sql 02_private_rls.sql 03_hardening_target.sql; do
     echo
