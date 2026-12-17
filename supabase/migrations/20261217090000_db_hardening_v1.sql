@@ -109,6 +109,10 @@ DROP POLICY IF EXISTS "Allow anon insert on completed_trips" ON public.completed
 DROP POLICY IF EXISTS "Allow anon select on completed_trips" ON public.completed_trips;
 REVOKE ALL ON TABLE public.trips, public.completed_trips FROM anon, authenticated;
 
+-- Legacy rating RPCs only target legacy completed_trips; disable client execution too.
+REVOKE ALL ON FUNCTION public.rate_completed_trip(timestamptz, timestamptz, smallint, text, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rate_completed_trip_with_pay(timestamptz, timestamptz, smallint, text, text, text, numeric) FROM PUBLIC, anon, authenticated;
+
 -- 5) Storage bucket limits (only where storage schema exists, i.e. Supabase).
 DO $$
 BEGIN

@@ -211,6 +211,13 @@ class DriverHistoryRuntime(
      * current account is not signed in or no private row matched (the caller may then try the
      * legacy public RPC or keep the rating queued for retry).
      */
+    /** Saves the signed-in driver's daily shift into the owner-scoped private table. */
+    suspend fun saveDriverShift(write: DriverShiftWrite): Result<Unit> {
+        val historyClient = client ?: return Result.failure(IllegalStateException("Private history is unavailable"))
+        val session = sessions.authenticatedSession().getOrElse { return Result.failure(it) }
+        return historyClient.upsertDriverShift(session, write)
+    }
+
     suspend fun rateCompletedTrip(
         startedAtIso: String,
         completedAtIso: String,

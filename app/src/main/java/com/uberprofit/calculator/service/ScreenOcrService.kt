@@ -26,16 +26,11 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.uberprofit.calculator.BuildConfig
 import com.uberprofit.calculator.data.remote.DriverHistoryRuntimeHolder
-import com.uberprofit.calculator.data.remote.SupabaseClient
-import com.uberprofit.calculator.data.remote.SupabaseConfig
-import com.uberprofit.calculator.data.remote.SupabaseCompletedTripPayload
 import com.uberprofit.calculator.data.TripDayCountStore
 import com.uberprofit.calculator.data.remote.TripRatingSync
 import com.uberprofit.calculator.data.remote.TripLifecycleDiagnostics
@@ -54,11 +49,8 @@ import com.uberprofit.calculator.util.AppLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import java.text.SimpleDateFormat
 import java.util.UUID
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -145,19 +137,15 @@ class ScreenOcrService : Service() {
                     record.profitCategory
                 )
             )
-            // Exclusive destination selection (spec S2/S5). One synchronous claim decides
-            // where this trip belongs before anything is dispatched: a completion bound to
-            // a signed-in private origin goes only to that owner's private queue, even
-            // offline, signed out/switched or when the private write itself fails. Only a
-            // genuinely legacy/guest completion keeps the pre-existing public analytics
-            // write. There is no fallback and no dual write in either direction.
+            // Private history is the only cloud destination now; legacy public tables are
+            // revoked for client roles in v1.0.227. Guest completions stay local-only.
             val runtime = DriverHistoryRuntimeHolder.current()
             if (runtime == null) {
-                // Private history is not available in this process, so no private flow can
-                // be in flight: keep the previous public behaviour unchanged.
-                syncCompletedTripToSupabase(record)
+                AppLogger.w(TAG, "Viaje completado sin runtime privado: no se sincroniza en la nube")
             } else {
-                runtime.onTripCompleted(record) { syncCompletedTripToSupabase(record) }
+                runtime.onTripCompleted(record) {
+                    AppLogger.w(TAG, "Viaje completado sin origen privado (invitado): no se envía a tablas legacy")
+                }
             }
             val tripCountToday = TripDayCountStore.incrementAndGet(applicationContext)
             overlayManager.showTripRating(record, tripCountToday) { rating ->
@@ -952,89 +940,6 @@ class ScreenOcrService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun syncCompletedTripToSupabase(record: CompletedTripRecord) {
-        serviceScope.launch(Dispatchers.IO) {
-            try {
-                val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-                val supabaseUrl = prefs.getString(MainActivity.KEY_SUPABASE_URL, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_URL
-                val supabaseKey = prefs.getString(MainActivity.KEY_SUPABASE_KEY, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_KEY
-                val client = SupabaseClient(SupabaseConfig(supabaseUrl, supabaseKey))
-
-                // Flush previous offline queued trips first
-                flushPendingCompletedTrips(this@ScreenOcrService, client)
-
-                val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("UTC")
-                }
-
-                val payload = SupabaseCompletedTripPayload(
-                    startedAt = isoFormat.format(Date(record.startedAt)),
-                    completedAt = isoFormat.format(Date(record.completedAt)),
-                    estimatedPay = record.estimatedPay,
-                    actualPay = record.actualPay,
-                    estimatedDistanceKm = record.estimatedDistanceKm,
-                    estimatedDurationMin = record.estimatedDurationMin,
-                    actualDurationMin = record.actualDurationMin,
-                    profitCategory = record.profitCategory,
-                    driverVerdict = record.driverVerdict,
-                    driverNotes = record.driverNotes ?: "Auto-confirmado por ciclo de viaje",
-                    offerRawText = record.offerRawText,
-                    appVersion = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                    deviceInfo = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})"
-                )
-
-                val res = client.recordCompletedTrip(payload)
-                if (res.isSuccess) {
-                    AppLogger.i(TAG, "🏆 Viaje completado registrado en Supabase: +$${record.actualPay} (${record.actualDurationMin} min, cat=${record.profitCategory})")
-                    TripRatingSync.flush(this@ScreenOcrService)
-                } else {
-                    AppLogger.w(TAG, "⚠️ Conexión no disponible, encolando viaje localmente para reintento: ${res.exceptionOrNull()?.message}")
-                    enqueuePendingCompletedTrip(this@ScreenOcrService, payload)
-                }
-            } catch (e: Exception) {
-                AppLogger.e(TAG, "Error de red sincronizando viaje, encolado localmente: ${e.message}")
-            }
-        }
-    }
-
-    private fun enqueuePendingCompletedTrip(context: Context, payload: SupabaseCompletedTripPayload) {
-        try {
-            val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-            val existingJson = prefs.getString("pending_completed_trips_queue", "[]") ?: "[]"
-            val gson = Gson()
-            val type = object : TypeToken<MutableList<SupabaseCompletedTripPayload>>() {}.type
-            val list: MutableList<SupabaseCompletedTripPayload> = gson.fromJson(existingJson, type) ?: mutableListOf()
-            list.add(payload)
-            prefs.edit().putString("pending_completed_trips_queue", gson.toJson(list)).apply()
-        } catch (_: Exception) {}
-    }
-
-    private suspend fun flushPendingCompletedTrips(context: Context, client: SupabaseClient) {
-        try {
-            val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-            val existingJson = prefs.getString("pending_completed_trips_queue", null) ?: return
-            val gson = Gson()
-            val type = object : TypeToken<MutableList<SupabaseCompletedTripPayload>>() {}.type
-            val list: MutableList<SupabaseCompletedTripPayload> = gson.fromJson(existingJson, type) ?: return
-            if (list.isEmpty()) return
-
-            val iterator = list.iterator()
-            while (iterator.hasNext()) {
-                val item = iterator.next()
-                val res = client.recordCompletedTrip(item)
-                if (res.isSuccess) {
-                    iterator.remove()
-                    AppLogger.i(TAG, "🏆 Viaje completado pendiente sincronizado exitosamente desde cola offline")
-                } else {
-                    break
-                }
-            }
-            prefs.edit().putString("pending_completed_trips_queue", gson.toJson(list)).apply()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {}
-    }
-
     companion object {
         const val TAG = "ScreenOcrService"
         const val CHANNEL_ID = "uber_ocr_channel"
@@ -1164,17 +1069,6 @@ class ScreenOcrService : Service() {
         private var isCardBoundsAuthoritative: Boolean = false
         @Volatile
         private var lastCardBoundsUpdateTimestamp: Long = 0L
-
-        fun flushOfflineTrips(context: Context) {
-            val service = activeInstance
-            service?.serviceScope?.launch(Dispatchers.IO) {
-                val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-                val supabaseUrl = prefs.getString(MainActivity.KEY_SUPABASE_URL, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_URL
-                val supabaseKey = prefs.getString(MainActivity.KEY_SUPABASE_KEY, null).takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_KEY
-                val client = SupabaseClient(SupabaseConfig(supabaseUrl, supabaseKey))
-                service.flushPendingCompletedTrips(context, client)
-            }
-        }
 
         fun updateActiveCardBounds(bounds: Rect, isAuthoritative: Boolean = false) {
             val now = SystemClock.uptimeMillis()

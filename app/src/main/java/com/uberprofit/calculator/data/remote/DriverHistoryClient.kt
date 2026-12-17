@@ -82,7 +82,8 @@ enum class DriverHistoryOperation(val wireLabel: String, val label: String) {
     OFFERS_READ("driver_offers read", "lectura de driver_offers"),
     TRIPS_READ("driver_completed_trips read", "lectura de driver_completed_trips"),
     OFFERS_WRITE("driver_offers write", "subida a driver_offers"),
-    TRIPS_WRITE("driver_completed_trips write", "subida a driver_completed_trips")
+    TRIPS_WRITE("driver_completed_trips write", "subida a driver_completed_trips"),
+    SHIFT_WRITE("driver_shifts write", "guardado de turno")
 }
 
 /**
@@ -349,6 +350,39 @@ class DriverHistoryClient(
                 "clientEventId must not be blank for idempotent driver history writes"
             }
             insertRow(session, DriverHistoryTable.COMPLETED_TRIPS, write)
+        }
+    }
+
+    suspend fun upsertDriverShift(
+        session: DriverHistorySession,
+        write: DriverShiftWrite
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        resultOf {
+            val baseUrl = requireAuthenticatedEndpoint(session)
+            val url = "$baseUrl/rest/v1/driver_shifts".toHttpUrlOrNull()
+                ?: throw IllegalStateException("Supabase project URL cannot be combined with the REST path")
+            val target = url.newBuilder()
+                .addQueryParameter("on_conflict", "owner_id,date")
+                .build()
+            val payload = linkedMapOf<String, Any?>(
+                "owner_id" to session.userId,
+                "date" to write.date,
+                "initial_odometer_km" to write.initialOdometerKm,
+                "fuel_expense_cash" to write.fuelExpenseCash,
+                "notes" to write.notes,
+                "app_version" to write.appVersion,
+                "device_info" to write.deviceInfo,
+                "updated_at" to java.time.Instant.now().toString()
+            )
+            val request = Request.Builder()
+                .url(target)
+                .addHeader("apikey", config.supabaseAnonKey)
+                .addHeader("Authorization", "Bearer ${session.accessToken}")
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Prefer", "resolution=merge-duplicates,return=minimal")
+                .post(gson.toJson(payload).toRequestBody(jsonMediaType))
+                .build()
+            executeWithoutBody(request, DriverHistoryOperation.SHIFT_WRITE)
         }
     }
 
@@ -828,6 +862,16 @@ data class DriverCompletedTripRow(
     @SerializedName("rating_reason") val ratingReason: String? = null,
     @SerializedName("rating_comment") val ratingComment: String? = null,
     @SerializedName("payment_match") val paymentMatch: String? = null
+)
+
+/** Owner-scoped driver shift write. `owner_id` is supplied by the authenticated session. */
+data class DriverShiftWrite(
+    @SerializedName("date") val date: String,
+    @SerializedName("initial_odometer_km") val initialOdometerKm: Double? = null,
+    @SerializedName("fuel_expense_cash") val fuelExpenseCash: Double? = null,
+    @SerializedName("notes") val notes: String? = null,
+    @SerializedName("app_version") val appVersion: String? = null,
+    @SerializedName("device_info") val deviceInfo: String? = null
 )
 
 /** Offer row to insert. `owner_id` is deliberately absent: the server assigns it from the session. */

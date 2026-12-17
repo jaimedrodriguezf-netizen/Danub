@@ -1,7 +1,7 @@
 -- Target hardening contract: these assertions are RED on the current production
 -- schema and should turn GREEN as Phases 1-2 are applied.
 BEGIN;
-SELECT plan(15);
+SELECT plan(16);
 
 -- Missing constraints on private history tables.
 SELECT is(
@@ -61,6 +61,9 @@ SELECT throws_ok(
 SELECT throws_ok(
     $$UPDATE public.driver_shifts SET notes = 'tampered' WHERE device_info = 'probe'$$,
     '42501', NULL, 'anon cannot update driver_shifts');
+SELECT throws_ok(
+    $$SELECT public.rate_completed_trip(now(), now(), 5::smallint, null, null, 'SAME')$$,
+    '42501', NULL, 'anon cannot execute legacy rating RPC');
 RESET ROLE;
 
 SELECT * FROM finish();

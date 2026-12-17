@@ -49,10 +49,10 @@ import com.uberprofit.calculator.data.export.DriverHistoryDownloadException
 import com.uberprofit.calculator.data.export.PreparedDriverHistoryDownload
 import com.uberprofit.calculator.data.remote.AnalyticsHistoryResult
 import com.uberprofit.calculator.data.remote.DriverHistoryRuntimeHolder
+import com.uberprofit.calculator.data.remote.DriverShiftWrite
 import com.uberprofit.calculator.data.remote.SupabaseClient
 import com.uberprofit.calculator.data.remote.SupabaseConfig
 import com.uberprofit.calculator.data.remote.SupabaseFeedbackPayload
-import com.uberprofit.calculator.data.remote.SupabaseDriverShiftPayload
 import com.uberprofit.calculator.data.TripDayCountStore
 import com.uberprofit.calculator.data.remote.TripRatingSync
 import com.uberprofit.calculator.domain.CostConfiguration
@@ -1155,13 +1155,10 @@ class MainActivity : AppCompatActivity() {
         updatePermissionStatus()
         updateShiftInfoDisplay()
         checkAndRetryPendingShiftSync()
-        ScreenOcrService.flushOfflineTrips(this)
         lifecycleScope.launch(Dispatchers.IO) {
             TripRatingSync.flush(applicationContext)
             val runtime = DriverHistoryRuntimeHolder.current()
             val count = runtime?.countTodayCompletedTrips()
-                ?: getSupabaseClient().fetchCompletedTrips(limit = 200).getOrNull()
-                    ?.let { trips -> TripDecisionAuditor().filterForLocalDay(trips).size }
             if (count != null) TripDayCountStore.seed(applicationContext, count)
         }
         if (::updateController.isInitialized && updateController.state.value is UpdateUiState.Idle) {
@@ -1753,24 +1750,29 @@ class MainActivity : AppCompatActivity() {
 
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val client = getSupabaseClient()
-                val payload = SupabaseDriverShiftPayload(
-                    date = todayStr,
-                    initialOdometerKm = odoVal,
-                    fuelExpenseCash = fuelVal,
-                    notes = "Turno iniciado desde Danub",
-                    appVersion = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                    deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})"
+                val runtime = DriverHistoryRuntimeHolder.current()
+                if (runtime == null || !runtime.sessions.state().isSignedIn) {
+                    AppLogger.w("TURNO", "Turno guardado localmente; iniciá sesión en Historial del Conductor para respaldarlo.")
+                    return@launch
+                }
+                val res = runtime.saveDriverShift(
+                    DriverShiftWrite(
+                        date = todayStr,
+                        initialOdometerKm = odoVal,
+                        fuelExpenseCash = fuelVal,
+                        notes = "Turno iniciado desde Danub",
+                        appVersion = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})"
+                    )
                 )
-                val res = client.recordDriverShift(payload)
                 if (res.isSuccess) {
                     prefs.edit().putBoolean(KEY_SHIFT_SYNC_PENDING, false).apply()
-                    com.uberprofit.calculator.util.AppLogger.i("TURNO", "✅ Turno guardado en Supabase sin duplicar (Odómetro: $odoVal km, Gasolina: $$fuelVal)")
+                    AppLogger.i("TURNO", "✅ Turno guardado en Supabase sin duplicar (Odómetro: $odoVal km, Gasolina: $$fuelVal)")
                 } else {
-                    com.uberprofit.calculator.util.AppLogger.w("TURNO", "⚠️ Conexión no disponible, pendiente de reintento: ${res.exceptionOrNull()?.message}")
+                    AppLogger.w("TURNO", "⚠️ Turno pendiente de reintento: ${res.exceptionOrNull()?.message}")
                 }
             } catch (e: Exception) {
-                com.uberprofit.calculator.util.AppLogger.w("TURNO", "⚠️ Error de red en sincronización de turno (pendiente): ${e.message}")
+                AppLogger.w("TURNO", "⚠️ Error de red en sincronización de turno (pendiente): ${e.message}")
             }
         }
     }
@@ -2158,21 +2160,12 @@ class MainActivity : AppCompatActivity() {
                         return@launch
                     }
                     AnalyticsHistoryResult.SignedOut, null -> {
-                        val supabase = getSupabaseClient()
-                        val offersRes = withContext(Dispatchers.IO) { supabase.fetchTrips(limit = 1000) }
-                        val completedRes = withContext(Dispatchers.IO) { supabase.fetchCompletedTrips(limit = 1000) }
-                        val offersData = offersRes.getOrElse { failure ->
-                            AppLogger.w("ANALYTICS", "Error cargando ofertas legacy: ${failure.message}")
-                            Toast.makeText(this@MainActivity, "No se pudo cargar el análisis de ofertas", Toast.LENGTH_LONG).show()
-                            return@launch
-                        }
-                        val completedData = completedRes.getOrElse { failure ->
-                            AppLogger.w("ANALYTICS", "Error cargando viajes completados legacy: ${failure.message}")
-                            Toast.makeText(this@MainActivity, "No se pudo cargar el análisis de viajes completados", Toast.LENGTH_LONG).show()
-                            return@launch
-                        }
-                        offers = offersData
-                        completed = completedData
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Iniciá sesión en Historial del Conductor para ver tu análisis privado",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@launch
                     }
                 }
 

@@ -14,9 +14,10 @@ First test layer for the Danub database before production hardening.
   immutability trigger and rating update path for `driver_offers` /
   `driver_completed_trips`. Expected GREEN.
 - `03_hardening_target.sql`: target hardening contract for missing constraints,
-  feedback limits, owner-scoped shifts and closing legacy anon access. Restored
-  to GREEN locally by `20261217090000_db_hardening_v1.sql`, which is applied by
-  the runner after the pre-hardening snapshot.
+  feedback limits, owner-scoped shifts, legacy rating-RPC revocation and closing
+  legacy anon access. Restored to GREEN locally by
+  `20261217090000_db_hardening_v1.sql`, which is applied by the runner after the
+  pre-hardening snapshot.
 
 ## Run
 

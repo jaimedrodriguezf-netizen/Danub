@@ -10,11 +10,7 @@ import com.uberprofit.calculator.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
 import java.time.Instant
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 
 private const val PENDING_RATINGS_KEY = "pending_trip_ratings_queue"
 private const val TAG = "TRIP_RATING"
@@ -120,28 +116,8 @@ object TripRatingSync {
             }
         }
 
-        val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        val supabaseUrl = prefs.getString(MainActivity.KEY_SUPABASE_URL, null)
-            .takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_URL
-        val supabaseKey = prefs.getString(MainActivity.KEY_SUPABASE_KEY, null)
-            .takeUnless { it.isNullOrBlank() } ?: MainActivity.DEFAULT_SUPABASE_KEY
-        val client = SupabaseClient(SupabaseConfig(supabaseUrl, supabaseKey))
-        val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-        val publicRes = client.rateCompletedTrip(
-            startedAtIso = isoFormat.format(Date(pending.startedAtMillis)),
-            completedAtIso = isoFormat.format(Date(pending.completedAtMillis)),
-            rating = pending.rating,
-            reason = pending.reasonCode,
-            comment = pending.comment,
-            paymentMatch = pending.paymentMatch,
-            actualPay = pending.actualPayOverride
-        )
-        if (publicRes.getOrNull() == true) {
-            AppLogger.i(TAG, "Calificación guardada en viaje público (${pending.rating}★)")
-            return true
-        }
+        // Legacy public rating RPCs are revoked for client roles; private is the only
+        // destination. Keep the pending rating queued for the next signed-in retry.
         return false
     }
 

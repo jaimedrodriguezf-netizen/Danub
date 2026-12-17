@@ -719,4 +719,33 @@ class DriverHistoryClientTest {
         const val ACCESS_TOKEN = "access-token-abc"
         const val REFRESH_TOKEN = "refresh-token-xyz"
     }
+
+    @Test
+    fun `driver shift upsert is authenticated owner scoped and merge duplicates`() = runBlocking {
+        transport.reply = { FakeTransport.Reply(201, "") }
+        val write = DriverShiftWrite(
+            date = "2026-12-17",
+            initialOdometerKm = 123456.0,
+            fuelExpenseCash = 5.0,
+            notes = "Turno iniciado desde Danub",
+            appVersion = "v1.0.227 (228)",
+            deviceInfo = "test-device"
+        )
+
+        client().upsertDriverShift(session(), write).getOrThrow()
+
+        val request = transport.recorded.single()
+        assertEquals("POST", request.method)
+        assertEquals("/rest/v1/driver_shifts", request.url.encodedPath)
+        assertEquals("owner_id,date", request.url.queryParameter("on_conflict"))
+        assertEquals("Bearer $ACCESS_TOKEN", request.headers["Authorization"])
+        assertEquals(ANON_KEY, request.headers["apikey"])
+        val prefer = request.headers["Prefer"].orEmpty()
+        assertTrue(prefer.contains("resolution=merge-duplicates"))
+        assertTrue(prefer.contains("return=minimal"))
+        assertTrue(request.body.contains("\"owner_id\":\"user-1\""))
+        assertTrue(request.body.contains("\"date\":\"2026-12-17\""))
+        assertTrue(request.body.contains("\"initial_odometer_km\":123456.0"))
+        assertTrue(request.body.contains("\"fuel_expense_cash\":5.0"))
+    }
 }
