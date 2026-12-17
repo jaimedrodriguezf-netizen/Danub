@@ -26,10 +26,13 @@ fun resolveVersion(): Pair<Int, String> {
     val minor = props.getProperty("MINOR", "0")
     var patch = props.getProperty("PATCH", "0").toInt()
 
-    val isPackagingApk = gradle.startParameter.taskNames.any {
-        it.contains("assemble", ignoreCase = true) ||
-        it.contains("package", ignoreCase = true) ||
-        it.contains("bundle", ignoreCase = true)
+    val isPackagingApk = gradle.startParameter.taskNames.any { task ->
+        val targetsV1App = !task.startsWith(":danub2:") && !task.startsWith("danub2:")
+        val isAppPackagingTask =
+            task.contains("assemble", ignoreCase = true) ||
+                task.contains("package", ignoreCase = true) ||
+                task.contains("bundle", ignoreCase = true)
+        isAppPackagingTask && targetsV1App
     }
 
     if (isPackagingApk) {

@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "UberDan"
 include(":app")
+include(":danub2")
