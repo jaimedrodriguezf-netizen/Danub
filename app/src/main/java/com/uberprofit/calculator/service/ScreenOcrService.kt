@@ -632,7 +632,7 @@ class ScreenOcrService : Service() {
             }
 
             val isInsideUber = throttlePolicy.isUberForeground
-            val effectiveCropRatio = if (isInsideUber) ScreenRoiCalculator.DEFAULT_TOP_CROP_RATIO else 0.04f
+            val effectiveCropRatio = if (isInsideUber && !throttlePolicy.isInTrip) ScreenRoiCalculator.DEFAULT_TOP_CROP_RATIO else 0.04f
             lastUsedCropRatio = effectiveCropRatio
 
             val roi = roiCalculator.calculateOfferCardRoi(captureWidth, captureHeight, customCropRatio = effectiveCropRatio)
@@ -1253,10 +1253,16 @@ class OcrScreenClassifier(
     private fun hasCompletedScreenMarker(lower: String): Boolean =
         lower.contains("calificar al usuario") ||
         lower.contains("calificar al pasajero") ||
+        lower.contains("calificar usuario") ||
+        lower.contains("calificar pasajero") ||
+        lower.contains("cómo calificarías") ||
+        lower.contains("como calificarías") ||
         lower.contains("cómo te fue con") ||
         lower.contains("como te fue con") ||
         lower.contains("cobro al usuario") ||
         lower.contains("viaje finalizado") ||
         lower.contains("viaje completado") ||
-        lower.contains("has completado el viaje")
+        lower.contains("viaje terminado") ||
+        lower.contains("has completado el viaje") ||
+        lower.contains("finalizaste el viaje")
 }

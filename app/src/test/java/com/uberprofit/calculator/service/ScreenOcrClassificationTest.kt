@@ -144,6 +144,24 @@ class ScreenOcrClassificationTest {
     }
 
     @Test
+    fun testHowWouldYouRateUserVariantIsCompleted() {
+        val rating = """
+            ¿Cómo calificarías al usuario?
+            Carlos
+            Calificar usuario
+        """.trimIndent()
+        val classification = classifier.classify(rating)
+        assertTrue("La pantalla real de calificación del usuario debe cerrar el viaje", classification.isCompletedScreen)
+        assertFalse(classification.isOffer)
+    }
+
+    @Test
+    fun testTripFinishedWordingVariantsAreCompleted() {
+        assertTrue(classifier.classify("Viaje terminado\nCalificar pasajero").isCompletedScreen)
+        assertTrue(classifier.classify("Finalizaste el viaje\nCobro al usuario").isCompletedScreen)
+    }
+
+    @Test
     fun testPostTripRatingScreenIsStillDetectedAsCompleted() {
         val rating = "Viaje finalizado\nCalificar al usuario\n¿Cómo te fue con el viaje?"
         assertTrue(classifier.classify(rating).isCompletedScreen)

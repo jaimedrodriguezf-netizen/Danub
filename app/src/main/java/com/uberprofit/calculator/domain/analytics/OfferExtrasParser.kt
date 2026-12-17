@@ -46,12 +46,12 @@ object OfferExtrasParser {
     )
 
     private val stopsNumberFirstRegex = Regex(
-        """\b([1-9]|[12][0-9])\s*(?:paradas?|stops?)\b""",
+        """\b([1-9]|[12][0-9])\s*(?:paradas?|destinos?|stops?)\b""",
         RegexOption.IGNORE_CASE
     )
 
     private val stopsNumberAfterRegex = Regex(
-        """\b(?:paradas?|stops?)\s*:?\s*([1-9]|[12][0-9])\b""",
+        """\b(?:paradas?|destinos?|stops?)\s*:?\s*([1-9]|[12][0-9])\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -61,7 +61,7 @@ object OfferExtrasParser {
     )
 
     private val uncountedStopsRegex = Regex(
-        """\b(?:m[uú]ltiples|varias)\s+paradas?\b|\bparadas?\s+adicional(?:es)?\b|\bwith\s+stops?\b""",
+        """\b(?:m[uú]ltiples|varias)\s+(?:paradas?|destinos?)\b|\b(?:paradas?|destinos?)\s+adicional(?:es)?\b|\bwith\s+stops?\b""",
         RegexOption.IGNORE_CASE
     )
 

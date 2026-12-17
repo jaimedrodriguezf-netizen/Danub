@@ -255,19 +255,10 @@ class UberAccessibilityService : AccessibilityService() {
                             val fullText = sb.toString().trim()
                             if (fullText.isNotBlank()) {
                                 val lower = fullText.lowercase()
+                                val classification = screenTextClassifier.classify(fullText)
                                 val hasOffer = anchorValidator.isOfferCardPresent(fullText)
-                                val isActiveTrip = lower.contains("llegando al destino") ||
-                                                   lower.contains("en camino al") ||
-                                                   lower.contains("último destino") ||
-                                                   lower.contains("hacia el destino") ||
-                                                   lower.contains("recogiendo a") ||
-                                                   lower.contains("dejar a") ||
-                                                   lower.contains("completar uber") ||
-                                                   lower.contains("completar viaje") ||
-                                                   (lower.contains("iniciar") && (lower.contains("viaje") || lower.contains("uber"))) ||
-                                                   (lower.contains("navegar") && lower.contains("destino"))
-
-                                val isCompletedTrip = screenTextClassifier.classify(fullText).isCompletedScreen
+                                val isActiveTrip = classification.isActiveTrip
+                                val isCompletedTrip = classification.isCompletedScreen
 
                                 // A summary/rating screen still prints the offer wording, the
                                 // category and the metrics, so the completion marker decides
@@ -858,14 +849,7 @@ class UberAccessibilityService : AccessibilityService() {
             return true
         }
 
-        val isActiveTrip = combined.contains("llegando al destino") ||
-                           combined.contains("en camino al") ||
-                           combined.contains("último destino") ||
-                           combined.contains("hacia el destino") ||
-                           combined.contains("recogiendo a") ||
-                           combined.contains("dejar a") ||
-                           combined.contains("completar uber") ||
-                           combined.contains("completar viaje")
+        val isActiveTrip = classification.isActiveTrip
         if (isActiveTrip) {
             ScreenOcrService.notifyInTripDetected()
             overlayManager.updateStatus(
@@ -1265,12 +1249,24 @@ class UberAccessibilityService : AccessibilityService() {
                 }
 
                 overlayManager.showOfferEvaluation(evaluation, "NOTIFICACIÓN (ACC)", autoDismissMs = 12_000L)
+                publishOfferToTripFlow(evaluation)
                 com.uberprofit.calculator.util.AppLogger.i(
                     "DISPARO_OCR",
                     "🎯 [OFERTA NOTIFICACIÓN] Evaluada directo: Tarifa=$${String.format(java.util.Locale.US, "%.2f", evaluation.offer.pay)} · ${evaluation.offer.totalDistanceKm}km -> ${evaluation.category}"
                 )
             } catch (e: IllegalArgumentException) {
                 val lower = fullText.lowercase()
+
+                if (screenTextClassifier.classify(fullText).isCompletedScreen) {
+                    ScreenOcrService.notifyTripCompletedDetected(actualPay = CompletionPayParser.parse(fullText))
+                    overlayManager.updateStatus(
+                        status = "🏁 VIAJE COMPLETADO",
+                        pillColor = OverlayManager.COLOR_GREEN_LIGHT,
+                        source = "NOTIF (ACC)",
+                        message = "Viaje finalizado"
+                    )
+                    return@launch
+                }
 
                 val isOfflineNotif = lower.contains("desconectado") ||
                                      lower.contains("desconectada") ||

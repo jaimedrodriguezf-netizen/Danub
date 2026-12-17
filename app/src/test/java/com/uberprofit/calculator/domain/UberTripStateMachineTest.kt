@@ -86,20 +86,24 @@ class UberTripStateMachineTest {
     }
 
     @Test
-    fun testReturningToSearchingFromInTripTriggersCompletion() {
+    fun testReturningToSearchingFromInTripRequiresPersistenceThenCompletes() {
         var completedCalled = false
         val sm = UberTripStateMachine(
-            onTripCompleted = { completedCalled = true },
-            minTripDurationMs = 0L
+            onTripCompleted = { completedCalled = true }
         )
+        val base = 1_700_000_000_000L
 
         val eval = createDummyEvaluation(4.20)
         sm.onOfferDetected(eval)
-        sm.onInTripDetected()
+        sm.onInTripDetected(now = base)
 
-        // Driver finishes trip and app returns to map searching
-        sm.onSearchingDetected()
+        // First online-map frame is only a candidate, never an instant completion.
+        sm.onSearchingDetected(now = base + 5_000L)
+        assertEquals(UberDriverState.IN_TRIP, sm.currentState)
+        assertFalse(completedCalled)
 
+        // The online map persists for the full persistence window -> close once.
+        sm.onSearchingDetected(now = base + 15_000L)
         assertEquals(UberDriverState.SEARCHING, sm.currentState)
         assertTrue("onTripCompleted should have been called", completedCalled)
         assertNotNull(sm.lastCompletedTrip)
@@ -107,19 +111,29 @@ class UberTripStateMachineTest {
     }
 
     @Test
-    fun testOfflineFromInTripTriggersCompletion() {
+    fun testOfflineDuringTripDoesNotCompleteAndCanResume() {
         var completedRecord: CompletedTripRecord? = null
         val sm = UberTripStateMachine(
-            onTripCompleted = { completedRecord = it },
-            minTripDurationMs = 0L
+            onTripCompleted = { completedRecord = it }
         )
+        val base = 1_700_000_000_000L
 
         val eval = createDummyEvaluation(9.10)
         sm.onOfferDetected(eval)
-        sm.onInTripDetected()
-        sm.onOfflineDetected()
+        sm.onInTripDetected(now = base)
+        sm.onOfflineDetected(now = base + 20_000L)
 
-        assertEquals(UberDriverState.OFFLINE, sm.currentState)
+        assertEquals(UberDriverState.IN_TRIP, sm.currentState)
+        assertNull(completedRecord)
+
+        // Coming back online clears pending end state first; trip stays active.
+        sm.onInTripDetected(now = base + 30_000L)
+        assertEquals(UberDriverState.IN_TRIP, sm.currentState)
+
+        // A later sustained online map closes once.
+        sm.onSearchingDetected(now = base + 120_000L)
+        sm.onSearchingDetected(now = base + 131_000L)
+        assertEquals(UberDriverState.SEARCHING, sm.currentState)
         assertNotNull(completedRecord)
         assertEquals(9.10, completedRecord!!.estimatedPay, 0.001)
     }
@@ -129,7 +143,6 @@ class UberTripStateMachineTest {
         var completedCalled = false
         val sm = UberTripStateMachine(
             onTripCompleted = { completedCalled = true },
-            minTripDurationMs = 45_000L
         )
 
         val eval = createDummyEvaluation(5.00)
@@ -249,22 +262,22 @@ class UberTripStateMachineTest {
     fun testRepeatedSearchingCallsDoNotDuplicateCompletionRecord() {
         var completionCount = 0
         val sm = UberTripStateMachine(
-            onTripCompleted = { completionCount++ },
-            minTripDurationMs = 0L
+            onTripCompleted = { completionCount++ }
         )
+        val base = 1_700_000_000_000L
 
         val eval = createDummyEvaluation(7.00)
         sm.onOfferDetected(eval)
-        sm.onInTripDetected()
+        sm.onInTripDetected(now = base)
 
-        // First transition to searching triggers completion
-        sm.onSearchingDetected()
+        sm.onSearchingDetected(now = base + 5_000L)
+        sm.onSearchingDetected(now = base + 16_000L)
         assertEquals(1, completionCount)
         assertEquals(UberDriverState.SEARCHING, sm.currentState)
 
         // Subsequent searching detections must NOT re-emit completion
-        sm.onSearchingDetected()
-        sm.onSearchingDetected()
+        sm.onSearchingDetected(now = base + 20_000L)
+        sm.onSearchingDetected(now = base + 25_000L)
         assertEquals("No debe emitir registros duplicados de viaje", 1, completionCount)
     }
 
@@ -273,16 +286,17 @@ class UberTripStateMachineTest {
         var completionCount = 0
         val sm = UberTripStateMachine(
             onTripCompleted = { completionCount++ },
-            minTripDurationMs = 45_000L,
-            minTripWithoutOfferDurationMs = 120_000L
         )
 
         // False positive in-trip from map OCR (no offer accepted)
         sm.onInTripDetected()
         assertEquals(UberDriverState.IN_TRIP, sm.currentState)
 
-        // 30 seconds later, returns to searching (< 120s threshold)
-        sm.onSearchingDetected(now = sm.tripStartTimestamp + 30_000L)
+        // Returns to searching: first frame is only pending, sustained persistence discards it.
+        val start = sm.tripStartTimestamp
+        sm.onSearchingDetected(now = start + 30_000L)
+        assertEquals(UberDriverState.IN_TRIP, sm.currentState)
+        sm.onSearchingDetected(now = start + 41_000L)
         assertEquals(UberDriverState.SEARCHING, sm.currentState)
         assertEquals("Falso positivo corto sin oferta no debe generar registro completado", 0, completionCount)
         assertNull(sm.lastCompletedTrip)
@@ -348,8 +362,6 @@ class UberTripStateMachineTest {
         val records = mutableListOf<CompletedTripRecord>()
         val sm = UberTripStateMachine(
             onTripCompleted = { records.add(it) },
-            minTripDurationMs = 45_000L,
-            minTripWithoutOfferDurationMs = 120_000L
         )
         val base = 1_700_000_000_000L
 
@@ -382,7 +394,7 @@ class UberTripStateMachineTest {
     }
 
     @Test
-    fun testShortTripWithOfferCompletesCleanlyOnPersistentOffline() {
+    fun testPersistentOfflineDuringTripNeverEmitsCompletion() {
         val records = mutableListOf<CompletedTripRecord>()
         val sm = UberTripStateMachine(onTripCompleted = { records.add(it) })
         val base = 1_700_000_000_000L
@@ -390,17 +402,13 @@ class UberTripStateMachineTest {
         sm.onOfferDetected(createDummyEvaluation(2.90))
         sm.onInTripDetected(now = base)
 
-        // Transient offline frame right after accepting: no completion
         sm.onOfflineDetected(now = base + 4_000L)
+        sm.onOfflineDetected(now = base + 25_000L)
+        sm.onOfflineDetected(now = base + 120_000L)
+
         assertEquals(UberDriverState.IN_TRIP, sm.currentState)
         assertEquals(0, records.size)
-
-        sm.onOfflineDetected(now = base + 25_000L)
-
-        assertEquals(UberDriverState.OFFLINE, sm.currentState)
-        assertEquals(1, records.size)
-        assertEquals(2.90, records[0].estimatedPay, 0.001)
-        assertEquals(0L, sm.tripStartTimestamp)
+        assertNull(sm.lastCompletedTrip)
     }
 
     @Test
@@ -430,23 +438,70 @@ class UberTripStateMachineTest {
     }
 
     @Test
-    fun testLongInTripWithoutOfferCompletesNormallyOnSearching() {
+    fun testLongInTripWithoutOfferDoesNotEmitGhostRecordOnSearching() {
         var completionCount = 0
         val sm = UberTripStateMachine(
-            onTripCompleted = { completionCount++ },
-            minTripDurationMs = 45_000L,
-            minTripWithoutOfferDurationMs = 120_000L
+            onTripCompleted = { completionCount++ }
         )
+        val base = 1_700_000_000_000L
 
-        // Real trip driven where offer was missed by OCR
-        sm.onInTripDetected()
-        val start = sm.tripStartTimestamp
+        // In-trip observation without a bound offer (e.g. missed offer).
+        sm.onInTripDetected(now = base)
 
-        // 180 seconds later (3 min > 120s threshold), driver returns to searching
-        sm.onSearchingDetected(now = start + 180_000L)
+        // A sustained online map discards the ghost observation without a record.
+        sm.onSearchingDetected(now = base + 180_000L)
+        assertEquals(UberDriverState.IN_TRIP, sm.currentState)
+        assertEquals(0, completionCount)
+        sm.onSearchingDetected(now = base + 191_000L)
         assertEquals(UberDriverState.SEARCHING, sm.currentState)
-        assertEquals(1, completionCount)
+        assertEquals(0, completionCount)
+        assertNull(sm.lastCompletedTrip)
+        assertEquals(0L, sm.tripStartTimestamp)
+    }
+
+    @Test
+    fun testExplicitCompletionFromAcceptedOfferWithoutInTripMarkersClosesTrip() {
+        val records = mutableListOf<CompletedTripRecord>()
+        val sm = UberTripStateMachine(onTripCompleted = { records.add(it) })
+        val base = 1_700_000_000_000L
+
+        // Offer accepted, but in-trip map markers were missed (e.g. external navigation foreground).
+        sm.onOfferDetected(createDummyEvaluation(5.30))
+        assertEquals(UberDriverState.OFFER_RECEIVED, sm.currentState)
+
+        // Explicit Uber completion screen still closes the trip with the bound offer.
+        sm.onTripCompletedDetected(actualPay = 5.30, now = base + 600_000L)
+
+        assertEquals(UberDriverState.TRIP_COMPLETED, sm.currentState)
+        assertEquals(1, records.size)
+        assertEquals(5.30, records[0].estimatedPay, 0.001)
+        assertNull(sm.currentAcceptedOffer)
         assertNotNull(sm.lastCompletedTrip)
-        assertEquals(3, sm.lastCompletedTrip!!.actualDurationMin)
+    }
+
+    @Test
+    fun testLongTripSingleTransientSearchingFrameDoesNotComplete() {
+        val records = mutableListOf<CompletedTripRecord>()
+        val sm = UberTripStateMachine(onTripCompleted = { records.add(it) })
+        val base = 1_700_000_000_000L
+
+        sm.onOfferDetected(createDummyEvaluation(6.10))
+        sm.onInTripDetected(now = base)
+
+        // After a long trip, one transient map frame must not close it.
+        sm.onSearchingDetected(now = base + 300_000L)
+        assertEquals(UberDriverState.IN_TRIP, sm.currentState)
+        assertEquals(0, records.size)
+
+        // Trip resumes, discarding the pending end observation.
+        sm.onInTripDetected(now = base + 305_000L)
+        sm.onSearchingDetected(now = base + 310_000L)
+        assertEquals(UberDriverState.IN_TRIP, sm.currentState)
+
+        // Sustained online map finally closes the trip.
+        sm.onSearchingDetected(now = base + 321_000L)
+        assertEquals(UberDriverState.SEARCHING, sm.currentState)
+        assertEquals(1, records.size)
+        assertEquals(6.10, records[0].estimatedPay, 0.001)
     }
 }

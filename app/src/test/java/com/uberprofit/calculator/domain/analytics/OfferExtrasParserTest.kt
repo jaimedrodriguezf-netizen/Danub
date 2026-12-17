@@ -93,6 +93,17 @@ class OfferExtrasParserTest {
         assertEquals(2, OfferExtrasParser.parse(explicit).stops)
         assertEquals("2", OfferExtrasParser.formatStops(OfferExtrasParser.parse(explicit)))
 
+        val multipleDestinations = """
+            2 UberX
+            ${'$'}8.83
+            2 destinos
+            A 9 min (3.5 km) de distancia
+            Viaje: 51 min (15.7 km)
+            Me interesa
+        """.trimIndent()
+        assertEquals(2, OfferExtrasParser.parse(multipleDestinations).stops)
+        assertEquals("2", OfferExtrasParser.formatStops(OfferExtrasParser.parse(multipleDestinations)))
+
         val labeled = """
             UberX
             ${'$'}6.00
