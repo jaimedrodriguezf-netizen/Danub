@@ -20,7 +20,8 @@
 - [ ] T4 [S4] Trip lifecycle state machine + diagnostics. Route: inline (re-evaluate).
 - [ ] T5 [S3,S4] Data layer: Supabase auth, private owner-scoped history/shifts, local offline sync. Route: inline (re-evaluate).
 - [ ] T6 [S4] History/analytics UI, feedback and rating flows. Route: inline (re-evaluate).
-- [ ] T7 [S4] In-app update channel and release pipeline for Danub 2. Route: inline (re-evaluate).
+- [x] T6b [S4] In-app updater for Danub 2: check (auto + manual), download with SHA-256/version/signer verification, unknown-sources permission flow, explicit system installer handoff. Route: inline. Evidence: 226/226 `:danub2:testDebugUnitTest` green, `:danub2:assembleDebug` OK, `docs/danub2-updates.md`; channel not published yet.
+- [ ] T7 [S4] Publish Danub 2 update channel (`danub2-update-latest`) and first release (requires explicit user go-ahead). Route: inline (re-evaluate).
 
 ## Log
 
@@ -30,3 +31,5 @@
 - L4 (2026-12-17, T1 done): `:danub2` module builds (debug APK ~8.6 MB), Compose dark/light theme + home roadmap screen, AppIdentityTest pins parallel applicationId, v1 build script auto-version guard verified (`version.properties` unchanged after `:danub2:assembleDebug`), v1 unit suite green.
 - L5 (2026-12-17, T2 done): ported pure offer domain/pricing to `com.danub.v2.domain` (OfferData, CalculationMetrics, TripEvaluation, Category, OperationMode, CostConfiguration, MetricsEngine, ProfitabilityCategorizer, SafetyEvaluation model) with 39 ported tests; `:danub2:testDebugUnitTest` 40/40 green. Parser + SafetySecurityGuard + TripProfitabilityCalculator deferred to T3.
 - L6 (2026-12-17, T2b done): ported full text parsing/safety chain (OfferTextParser, OfferCardAnchorValidator, SafetySecurityGuard, QuitoCiclopaseoGuard, TripProfitabilityCalculator) and their v1 tests; `:danub2:testDebugUnitTest` 199/199 green. Next: T3 runtime detection (accessibility/OCR/overlays).
+- L7 (2026-12-17, user): "Sería bueno implementar la instalación desde la app para actualizar más rápido" — in-app update download + installer flow requested for Danub 2 before continuing T3.
+- L8 (2026-12-17, T6b done): ported v1 `update` package to `com.danub.v2.update`, new metadata channel tag `danub2-update-latest`, own `danub2/version.properties` (2.0.1 code 2), FileProvider + REQUEST_INSTALL_PACKAGES, Compose update dialogs (UpdateViewModel/UpdateDialogHost), home "Buscar actualizaciones" button + silent resume check, docs/danub2-updates.md. Tests 226/226 green. Live installer/permission handoff still needs device verification; channel publication pending user authorization.

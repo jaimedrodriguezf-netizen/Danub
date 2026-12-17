@@ -10,16 +10,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.danub.v2.BuildConfig
+import com.danub.v2.update.UpdateUiState
+import com.danub.v2.ui.update.UpdateViewModel
 
 private data class RoadmapStage(
     val title: String,
@@ -27,15 +32,18 @@ private data class RoadmapStage(
 )
 
 private val roadmap = listOf(
-    RoadmapStage("Foundation", "Ready"),
-    RoadmapStage("Offer domain", "Ready"),
-    RoadmapStage("Offer detection / HUD", "Next"),
-    RoadmapStage("Trip lifecycle", "Planned"),
-    RoadmapStage("History, sync & analytics", "Planned")
+    RoadmapStage("Base", "Listo"),
+    RoadmapStage("Dominio de ofertas", "Listo"),
+    RoadmapStage("Detección de ofertas / HUD", "Siguiente"),
+    RoadmapStage("Ciclo de viaje", "Planificado"),
+    RoadmapStage("Historial, sincronización y analítica", "Planificado")
 )
 
 @Composable
-fun HomeScreen() {
+fun HomeScreen(updateViewModel: UpdateViewModel) {
+    val updateState by updateViewModel.state.collectAsStateWithLifecycle()
+    val isManualChecking = updateState is UpdateUiState.Checking && !(updateState as UpdateUiState.Checking).automatic
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -51,18 +59,28 @@ fun HomeScreen() {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Modular foundation ready",
+            text = "Base modular lista",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+            text = "Versión ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(20.dp))
+
+        Button(
+            onClick = { updateViewModel.checkForUpdates() },
+            enabled = !updateState.isBusy,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (isManualChecking) "Buscando actualizaciones..." else "Buscar actualizaciones")
+        }
+
+        Spacer(Modifier.height(20.dp))
 
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -75,7 +93,7 @@ fun HomeScreen() {
 
 @Composable
 private fun RoadmapRow(stage: RoadmapStage) {
-    val isReady = stage.state == "Ready"
+    val isReady = stage.state == "Listo"
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
