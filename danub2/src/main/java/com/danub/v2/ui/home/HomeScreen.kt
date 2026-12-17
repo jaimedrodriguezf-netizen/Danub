@@ -28,8 +28,8 @@ private data class RoadmapStage(
 
 private val roadmap = listOf(
     RoadmapStage("Foundation", "Ready"),
-    RoadmapStage("Offer domain", "Next"),
-    RoadmapStage("Offer detection / HUD", "Planned"),
+    RoadmapStage("Offer domain", "Ready"),
+    RoadmapStage("Offer detection / HUD", "Next"),
     RoadmapStage("Trip lifecycle", "Planned"),
     RoadmapStage("History, sync & analytics", "Planned")
 )

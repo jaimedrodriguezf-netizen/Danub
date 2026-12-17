@@ -14,7 +14,7 @@
 ## Tasks
 
 - [x] T1 [S1,S2] Compose app module scaffold: Gradle config, manifest, theme, Compose home screen, unit test, v1 version guard. Route: inline. Evidence: `:danub2:testDebugUnitTest` 1/1 OK, `:danub2:assembleDebug` OK, v1 version.properties unchanged; `:app:testDebugUnitTest` OK.
-- [ ] T2 [S3] Port core offer domain + profit/analytics logic from v1 with tests. Route: inline.
+- [x] T2 [S3] Port core offer domain + profit/analytics logic from v1 with tests. Route: inline. Evidence: OfferData, CalculationMetrics, TripEvaluation, Category, OperationMode, CostConfiguration, MetricsEngine, ProfitabilityCategorizer, SafetyEvaluation model + 39 ported tests green. Parser, SafetySecurityGuard and TripProfitabilityCalculator end-to-end deferred to T3.
 - [ ] T3 [S4] Offer detection stack: parser, accessibility, OCR, overlays/HUD. Route: inline (re-evaluate).
 - [ ] T4 [S4] Trip lifecycle state machine + diagnostics. Route: inline (re-evaluate).
 - [ ] T5 [S3,S4] Data layer: Supabase auth, private owner-scoped history/shifts, local offline sync. Route: inline (re-evaluate).
@@ -27,3 +27,4 @@
 - L2 (2026-12-17, proposal): Orchestrator proposed a new Kotlin + Jetpack Compose modular app reusing the hardened Supabase backend and proven v1 detection/domain logic, with staged delivery. User replied "Cómo una app" — confirmed a new independent app (module `:danub2` inside this repo, parallel install).
 - L3 (2026-12-17, design): T1 scope decided: module `:danub2`, applicationId `com.danub.v2`, Compose BOM 2024.02.02, compose compiler 1.5.10, Kotlin 1.9.22 (same root plugin as v1). Guard v1 auto-versioning so `:danub2` tasks never bump v1 `version.properties`.
 - L4 (2026-12-17, T1 done): `:danub2` module builds (debug APK ~8.6 MB), Compose dark/light theme + home roadmap screen, AppIdentityTest pins parallel applicationId, v1 build script auto-version guard verified (`version.properties` unchanged after `:danub2:assembleDebug`), v1 unit suite green.
+- L5 (2026-12-17, T2 done): ported pure offer domain/pricing to `com.danub.v2.domain` (OfferData, CalculationMetrics, TripEvaluation, Category, OperationMode, CostConfiguration, MetricsEngine, ProfitabilityCategorizer, SafetyEvaluation model) with 39 ported tests; `:danub2:testDebugUnitTest` 40/40 green. Parser + SafetySecurityGuard + TripProfitabilityCalculator deferred to T3.
