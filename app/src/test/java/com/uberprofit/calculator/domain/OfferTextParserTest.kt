@@ -1683,6 +1683,35 @@ uniñahi
     }
 
     @Test
+    fun testIdenticalPickupAndTripLegsAreBothCounted() {
+        // Feedback a2ef2f8f (v1.0.223): both legs were 2.2 km / 8 min and the consecutive dedup
+        // collapsed them into one 2.2 km / 8 min leg, showing $1.21/km and $17.98/h.
+        val text = """
+            Google
+            2 UberX Exclusivo
+            X
+            ${'$'}2.66
+            ${'$'}0.60/km est.
+            4.92 (401) ${'$'}0.98 Turbo+ incluido
+            A 8 min (2.2 km) de distancia
+            Av. Pedro Vicente Maldonado, La
+            Magdalena
+            Viaje: 8 min (2.2 km)
+            Pedro Cobo 210, Chimbacalle
+            Aceptar
+        """.trimIndent()
+
+        val result = parser.parse(text)
+        assertEquals(2.66, result.pay, 0.01)
+        assertEquals(2.2, result.pickupDistanceKm, 0.01)
+        assertEquals(2.2, result.tripDistanceKm, 0.01)
+        assertEquals(8, result.pickupDurationMinutes)
+        assertEquals(8, result.tripDurationMinutes)
+        assertEquals(4.4, result.totalDistanceKm, 0.01)
+        assertEquals(16, result.totalDurationMinutes)
+    }
+
+    @Test
     fun testDynamicFareFeeNeverReplacesTheRealTripFare() {
         val text = """
             UberX Exclusivo

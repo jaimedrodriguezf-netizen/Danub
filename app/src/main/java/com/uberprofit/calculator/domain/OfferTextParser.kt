@@ -276,6 +276,32 @@ class OfferTextParser {
             tripDuration = distinctDurations[0]
         }
 
+        // Explicit labeled legs ("A 8 min (2.2 km)" + "Viaje: 8 min (2.2 km)") are the most
+        // reliable source. When both legs share the same distance and duration, the consecutive
+        // dedup above collapses them into one value and loses the second leg; trust the labeled
+        // pair so equal pickup/trip metrics still sum to the real total.
+        val labeledPickup = summaryPickupLegRegex.find(cleanedText)
+        val labeledTrip = summaryTripLegRegex.find(cleanedText)
+        val labeledPickupMin = labeledPickup?.groupValues?.get(1)?.toIntOrNull()
+        val labeledTripMin = labeledTrip?.groupValues?.get(1)?.toIntOrNull()
+        val labeledPickupKm = labeledPickup?.groupValues?.get(2)?.let { parseAmount(it) }
+        val labeledTripKm = labeledTrip?.groupValues?.get(2)?.let { parseAmount(it) }
+        var explicitLegsPairValid = false
+        if (labeledPickupMin != null && labeledTripMin != null &&
+            labeledPickupKm != null && labeledTripKm != null &&
+            labeledPickupMin in 1..300 && labeledTripMin in 1..300 &&
+            labeledPickupKm in 0.05..100.0 && labeledTripKm in 0.05..100.0 &&
+            // Only override when one metric repeats across both legs: the consecutive dedup
+            // collapses repeated values into a single leg and loses the second leg's sum.
+            (Math.abs(labeledPickupKm - labeledTripKm) <= 0.05 || labeledPickupMin == labeledTripMin)
+        ) {
+            pickupDistance = distanciaCreible(labeledPickupKm, labeledPickupMin)
+            tripDistance = distanciaCreible(labeledTripKm, labeledTripMin)
+            pickupDuration = labeledPickupMin
+            tripDuration = labeledTripMin
+            explicitLegsPairValid = true
+        }
+
         // When the fare is missing, corroborate the summary with the labeled card legs
         // before using distance to infer pay. Unlabeled map metrics can surround the card.
         if (pay == 0.0 && summaryMatch != null && summaryTotalDist != null && summaryTotalDur != null) {
@@ -333,7 +359,9 @@ class OfferTextParser {
         }
 
         var totalDist = summaryTotalDist
-            ?: if (sanitizedDistances.size >= 3 && Math.abs((sanitizedDistances[1] + sanitizedDistances[2]) - sanitizedDistances[0]) < 0.35) {
+            ?: if (explicitLegsPairValid) {
+                pickupDistance + tripDistance
+            } else if (sanitizedDistances.size >= 3 && Math.abs((sanitizedDistances[1] + sanitizedDistances[2]) - sanitizedDistances[0]) < 0.35) {
                 sanitizedDistances[0]
             } else if (sanitizedDistances.size >= 3 && Math.abs((sanitizedDistances[0] + sanitizedDistances[1]) - sanitizedDistances[2]) < 0.35) {
                 sanitizedDistances[2]
@@ -344,7 +372,9 @@ class OfferTextParser {
             }
 
         var totalDur = summaryTotalDur
-            ?: if (distinctDurations.size >= 3 && Math.abs((distinctDurations[1] + distinctDurations[2]) - distinctDurations[0]) <= 3) {
+            ?: if (explicitLegsPairValid) {
+                pickupDuration + tripDuration
+            } else if (distinctDurations.size >= 3 && Math.abs((distinctDurations[1] + distinctDurations[2]) - distinctDurations[0]) <= 3) {
                 distinctDurations[0]
             } else if (distinctDurations.size >= 3 && Math.abs((distinctDurations[0] + distinctDurations[1]) - distinctDurations[2]) <= 3) {
                 distinctDurations[2]
@@ -359,7 +389,7 @@ class OfferTextParser {
             totalDur = ((totalDist / 25.0) * 60.0).roundToInt().coerceAtLeast(3)
         } else if (totalDur > 0 && totalDist <= 0.0) {
             totalDist = ((totalDur / 60.0) * 25.0).coerceAtLeast(0.5)
-        } else if (distinctDurations.size > sanitizedDistances.size && estimatedRatePerKm != null && estimatedRatePerKm > 0.0 && pay > 0.0) {
+        } else if (!explicitLegsPairValid && distinctDurations.size > sanitizedDistances.size && estimatedRatePerKm != null && estimatedRatePerKm > 0.0 && pay > 0.0) {
             val impliedTotalDist = Math.round((pay / estimatedRatePerKm) * 10.0) / 10.0
             if (impliedTotalDist > totalDist) {
                 totalDist = impliedTotalDist
