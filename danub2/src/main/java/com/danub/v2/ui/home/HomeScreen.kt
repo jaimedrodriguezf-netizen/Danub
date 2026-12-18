@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,13 +37,17 @@ private data class RoadmapStage(
 private val roadmap = listOf(
     RoadmapStage("Base", "Listo"),
     RoadmapStage("Dominio de ofertas", "Listo"),
-    RoadmapStage("Detección de ofertas / HUD", "En desarrollo"),
+    RoadmapStage("Evaluador manual", "Listo"),
+    RoadmapStage("Detección automática / HUD", "En desarrollo"),
     RoadmapStage("Ciclo de viaje", "Próximamente"),
     RoadmapStage("Historial, sincronización y analítica", "Próximamente")
 )
 
 @Composable
-fun HomeScreen(updateViewModel: UpdateViewModel) {
+fun HomeScreen(
+    updateViewModel: UpdateViewModel,
+    onOpenEvaluator: () -> Unit
+) {
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
     val isManualChecking = updateState is UpdateUiState.Checking && !(updateState as UpdateUiState.Checking).automatic
 
@@ -48,9 +55,10 @@ fun HomeScreen(updateViewModel: UpdateViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .systemBarsPadding()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp)
     ) {
+        Spacer(Modifier.height(24.dp))
         Text(
             text = "Danub 2",
             style = MaterialTheme.typography.displaySmall,
@@ -69,17 +77,19 @@ fun HomeScreen(updateViewModel: UpdateViewModel) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "En esta versión solo está activa la actualización desde la app. " +
-                "Las siguientes funciones se están migrando.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
 
         Spacer(Modifier.height(20.dp))
 
         Button(
+            onClick = onOpenEvaluator,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Evaluar oferta manual")
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        OutlinedButton(
             onClick = { updateViewModel.checkForUpdates() },
             enabled = !updateState.isBusy,
             modifier = Modifier.fillMaxWidth()
@@ -88,6 +98,14 @@ fun HomeScreen(updateViewModel: UpdateViewModel) {
         }
 
         Spacer(Modifier.height(20.dp))
+
+        Text(
+            text = "La detección automática de ofertas (HUD) y las demás secciones están en desarrollo.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(Modifier.height(12.dp))
 
         Column(
             modifier = Modifier.fillMaxWidth(),
