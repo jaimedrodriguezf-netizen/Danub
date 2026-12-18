@@ -34,9 +34,9 @@ private data class RoadmapStage(
 private val roadmap = listOf(
     RoadmapStage("Base", "Listo"),
     RoadmapStage("Dominio de ofertas", "Listo"),
-    RoadmapStage("Detección de ofertas / HUD", "Siguiente"),
-    RoadmapStage("Ciclo de viaje", "Planificado"),
-    RoadmapStage("Historial, sincronización y analítica", "Planificado")
+    RoadmapStage("Detección de ofertas / HUD", "En desarrollo"),
+    RoadmapStage("Ciclo de viaje", "Próximamente"),
+    RoadmapStage("Historial, sincronización y analítica", "Próximamente")
 )
 
 @Composable
@@ -67,6 +67,13 @@ fun HomeScreen(updateViewModel: UpdateViewModel) {
         Text(
             text = "Versión ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
             style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "En esta versión solo está activa la actualización desde la app. " +
+                "Las siguientes funciones se están migrando.",
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
