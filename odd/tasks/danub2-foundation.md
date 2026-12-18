@@ -21,7 +21,7 @@
 - [ ] T5 [S3,S4] Data layer: Supabase auth, private owner-scoped history/shifts, local offline sync. Route: inline (re-evaluate).
 - [ ] T6 [S4] History/analytics UI, feedback and rating flows. Route: inline (re-evaluate).
 - [x] T6b [S4] In-app updater for Danub 2: check (auto + manual), download with SHA-256/version/signer verification, unknown-sources permission flow, explicit system installer handoff. Route: inline. Evidence: 226/226 `:danub2:testDebugUnitTest` green, `:danub2:assembleDebug` OK, `docs/danub2-updates.md`; channel not published yet.
-- [ ] T7 [S4] Publish Danub 2 update channel (`danub2-update-latest`) and first release (requires explicit user go-ahead). Route: inline (re-evaluate).
+- [x] T7 [S4] Publish Danub 2 update channel (`danub2-update-latest`) and first release (requires explicit user go-ahead). Route: inline (re-evaluate). Evidence: release `danub2-v2.0.1` (prerelease, Build 2) with `danub2-v2.0.1.apk` (sha256 b7bd327f...); `danub2-update-latest` has `update.json`; live metadata and APK URLs return 200.
 
 ## Log
 
@@ -33,3 +33,4 @@
 - L6 (2026-12-17, T2b done): ported full text parsing/safety chain (OfferTextParser, OfferCardAnchorValidator, SafetySecurityGuard, QuitoCiclopaseoGuard, TripProfitabilityCalculator) and their v1 tests; `:danub2:testDebugUnitTest` 199/199 green. Next: T3 runtime detection (accessibility/OCR/overlays).
 - L7 (2026-12-17, user): "Sería bueno implementar la instalación desde la app para actualizar más rápido" — in-app update download + installer flow requested for Danub 2 before continuing T3.
 - L8 (2026-12-17, T6b done): ported v1 `update` package to `com.danub.v2.update`, new metadata channel tag `danub2-update-latest`, own `danub2/version.properties` (2.0.1 code 2), FileProvider + REQUEST_INSTALL_PACKAGES, Compose update dialogs (UpdateViewModel/UpdateDialogHost), home "Buscar actualizaciones" button + silent resume check, docs/danub2-updates.md. Tests 226/226 green. Live installer/permission handoff still needs device verification; channel publication pending user authorization.
+- L9 (2026-12-18, T7 done): user said "Ok" to publish channel + first APK. Pushed branch `feat/danub2-foundation` and tag `danub2-v2.0.1`; published prerelease `danub2-v2.0.1` (Build 2) with `danub2-v2.0.1.apk` (sha256 `b7bd327f185ba3fe522d3bc993200add069e2511bd3330ffcfaf05e4c4d10357`), created `danub2-update-latest` prerelease with `update.json`. Verified live metadata and APK HTTP 200. Docs updated (metadata file must be named `update.json`). Remaining: device/emulator verification of live installer + permission handoff; T3 detection runtime next.

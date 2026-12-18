@@ -39,8 +39,9 @@ Do NOT reuse v1's `update-latest` tag or v1 `version.properties`: v1 and Danub 2
      --notes-file /tmp/danub2-notes.txt \
      --tag danub2-v2.0.1 \
      --asset-name danub2-v2.0.1.apk \
-     --output /tmp/danub2-update.json
+     --output /tmp/update.json
    ```
+   The metadata file MUST be named `update.json` (GitHub uses the local filename as the asset name).
 4. Publish the APK release and update the rolling metadata channel:
    ```bash
    gh release create danub2-v2.0.1 /tmp/danub2-v2.0.1.apk \
@@ -51,11 +52,17 @@ Do NOT reuse v1's `update-latest` tag or v1 `version.properties`: v1 and Danub 2
      || gh release create danub2-update-latest --repo jaimedrodriguezf-netizen/Danub --prerelease \
           --title "Danub 2 update-latest (canal de actualizaciones)" \
           --notes "Metadatos de actualización de Danub 2."
-   gh release upload danub2-update-latest /tmp/danub2-update.json \
+   gh release upload danub2-update-latest /tmp/update.json \
      --repo jaimedrodriguezf-netizen/Danub --clobber
    ```
 
-Publishing requires explicit user authorization. Until the channel exists, a manual check shows `Actualizaciones no disponibles` (HTTP 404 handled cleanly) and the automatic check stays silent.
+Publishing requires explicit user authorization.
+
+## Published baseline
+
+- First release: [`danub2-v2.0.1`](https://github.com/jaimedrodriguezf-netizen/Danub/releases/tag/danub2-v2.0.1) (prerelease, Build 2, `com.danub.v2`, asset `danub2-v2.0.1.apk`, SHA-256 `b7bd327f185ba3fe522d3bc993200add069e2511bd3330ffcfaf05e4c4d10357`).
+- Rolling channel `danub2-update-latest` is live with `update.json` pointing to that release.
+- Test builds older than v2.0.1 (code 2) update in-app; an installed build at or above the remote `versionCode` reports `UpToDate`.
 
 ## Verification boundary
 
