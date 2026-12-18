@@ -113,6 +113,9 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.code.gson:gson:2.10.1")
 
+    // On-device OCR for reading Uber offer cards
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.0")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")

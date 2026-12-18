@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Danub 2</string>
+    <string name="accessibility_service_name">Danub 2 Monitor</string>
+    <string name="accessibility_service_description">Lee el texto de las ofertas de Uber Driver para calcular su rentabilidad.</string>
 </resources>
